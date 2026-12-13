@@ -23,20 +23,29 @@ fn top_run(tube: &[u8]) -> usize {
 
 /// How many layers a pour from tube `a` to tube `b` moves (0: not allowed).
 pub fn pour_count(tubes: &Tubes, a: usize, b: usize) -> usize {
+    pour_count_in(tubes, CAPACITY, a, b)
+}
+
+/// As `pour_count`, for tubes holding `cap` layers.
+pub fn pour_count_in(tubes: &Tubes, cap: usize, a: usize, b: usize) -> usize {
     if a == b || a >= tubes.len() || b >= tubes.len() {
         return 0;
     }
     let (src, dst) = (&tubes[a], &tubes[b]);
-    if src.is_empty() || dst.len() >= CAPACITY || dst.last().is_some_and(|c| Some(c) != src.last())
-    {
+    if src.is_empty() || dst.len() >= cap || dst.last().is_some_and(|c| Some(c) != src.last()) {
         return 0;
     }
-    top_run(src).min(CAPACITY - dst.len())
+    top_run(src).min(cap - dst.len())
 }
 
 /// The tubes after pouring `a` into `b`, or None when it isn't allowed.
 pub fn pour(tubes: &Tubes, a: usize, b: usize) -> Option<Tubes> {
-    let k = pour_count(tubes, a, b);
+    pour_in(tubes, CAPACITY, a, b)
+}
+
+/// As `pour`, for tubes holding `cap` layers.
+pub fn pour_in(tubes: &Tubes, cap: usize, a: usize, b: usize) -> Option<Tubes> {
+    let k = pour_count_in(tubes, cap, a, b);
     if k == 0 {
         return None;
     }
@@ -47,12 +56,17 @@ pub fn pour(tubes: &Tubes, a: usize, b: usize) -> Option<Tubes> {
     Some(out)
 }
 
-fn one_colour(tube: &[u8]) -> bool {
-    tube.len() == CAPACITY && tube.iter().all(|&c| c == tube[0])
+fn one_colour(tube: &[u8], cap: usize) -> bool {
+    tube.len() == cap && tube.iter().all(|&c| c == tube[0])
 }
 
 pub fn is_sorted(tubes: &Tubes) -> bool {
-    tubes.iter().all(|t| t.is_empty() || one_colour(t))
+    is_sorted_in(tubes, CAPACITY)
+}
+
+/// As `is_sorted`, for tubes holding `cap` layers.
+pub fn is_sorted_in(tubes: &Tubes, cap: usize) -> bool {
+    tubes.iter().all(|t| t.is_empty() || one_colour(t, cap))
 }
 
 fn key(tubes: &Tubes) -> Tubes {
@@ -65,12 +79,17 @@ fn key(tubes: &Tubes) -> Tubes {
 /// one-colour tube into an empty one changes nothing: left out).
 struct Pours {
     tubes: Tubes,
+    cap: usize,
     next: usize,
 }
 
 impl Pours {
-    fn new(tubes: Tubes) -> Self {
-        Pours { tubes, next: 0 }
+    fn new(tubes: Tubes, cap: usize) -> Self {
+        Pours {
+            tubes,
+            cap,
+            next: 0,
+        }
     }
 
     fn step(&mut self) -> Option<(usize, usize, Tubes)> {
@@ -82,7 +101,7 @@ impl Pours {
             if self.tubes[b].is_empty() && !src.is_empty() && src.iter().all(|&c| c == src[0]) {
                 continue;
             }
-            if let Some(after) = pour(&self.tubes, a, b) {
+            if let Some(after) = pour_in(&self.tubes, self.cap, a, b) {
                 return Some((a, b, after));
             }
         }
@@ -93,12 +112,17 @@ impl Pours {
 /// Depth-first search with memory: the pours that sort the tubes (None if not found within
 /// `budget` positions) and the positions looked at.
 pub fn solve(tubes: &Tubes, budget: usize) -> (Option<Vec<Pour>>, usize) {
-    if is_sorted(tubes) {
+    solve_in(tubes, CAPACITY, budget)
+}
+
+/// As `solve`, for tubes holding `cap` layers.
+pub fn solve_in(tubes: &Tubes, cap: usize, budget: usize) -> (Option<Vec<Pour>>, usize) {
+    if is_sorted_in(tubes, cap) {
         return (Some(vec![]), 0);
     }
     let mut seen = HashSet::from([key(tubes)]);
     let mut used = 1;
-    let mut stack = vec![Pours::new(tubes.clone())];
+    let mut stack = vec![Pours::new(tubes.clone(), cap)];
     let mut path: Vec<Pour> = vec![];
     while let Some(frame) = stack.last_mut() {
         let Some((a, b, after)) = frame.step() else {
@@ -106,7 +130,7 @@ pub fn solve(tubes: &Tubes, budget: usize) -> (Option<Vec<Pour>>, usize) {
             path.pop();
             continue;
         };
-        if is_sorted(&after) {
+        if is_sorted_in(&after, cap) {
             path.push([a, b]);
             return (Some(path), used);
         }
@@ -120,15 +144,15 @@ pub fn solve(tubes: &Tubes, budget: usize) -> (Option<Vec<Pour>>, usize) {
         used += 1;
         seen.insert(k);
         path.push([a, b]);
-        stack.push(Pours::new(after));
+        stack.push(Pours::new(after, cap));
     }
     (None, used)
 }
 
 /// Tubes mixed by moves back from the sorted ones, each the exact undoing of a pour: the deal and
 /// the pours that sort it.
-fn scramble(rng: &mut Rng, colors: usize) -> (Tubes, Vec<Pour>) {
-    let mut tubes: Tubes = (0..colors).map(|c| vec![c as u8; CAPACITY]).collect();
+fn scramble(rng: &mut Rng, colors: usize, cap: usize) -> (Tubes, Vec<Pour>) {
+    let mut tubes: Tubes = (0..colors).map(|c| vec![c as u8; cap]).collect();
     tubes.extend((0..SPARE).map(|_| vec![]));
     let mut undone: Vec<Pour> = vec![];
     for _ in 0..SCRAMBLE_STEPS {
@@ -139,11 +163,11 @@ fn scramble(rng: &mut Rng, colors: usize) -> (Tubes, Vec<Pour>) {
             }
             let run = top_run(dst);
             for (a, src) in tubes.iter().enumerate() {
-                if a == b || src.len() >= CAPACITY || src.last() == dst.last() {
+                if a == b || src.len() >= cap || src.last() == dst.last() {
                     continue;
                 }
                 // `a` → `b` must pour exactly `j` back: b keeps its colour on top, or empties.
-                for j in 1..=(CAPACITY - src.len()).min(run) {
+                for j in 1..=(cap - src.len()).min(run) {
                     if j < run || j == dst.len() {
                         backs.push((a, b, j));
                     }
@@ -166,16 +190,21 @@ fn scramble(rng: &mut Rng, colors: usize) -> (Tubes, Vec<Pour>) {
 /// A level: a random deal of `colors` full tubes and two empty ones that the solver sorts (none
 /// dealt sorted), within the budgets; else a scramble. Also returns the solver's pours.
 pub fn make_level(rng: &mut Rng, colors: usize) -> (Tubes, Vec<Pour>) {
+    make_level_in(rng, colors, CAPACITY)
+}
+
+/// As `make_level`, for tubes holding `cap` layers.
+pub fn make_level_in(rng: &mut Rng, colors: usize, cap: usize) -> (Tubes, Vec<Pour>) {
     let mut budget = LEVEL_STATES;
     for _ in 0..DEALS {
-        let mut layers: Vec<u8> = (0..colors * CAPACITY).map(|i| (i % colors) as u8).collect();
+        let mut layers: Vec<u8> = (0..colors * cap).map(|i| (i % colors) as u8).collect();
         rng.shuffle(&mut layers);
-        let mut tubes: Tubes = layers.chunks(CAPACITY).map(|c| c.to_vec()).collect();
+        let mut tubes: Tubes = layers.chunks(cap).map(|c| c.to_vec()).collect();
         tubes.extend((0..SPARE).map(|_| vec![]));
-        if tubes.iter().any(|t| one_colour(t)) {
+        if tubes.iter().any(|t| one_colour(t, cap)) {
             continue;
         }
-        let (solution, used) = solve(&tubes, DEAL_STATES.min(budget));
+        let (solution, used) = solve_in(&tubes, cap, DEAL_STATES.min(budget));
         if let Some(solution) = solution {
             return (tubes, solution);
         }
@@ -184,7 +213,7 @@ pub fn make_level(rng: &mut Rng, colors: usize) -> (Tubes, Vec<Pour>) {
             break;
         }
     }
-    scramble(rng, colors)
+    scramble(rng, colors, cap)
 }
 
 /// The tubes after these pours from the deal, or None when one isn't allowed.

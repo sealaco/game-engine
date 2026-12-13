@@ -7,6 +7,12 @@ import json
 import random
 from pathlib import Path
 
+from app.games.beirut_traffic import game as traffic
+from app.games.code_breaker.game import clue as code_clue, code_space, make_secret
+from app.games.make_24 import solver as m24
+from app.games.mini_golf import course as golf
+from app.games.sprint_2048 import game as g2048
+from app.games.waterworks import game as water
 from app.games.bridges.game import build_edges, count_solutions as bridge_count, is_solved as bridges_solved, make_board as bridge_board
 from app.games.cage_maths.game import _cut, _latin, _op, _tuples, is_solved as cages_solved, make_puzzle as cage_puzzle, solve as cage_solve
 from app.games.crowns.game import breaks_rule as cedar_breaks, is_solved as cedars_solved, make_puzzle as cedars_puzzle, solutions as cedar_solutions, thinness
@@ -245,6 +251,170 @@ def safe_sweep() -> list[dict]:
     return cases
 
 
+def unjam() -> list[dict]:
+    cases = []
+    for seed in range(16):
+        rng = random.Random(seed)
+        n = (6, 6, 5, 6)[seed % 4]
+        difficulty = ("easy", "medium", "hard", "expert")[seed % 4]
+        b = traffic.make_board(rng, n, 12, 0.25, difficulty, seed % 3)
+        vs = [(bool(a), ln, line) for a, ln, line in b["vehicles"]]
+        start = tuple(b["start"])
+        layouts = [(vs, list(start))]
+        for t in range(3):  # random layouts: some stuck, some loose
+            lvs, lpos = traffic._random_layout(rng, n, (n - 1) // 2, 6 + 3 * t, 0.3, b["walls"])
+            layouts.append((lvs, lpos))
+        clusters = []
+        for lvs, lpos in layouts:
+            for cap in (10**6, 500):
+                c = traffic._Cluster(n, lvs, tuple(lpos), b["walls"], cap)
+                clusters.append({
+                    "vehicles": [[a, ln, line] for a, ln, line in lvs], "start": lpos, "cap": cap,
+                    "size": c.size, "big": c.big, "max_dist": c.max_dist,
+                    "dist": None if c.big else c.dist[0],
+                    "path": c.path(0) if not c.big and c.dist[0] >= 0 else None,
+                })
+        grid = traffic._occupied(n, vs, start, b["walls"])
+        ranges = [list(traffic.slide_range(n, vs, start, i, grid)) for i in range(len(vs))]
+        logs = ["".join(b["solution"])]
+        for _ in range(12):
+            parts = []
+            for _ in range(rng.randrange(1, 25)):
+                x = rng.random()
+                parts.append("-" if x < 0.1 else "*" if x < 0.13 else f"{chr(97 + rng.randrange(len(vs) + 1))}{rng.randrange(n)}")
+            logs.append("".join(parts))
+        logs += ["a", "A1", logs[0] + "b1", "-" + logs[0]]
+        replays = []
+        for log in logs:
+            for undo in (True, False):
+                out = traffic.replay(b, [log], undo)
+                replays.append({"log": log, "undo": undo, "out": None if out is None else list(out)})
+        cases.append({"size": n, "vehicles": b["vehicles"], "start": b["start"], "walls": b["walls"],
+                      "optimal": b["optimal"], "clusters": clusters, "ranges": ranges, "replays": replays})
+    return cases
+
+
+def waterworks() -> list[dict]:
+    cases = []
+    for seed in range(30):
+        rng = random.Random(seed)
+        size = 5 + seed % 4
+        start, built, route = water.make_board(rng, size)
+        boards = [start, built]
+        for _ in range(4):
+            boards.append([water.rotate(m, rng.randrange(4)) for m in built])
+        boards.append([rng.randrange(16) for _ in built])
+        cases.append({
+            "size": size, "tiles": start, "built": built, "route": route,
+            "rotations": [[water.rotate(m, k) for k in range(6)] for m in range(16)] if seed == 0 else None,
+            "right": [water.right_turns(t, b) for t, b in zip(start, built)],
+            "boards": [{"masks": m, "wet": sorted(water.wet_tiles(size, m)), "solved": water.is_solved(size, m)} for m in boards],
+        })
+    return cases
+
+
+def sprint_2048() -> dict:
+    rng = random.Random(3)
+    swipes = []
+    for _ in range(300):
+        n = rng.randint(3, 5)
+        board = [rng.choice([0, 0, 0, 2, 2, 4, 8, 16, 32, 64, 128]) for _ in range(n * n)]
+        swipes.append({"size": n, "board": board, "value": g2048._value(board, n),
+                       "can_move": g2048.can_move(board, n),
+                       "swipes": {d: list(g2048.swipe(board, n, d)) for d in g2048.DIRS}})
+    games = []
+    real_spawn = g2048.spawn
+    for seed in range(8):
+        steps = []
+
+        def spawn(board, s, k, four_pct):
+            out = real_spawn(board, s, k, four_pct)
+            steps.append({"before": list(board), "after": out[0]})
+            return out
+
+        g2048.spawn = spawn
+        try:
+            n = 4 + seed % 2
+            played = g2048.bot_play(n, seed, 10, 120)
+        finally:
+            g2048.spawn = real_spawn
+        start = steps[:2]
+        games.append({"size": n, "start": start[1]["after"], "steps": steps[2:], **played})
+    return {"swipes": swipes, "games": games}
+
+
+def make_24() -> dict:
+    rng = random.Random(24)
+    rules_list = [
+        (24, "+-*/", False), (24, "+-*/", True), (24, "+-*", False), (10, "+-*/", False),
+        (27, "+-*/", False), (36, "*/", True), (0, "+-", False), (13, "+-*/", True),
+    ]
+    sets = []
+    for i in range(240):
+        target, ops, fractions = rules_list[i % len(rules_list)]
+        nums = tuple(sorted(rng.randint(0 if i % 11 == 0 else 1, 13) for _ in range(4)))
+        found = m24.solve(nums, m24.Rules.of(target, ops, fractions))
+        sets.append({"numbers": list(nums), "target": target, "ops": list(ops), "fractions": fractions,
+                     "solved": None if found is None else [found.ways, found.answer, found.last]})
+    answers = []
+    texts = ["(13-10+1)*6", "4*6", "8/(3-8/3)", "8/(3-8/3)", "6*4", "3*8", "(1+2+3)*4", "1+2+3*4",
+             "", "  ", "4*", "((4)*6)", "4 * 6", "4*06", "2-3+25", "6/4*16", "2*(3+4)*", "2**3",
+             "1/0", "7-8+9*3", "x+1", "(2+2)*(3+3)", "99999999999999999999*1", "4×6"]
+    numbers = [[1, 6, 10, 13], [4, 6], [3, 3, 8, 8], [3, 3, 8, 8], [4, 6], [3, 8], [1, 2, 3, 4], [1, 2, 3, 4],
+               [4, 6], [4, 6], [4, 6], [4, 6], [4, 6], [4, 6], [2, 3, 25], [4, 6, 16], [2, 3, 4], [2, 3],
+               [0, 1], [7, 8, 9, 3], [1, 1], [2, 2, 3, 3], [1, 1], [4, 6]]
+    for k, (text, nums) in enumerate(zip(texts, numbers, strict=True)):
+        for fractions in (False, True):
+            rules = m24.Rules.of(24, "+-*" if k == 19 else "+-*/", fractions)
+            try:
+                done = m24.check(text, nums, rules)
+                out = {"steps": [[m24.plain(a), op, m24.plain(b), m24.plain(v)] for a, op, b, v in done]}
+            except m24.AnswerError as e:
+                out = {"code": e.code, "message": e.message}
+            answers.append({"answer": text, "numbers": nums, "fractions": fractions,
+                            "ops": "+-*" if k == 19 else "+-*/", **out})
+    return {"sets": sets, "answers": answers}
+
+
+def code_breaker() -> list[dict]:
+    cases = []
+    rng = random.Random(5)
+    for i in range(200):
+        length, symbols = rng.randint(3, 6), rng.randint(6, 10)
+        repeats = i % 2 == 0
+        secret = make_secret(rng, length, symbols, repeats)
+        guess = [rng.randrange(symbols) for _ in range(length)]
+        cases.append({"secret": secret, "guess": guess, "clue": list(code_clue(secret, guess)),
+                      "self": list(code_clue(secret, secret)), "space": code_space(length, symbols, repeats),
+                      "length": length, "symbols": symbols, "repeats": repeats})
+    return cases
+
+
+def mini_golf() -> list[dict]:
+    cases = []
+    for seed in range(10):
+        rng = random.Random(seed)
+        hole = golf.draw_hole(rng, seed % 2 == 1)
+        rolls = []
+        for _ in range(25):
+            if rng.random() < 0.7:
+                x, y = hole["tee"]["x"], hole["tee"]["y"]
+            else:
+                x, y = round(rng.uniform(3, 97), 2), round(rng.uniform(3, 137), 2)
+            angle, power = rng.randrange(3600), rng.randint(5, 100)
+            r = golf.roll(hole, x, y, angle, power)
+            rolls.append({"x": x, "y": y, "angle": angle, "power": power, "to": [r.x, r.y], "sunk": r.sunk,
+                          "steps": r.steps, "closest": r.closest, "path": r.path})
+        ace = golf.find_ace(hole) if seed < 6 else None
+        if ace is not None:
+            r = golf.roll(hole, hole["tee"]["x"], hole["tee"]["y"], round(ace["angle"] * 10), round(ace["power"] * 100))
+            rolls.append({"x": hole["tee"]["x"], "y": hole["tee"]["y"], "angle": round(ace["angle"] * 10),
+                          "power": round(ace["power"] * 100), "to": [r.x, r.y], "sunk": r.sunk,
+                          "steps": r.steps, "closest": r.closest, "path": r.path})
+        cases.append({"hole": hole, "rolls": rolls, "ace": ace, "searched": seed < 6})
+    return cases
+
+
 OUT.mkdir(exist_ok=True)
 (OUT / "tube_sort.json").write_text(json.dumps(tube_sort()))
 (OUT / "light_up.json").write_text(json.dumps(light_up()))
@@ -256,3 +426,9 @@ OUT.mkdir(exist_ok=True)
 (OUT / "bridges.json").write_text(json.dumps(bridges()))
 (OUT / "cage_maths.json").write_text(json.dumps(cage_maths()))
 (OUT / "safe_sweep.json").write_text(json.dumps(safe_sweep()))
+(OUT / "unjam.json").write_text(json.dumps(unjam()))
+(OUT / "waterworks.json").write_text(json.dumps(waterworks()))
+(OUT / "sprint_2048.json").write_text(json.dumps(sprint_2048()))
+(OUT / "make_24.json").write_text(json.dumps(make_24()))
+(OUT / "code_breaker.json").write_text(json.dumps(code_breaker()))
+(OUT / "mini_golf.json").write_text(json.dumps(mini_golf()))

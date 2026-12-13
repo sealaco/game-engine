@@ -1,0 +1,836 @@
+//! The games with no Python original: every level made, solvable (one solution where the game
+//! says so), its solution passing the check and a broken one failing, and the JSON calls.
+
+use games_engine::{
+    LEVELS, arrow_escape, block_fill, call, dominoes, futoshiki, hitori, kakuro, mosaic, nut_sort,
+    rectangles, skyscrapers, sudoku, tents,
+};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+fn ok(fn_name: &str, args: Value) -> Value {
+    let answer: Value =
+        serde_json::from_str(&call(&json!({"fn": fn_name, "args": args}).to_string())).unwrap();
+    assert!(answer.get("ok").is_some(), "{fn_name}: {answer}");
+    answer["ok"].clone()
+}
+
+fn fails(fn_name: &str, args: Value) -> bool {
+    call(&json!({"fn": fn_name, "args": args}).to_string()).contains("\"error\"")
+}
+
+/// Every level made, the slowest time printed and kept well under the phones' limit.
+fn timed<T>(game: &str, make: impl Fn(u32) -> T, each: impl Fn(u32, T)) {
+    let mut worst = (Duration::ZERO, 0);
+    for level in 1..=LEVELS {
+        let start = Instant::now();
+        let made = make(level);
+        worst = worst.max((start.elapsed(), level));
+        each(level, made);
+    }
+    println!("{game}: slowest level {} in {:?}", worst.1, worst.0);
+    assert!(
+        worst.0 < Duration::from_millis(300),
+        "{game} level {} took {:?}",
+        worst.1,
+        worst.0
+    );
+}
+
+#[test]
+fn sudoku_levels_have_one_solution() {
+    timed("sudoku", sudoku::level, |level, (p, _)| {
+        let (n, br, bc) = (p.size, p.box_rows, p.box_cols);
+        let (count, first) = sudoku::count_solutions(n, br, bc, &p.givens, 2);
+        assert!(
+            count == 1 && first == Some(p.solution.clone()),
+            "level {level}"
+        );
+        let given = p.givens.iter().filter(|&&v| v != 0).count();
+        assert!(
+            if n == 9 {
+                (22..=40).contains(&given)
+            } else {
+                given <= 20
+            },
+            "level {level}: {given}"
+        );
+        assert!(sudoku::check(n, br, bc, &p.givens, &p.solution).solved);
+        let mut broken = p.solution.clone();
+        let k = (0..n * n).find(|&k| p.givens[k] == 0).unwrap();
+        let o = (0..n * n)
+            .find(|&o| o / n == k / n && p.givens[o] == 0 && o != k)
+            .unwrap_or(k + 1);
+        broken.swap(k, o);
+        let c = sudoku::check(n, br, bc, &p.givens, &broken);
+        assert!(!c.solved && !c.conflicts.is_empty(), "level {level} broken");
+    });
+    assert_eq!(sudoku::level(7).0.givens, sudoku::level(7).0.givens);
+    assert_eq!(sudoku::level(1).0.size, 6);
+    assert_eq!(sudoku::level(50).0.size, 9);
+}
+
+#[test]
+fn sudoku_json() {
+    let p = ok("sudoku.level", json!({"level": 12}));
+    assert_eq!(p["size"], 9);
+    let check = ok(
+        "sudoku.check",
+        json!({"size": 4, "box_rows": 2, "box_cols": 2, "givens": vec![0; 16],
+               "grid": [1,1,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0]}),
+    );
+    assert_eq!(check, json!({"conflicts": [0, 1], "solved": false}));
+    assert!(fails(
+        "sudoku.check",
+        json!({"size": 9, "box_rows": 2, "box_cols": 3, "givens": [], "grid": []})
+    ));
+    assert!(fails(
+        "sudoku.check",
+        json!({"size": 4, "box_rows": 2, "box_cols": 2, "givens": vec![0; 16], "grid": vec![5; 16]})
+    ));
+    assert!(fails("sudoku.daily", json!({"day": 20000, "like": 0})));
+    assert_eq!(
+        ok("sudoku.daily", json!({"day": 20000, "like": 30})),
+        ok("sudoku.daily", json!({"day": 20000, "like": 30}))
+    );
+}
+
+#[test]
+fn nut_sort_levels_can_be_won() {
+    timed("nut_sort", nut_sort::level, |level, (bolts, cap, par)| {
+        let solution = nut_sort::solve(&bolts, cap, 1_000_000).expect("a way out");
+        assert!(
+            !nut_sort::is_sorted(&bolts, cap) && par > 0,
+            "level {level}"
+        );
+        let end = solution
+            .iter()
+            .try_fold(bolts.clone(), |b, &[x, y]| {
+                nut_sort::move_nuts(&b, cap, x, y)
+            })
+            .unwrap();
+        assert!(nut_sort::is_sorted(&end, cap), "level {level}");
+        let colors = bolts.iter().flatten().max().unwrap() + 1;
+        assert_eq!(
+            bolts.len(),
+            colors as usize + 2,
+            "level {level}: two empty bolts"
+        );
+    });
+    assert_eq!(nut_sort::level(7), nut_sort::level(7));
+    assert_eq!(nut_sort::level(50).1, 5);
+}
+
+#[test]
+fn nut_sort_json() {
+    let moved = ok(
+        "nut_sort.move",
+        json!({"bolts": [[0, 1, 1], [1], []], "capacity": 5, "from": 0, "to": 1}),
+    );
+    assert_eq!(moved, json!([[0], [1, 1, 1], []]));
+    assert_eq!(
+        ok(
+            "nut_sort.move",
+            json!({"bolts": [[0], [1]], "capacity": 5, "from": 0, "to": 1})
+        ),
+        Value::Null
+    );
+    assert_eq!(
+        ok(
+            "nut_sort.is_sorted",
+            json!({"bolts": [vec![0; 5], []], "capacity": 5})
+        ),
+        json!(true)
+    );
+    assert_eq!(
+        ok(
+            "nut_sort.is_sorted",
+            json!({"bolts": [vec![0; 4], []], "capacity": 5})
+        ),
+        json!(false)
+    );
+    assert!(fails(
+        "nut_sort.move",
+        json!({"bolts": [vec![0; 6], []], "capacity": 5, "from": 0, "to": 1})
+    ));
+    assert_eq!(
+        ok("nut_sort.stars", json!({"par": 10, "moves": 10})),
+        json!(3)
+    );
+}
+
+#[test]
+fn arrow_escape_levels_clear() {
+    timed("arrow_escape", arrow_escape::level, |level, (b, _)| {
+        let order = arrow_escape::clear_order(b.rows, b.cols, &b.arrows).expect("clearable");
+        let mut left = b.arrows.clone();
+        for cell in order {
+            let tap = arrow_escape::tap(b.rows, b.cols, &left, cell).unwrap();
+            assert!(tap.escaped, "level {level}");
+            left = tap.arrows;
+        }
+        assert!(left.is_empty());
+        assert!(
+            b.arrows.len() * 2 >= b.rows * b.cols,
+            "level {level} is half full at least"
+        );
+        // Not every arrow is free at the start: some wait for others.
+        let blocked = b
+            .arrows
+            .iter()
+            .filter(|a| {
+                !arrow_escape::tap(b.rows, b.cols, &b.arrows, a.cell)
+                    .unwrap()
+                    .escaped
+            })
+            .count();
+        assert!(blocked > 0, "level {level}");
+    });
+    assert_eq!(arrow_escape::level(7), arrow_escape::level(7));
+    assert_eq!(arrow_escape::level(1).0.rows, 5);
+    assert_eq!(arrow_escape::level(50).0.rows, 10);
+}
+
+#[test]
+fn arrow_escape_json() {
+    let arrows = json!([{"cell": 0, "dir": "right"}, {"cell": 1, "dir": "left"}, {"cell": 3, "dir": "down"}]);
+    let blocked = ok(
+        "arrow_escape.tap",
+        json!({"rows": 2, "cols": 2, "arrows": arrows, "cell": 0}),
+    );
+    assert_eq!(blocked["escaped"], false);
+    assert_eq!(blocked["arrows"], arrows);
+    let out = ok(
+        "arrow_escape.tap",
+        json!({"rows": 2, "cols": 2, "arrows": arrows, "cell": 3}),
+    );
+    assert_eq!(
+        out,
+        json!({"arrows": [{"cell": 0, "dir": "right"}, {"cell": 1, "dir": "left"}], "escaped": true})
+    );
+    assert!(fails(
+        "arrow_escape.tap",
+        json!({"rows": 2, "cols": 2, "arrows": arrows, "cell": 2})
+    ));
+    assert!(fails(
+        "arrow_escape.tap",
+        json!({"rows": 2, "cols": 2, "arrows": [{"cell": 9, "dir": "up"}], "cell": 9})
+    ));
+    assert!(fails(
+        "arrow_escape.tap",
+        json!({"rows": 2, "cols": 2, "arrows": [{"cell": 0, "dir": "sideways"}], "cell": 0})
+    ));
+}
+
+#[test]
+fn block_fill_levels_can_be_won() {
+    timed("block_fill", block_fill::level, |level, (seed, target)| {
+        assert!(
+            block_fill::bot_reaches(seed, target),
+            "level {level}: target {target}"
+        );
+    });
+    assert_eq!(block_fill::level(7), block_fill::level(7));
+    assert_ne!(block_fill::level(7).0, block_fill::level(8).0);
+}
+
+#[test]
+fn block_fill_rules() {
+    let mut state = block_fill::new_game(5);
+    assert_eq!(state, block_fill::new_game(5));
+    assert_eq!((state.hand.len(), state.next_index, state.score), (3, 3, 0));
+    // A full row but one square clears with a monomino: 1 square + 10 for the line.
+    state.board = vec![0; 64];
+    (0..7).for_each(|c| state.board[c] = 1);
+    state.hand = vec![Some(0), Some(0), None];
+    let after = block_fill::place(&state, 0, 7).unwrap();
+    assert_eq!(after.board, vec![0; 64]);
+    assert_eq!(after.score, 11);
+    assert_eq!(after.hand, vec![None, Some(0), None]);
+    let refilled = block_fill::place(&after, 1, 0).unwrap();
+    assert_eq!(
+        (refilled.next_index, refilled.hand.iter().flatten().count()),
+        (6, 3)
+    );
+    assert!(block_fill::place(&after, 0, 0).is_err(), "an empty slot");
+    let mut full = state.clone();
+    full.board = vec![1; 64];
+    full.board[0] = 0;
+    full.hand = vec![Some(1), Some(9), None];
+    assert!(block_fill::game_over(&full));
+    assert!(block_fill::place(&full, 0, 0).is_err(), "no room");
+    full.hand[2] = Some(0);
+    assert!(!block_fill::game_over(&full));
+}
+
+#[test]
+fn block_fill_json() {
+    let pieces = ok("block_fill.pieces", json!({}));
+    assert_eq!(pieces[0], json!([[0, 0]]));
+    let state = ok("block_fill.new_game", json!({"seed": 42}));
+    assert_eq!(state["seed"], 42);
+    let placed = ok(
+        "block_fill.place",
+        json!({"state": state.clone(), "hand_index": 0, "cell": 0}),
+    );
+    assert!(placed["score"].as_u64().unwrap() > 0);
+    assert_eq!(
+        ok("block_fill.game_over", json!({"state": state.clone()})),
+        json!(false)
+    );
+    let mut bad = state.clone();
+    bad["board"] = json!(vec![0; 10]);
+    assert!(fails(
+        "block_fill.place",
+        json!({"state": bad, "hand_index": 0, "cell": 0})
+    ));
+    assert!(fails(
+        "block_fill.place",
+        json!({"state": state, "hand_index": 0, "cell": 64})
+    ));
+    let level = ok("block_fill.level", json!({"level": 3}));
+    assert_eq!(level["target"], block_fill::target(3));
+    assert!(fails("block_fill.level", json!({"level": 51})));
+}
+
+fn black(cells: &[kakuro::Cell]) -> Vec<bool> {
+    cells.iter().map(|c| c.black).collect()
+}
+
+#[test]
+fn kakuro_levels_have_one_solution() {
+    timed("kakuro", kakuro::level, |level, (p, _)| {
+        let b = black(&p.cells);
+        let sum = |run: &kakuro::Run| {
+            let c = &p.cells[run.clue];
+            (if run.across { c.across } else { c.down }).unwrap() as usize
+        };
+        let (found, done) = kakuro::solve(p.rows, p.cols, &b, &sum, &p.givens, 2, 10_000_000);
+        assert!(done && found == vec![p.solution.clone()], "level {level}");
+        let runs = kakuro::runs(p.rows, p.cols, &b);
+        assert!(
+            runs.iter().all(|r| (2..=9).contains(&r.cells.len())),
+            "level {level} runs"
+        );
+        assert!(kakuro::check(p.rows, p.cols, &p.cells, &p.givens, &p.solution).solved);
+        let mut broken = p.solution.clone();
+        let k = (0..broken.len())
+            .find(|&k| !b[k] && p.givens[k] == 0)
+            .unwrap();
+        broken[k] = broken[k] % 9 + 1;
+        let c = kakuro::check(p.rows, p.cols, &p.cells, &p.givens, &broken);
+        assert!(
+            !c.solved && !c.wrong_runs.is_empty(),
+            "level {level} broken"
+        );
+    });
+    let given: usize = (1..=LEVELS)
+        .map(|l| {
+            kakuro::level(l)
+                .0
+                .givens
+                .iter()
+                .filter(|&&v| v != 0)
+                .count()
+        })
+        .sum();
+    println!("kakuro: {given} cells given over all levels");
+    assert_eq!(kakuro::level(7).0.solution, kakuro::level(7).0.solution);
+}
+
+#[test]
+fn kakuro_json() {
+    let p = ok("kakuro.level", json!({"level": 1}));
+    assert_eq!(p["rows"], 6);
+    assert_eq!(p["cells"][0], json!({"black": true}));
+    // A 3 × 3: clues 3 across and 4 down... on two white cells per run.
+    let cells = json!([
+        {"black": true}, {"black": true, "down": 4}, {"black": true, "down": 6},
+        {"black": true, "across": 3}, {"black": false}, {"black": false},
+        {"black": true, "across": 7}, {"black": false}, {"black": false},
+    ]);
+    let good = ok(
+        "kakuro.check",
+        json!({"rows": 3, "cols": 3, "cells": cells, "givens": vec![0; 9], "grid": [0,0,0, 0,1,2, 0,3,4]}),
+    );
+    assert_eq!(
+        good,
+        json!({"wrong_runs": [], "repeats": [], "solved": true})
+    );
+    let bad = ok(
+        "kakuro.check",
+        json!({"rows": 3, "cols": 3, "cells": cells, "givens": vec![0; 9], "grid": [0,0,0, 0,2,2, 0,3,4]}),
+    );
+    assert_eq!(bad["repeats"], json!([4, 5]));
+    assert!(
+        bad["wrong_runs"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"clue": 3, "across": true}))
+    );
+    assert!(fails(
+        "kakuro.check",
+        json!({"rows": 3, "cols": 3, "cells": cells, "givens": vec![0; 9], "grid": vec![0; 8]})
+    ));
+    assert!(fails(
+        "kakuro.check",
+        json!({"rows": 3, "cols": 3, "cells": cells, "givens": vec![0; 9], "grid": vec![10; 9]})
+    ));
+}
+
+#[test]
+fn dominoes_levels_have_one_solution() {
+    timed("dominoes", dominoes::level, |level, (p, _)| {
+        let (found, done) = dominoes::solve(p.rows, p.cols, &p.numbers, p.max_pip, 2, 10_000_000);
+        let mut only = found.first().cloned().unwrap_or_default();
+        only.sort();
+        assert!(
+            done && found.len() == 1 && only == p.solution,
+            "level {level}"
+        );
+        let tiles = (p.max_pip as usize + 1) * (p.max_pip as usize + 2) / 2;
+        assert_eq!(p.solution.len(), tiles);
+        assert!(
+            p.solution
+                .iter()
+                .all(|&d| dominoes::is_domino(p.rows, p.cols, d))
+        );
+        assert!(dominoes::check(p.rows, p.cols, &p.numbers, p.max_pip, &p.solution).solved);
+        let mut broken = p.solution.clone();
+        broken.pop();
+        assert!(!dominoes::check(p.rows, p.cols, &p.numbers, p.max_pip, &broken).solved);
+        broken.push(p.solution[0]);
+        let c = dominoes::check(p.rows, p.cols, &p.numbers, p.max_pip, &broken);
+        assert!(!c.solved && !c.overlaps.is_empty() && !c.duplicates.is_empty());
+    });
+    assert_eq!(dominoes::level(7).0.numbers, dominoes::level(7).0.numbers);
+    assert_eq!(dominoes::level(50).0.max_pip, 6);
+}
+
+#[test]
+fn dominoes_json() {
+    let p = ok("dominoes.level", json!({"level": 1}));
+    assert_eq!(
+        (p["rows"].as_u64(), p["max_pip"].as_u64()),
+        (Some(5), Some(3))
+    );
+    // 1 × 4: [0|1] [0|1] uses one pair twice.
+    let c = ok(
+        "dominoes.check",
+        json!({"rows": 1, "cols": 4, "numbers": [0,1,1,0], "max_pip": 1, "placed": [[0,1],[2,3]]}),
+    );
+    assert_eq!(
+        c,
+        json!({"duplicates": [0, 1], "overlaps": [], "solved": false})
+    );
+    assert!(fails(
+        "dominoes.check",
+        json!({"rows": 1, "cols": 4, "numbers": [0,1,1,0], "max_pip": 1, "placed": [[0,2]]})
+    ));
+    assert!(fails(
+        "dominoes.check",
+        json!({"rows": 1, "cols": 4, "numbers": [0,1,1,5], "max_pip": 1, "placed": []})
+    ));
+    let d = ok("dominoes.daily", json!({"day": 20000, "like": 40}));
+    assert_eq!(d["max_pip"], 6);
+}
+
+#[test]
+fn dailies_are_fixed_per_day() {
+    let games = [
+        "sudoku",
+        "nut_sort",
+        "arrow_escape",
+        "block_fill",
+        "kakuro",
+        "dominoes",
+        "futoshiki",
+        "skyscrapers",
+        "hitori",
+        "rectangles",
+        "tents",
+        "mosaic",
+    ];
+    for game in games {
+        let day = |d: u32| ok(&format!("{game}.daily"), json!({"day": d, "like": 25}));
+        assert_eq!(day(20_000), day(20_000), "{game}");
+        assert_ne!(day(20_000), day(20_001), "{game}");
+        assert!(fails(
+            &format!("{game}.daily"),
+            json!({"day": 20_000, "like": 51})
+        ));
+        assert!(fails(&format!("{game}.level"), json!({"level": 0})));
+        assert!(fails(&format!("{game}.level"), json!({})));
+    }
+}
+
+const BIG: usize = 50_000_000; // solver steps for the tests: enough to finish
+
+/// Some dailies of each size, checked like the levels.
+fn dailies<T>(make: impl Fn(u32, u32) -> T, each: impl Fn(u32, T)) {
+    for (day, like) in [
+        (20_000, 1),
+        (20_001, 15),
+        (20_002, 30),
+        (20_003, 45),
+        (20_004, 50),
+    ] {
+        each(like, make(day, like));
+    }
+}
+
+fn futoshiki_ok(level: u32, (p, _): (futoshiki::Puzzle, u32)) {
+    let n = p.size;
+    let (found, done) = futoshiki::solve(n, &p.givens, &p.right, &p.down, 2, BIG);
+    assert!(done && found == vec![p.solution.clone()], "level {level}");
+    assert!(futoshiki::check(n, &p.givens, &p.right, &p.down, &p.solution).solved);
+    let mut broken = p.solution.clone();
+    let k = (0..n * n).find(|&k| p.givens[k] == 0).unwrap();
+    broken[k] = broken[k] % n as u8 + 1;
+    let c = futoshiki::check(n, &p.givens, &p.right, &p.down, &broken);
+    assert!(!c.solved && !c.conflicts.is_empty(), "level {level} broken");
+}
+
+#[test]
+fn futoshiki_levels_have_one_solution() {
+    timed("futoshiki", futoshiki::level, futoshiki_ok);
+    dailies(futoshiki::daily, futoshiki_ok);
+    let signs = |l: u32| {
+        let p = futoshiki::level(l).0;
+        p.right.iter().chain(&p.down).filter(|&&s| s != 0).count()
+    };
+    assert!(signs(1) > signs(8), "fewer signs as levels climb");
+    assert_eq!(futoshiki::level(7).0.right, futoshiki::level(7).0.right);
+    assert_eq!(
+        (futoshiki::level(1).0.size, futoshiki::level(50).0.size),
+        (4, 7)
+    );
+}
+
+#[test]
+fn futoshiki_json() {
+    let p = ok("futoshiki.level", json!({"level": 1}));
+    assert_eq!(p["size"], 4);
+    // 2 × 2: 1 < 2 across the top, but 2 then 1.
+    let c = ok(
+        "futoshiki.check",
+        json!({"size": 2, "givens": [0,0,0,0], "right": [1,0,0,0], "down": [0,0,0,0], "grid": [2,1,2,0]}),
+    );
+    assert_eq!(
+        c,
+        json!({"conflicts": [0, 2], "broken": [0, 1], "solved": false})
+    );
+    let good = ok(
+        "futoshiki.check",
+        json!({"size": 2, "givens": [1,0,0,0], "right": [1,0,0,0], "down": [1,0,0,0], "grid": [1,2,2,1]}),
+    );
+    assert_eq!(good["solved"], true);
+    assert!(fails(
+        "futoshiki.check",
+        json!({"size": 2, "givens": [0,0,0,0], "right": [3,0,0,0], "down": [0,0,0,0], "grid": [0,0,0,0]})
+    ));
+    assert!(fails(
+        "futoshiki.check",
+        json!({"size": 2, "givens": [0,0,0], "right": [0,0,0,0], "down": [0,0,0,0], "grid": [0,0,0,0]})
+    ));
+    assert!(fails(
+        "futoshiki.check",
+        json!({"size": 2, "givens": [0,0,0,0], "right": [0,0,0,0], "down": [0,0,0,0], "grid": [3,0,0,0]})
+    ));
+    assert!(fails("futoshiki.check", json!({"size": 0})));
+    assert_eq!(
+        ok("futoshiki.stars", json!({"par_s": 60, "ms": 60_000})),
+        json!(3)
+    );
+}
+
+fn skyscrapers_ok(level: u32, (p, _): (skyscrapers::Puzzle, u32)) {
+    let n = p.size;
+    let (found, done) = skyscrapers::solve(&p, 2, BIG);
+    assert!(done && found == vec![p.solution.clone()], "level {level}");
+    assert!(skyscrapers::check(&p, &p.solution).solved);
+    let mut broken = p.solution.clone();
+    let k = (0..n * n).find(|&k| p.givens[k] == 0).unwrap();
+    broken[k] = broken[k] % n as u8 + 1;
+    let c = skyscrapers::check(&p, &broken);
+    assert!(!c.solved && !c.conflicts.is_empty(), "level {level} broken");
+}
+
+#[test]
+fn skyscrapers_levels_have_one_solution() {
+    timed("skyscrapers", skyscrapers::level, skyscrapers_ok);
+    dailies(skyscrapers::daily, skyscrapers_ok);
+    let clues = |l: u32| {
+        let p = skyscrapers::level(l).0;
+        [&p.top, &p.bottom, &p.left, &p.right]
+            .iter()
+            .flat_map(|e| e.iter())
+            .filter(|&&v| v != 0)
+            .count()
+    };
+    assert!(clues(1) > clues(10), "fewer clues as levels climb");
+    assert_eq!(skyscrapers::level(7).0.top, skyscrapers::level(7).0.top);
+    assert_eq!(
+        (skyscrapers::level(1).0.size, skyscrapers::level(50).0.size),
+        (4, 6)
+    );
+}
+
+#[test]
+fn skyscrapers_json() {
+    let p = ok("skyscrapers.level", json!({"level": 1}));
+    assert_eq!(p["size"], 4);
+    // 2 × 2 [[1, 2], [2, 1]]: two seen from the left of the top row, one from the bottom of column 0.
+    let board = json!({"size": 2, "top": [0,0], "bottom": [1,0], "left": [2,0], "right": [0,0], "givens": [0,0,0,0]});
+    let mut args = board.clone();
+    args["grid"] = json!([1, 2, 2, 1]);
+    assert_eq!(
+        ok("skyscrapers.check", args.clone()),
+        json!({"conflicts": [], "wrong_clues": [], "solved": true})
+    );
+    args["grid"] = json!([2, 1, 1, 2]);
+    assert_eq!(
+        ok("skyscrapers.check", args.clone())["wrong_clues"],
+        json!([{"side": "bottom", "index": 0}, {"side": "left", "index": 0}])
+    );
+    args["grid"] = json!([1, 1, 0, 0]);
+    assert_eq!(
+        ok("skyscrapers.check", args.clone())["conflicts"],
+        json!([0, 1])
+    );
+    args["top"] = json!([0]);
+    assert!(fails("skyscrapers.check", args));
+    assert!(fails("skyscrapers.level", json!({"level": 51})));
+}
+
+fn hitori_ok(level: u32, (p, _): (hitori::Puzzle, u32)) {
+    let n = p.size;
+    let (found, done) = hitori::solve(n, &p.numbers, 2, BIG);
+    let shaded: Vec<Vec<usize>> = found
+        .iter()
+        .map(|s| (0..n * n).filter(|&k| s[k] == 2).collect())
+        .collect();
+    assert!(done && shaded == vec![p.solution.clone()], "level {level}");
+    assert!(p.numbers.iter().all(|&v| (1..=n as u8).contains(&v)));
+    assert!(hitori::check(n, &p.numbers, &p.solution).solved);
+    let c = hitori::check(n, &p.numbers, &p.solution[1..]);
+    assert!(!c.solved && !c.repeats.is_empty(), "level {level} broken");
+}
+
+#[test]
+fn hitori_levels_have_one_solution() {
+    timed("hitori", hitori::level, hitori_ok);
+    dailies(hitori::daily, hitori_ok);
+    assert_eq!(hitori::level(7).0.numbers, hitori::level(7).0.numbers);
+    assert_eq!((hitori::level(1).0.size, hitori::level(50).0.size), (5, 9));
+}
+
+#[test]
+fn hitori_json() {
+    let p = ok("hitori.level", json!({"level": 1}));
+    assert_eq!(p["size"], 5);
+    // 3 × 3 with two 1s in the top row and two in the right column.
+    let numbers = json!([1, 1, 2, 2, 3, 1, 3, 2, 1]);
+    let c = ok(
+        "hitori.check",
+        json!({"size": 3, "numbers": numbers, "shaded": [0, 1]}),
+    );
+    assert_eq!(c["touching"], json!([0, 1]));
+    let c = ok(
+        "hitori.check",
+        json!({"size": 3, "numbers": numbers, "shaded": [1, 3]}),
+    );
+    assert_eq!(c["cut_off"], json!([0]));
+    let c = ok(
+        "hitori.check",
+        json!({"size": 3, "numbers": numbers, "shaded": [0, 8]}),
+    );
+    assert_eq!(
+        c,
+        json!({"repeats": [], "touching": [], "cut_off": [], "solved": true})
+    );
+    let c = ok(
+        "hitori.check",
+        json!({"size": 3, "numbers": numbers, "shaded": []}),
+    );
+    assert_eq!(c["repeats"], json!([0, 1, 5, 8]));
+    assert!(fails(
+        "hitori.check",
+        json!({"size": 3, "numbers": numbers, "shaded": [9]})
+    ));
+    assert!(fails(
+        "hitori.check",
+        json!({"size": 3, "numbers": [1], "shaded": []})
+    ));
+}
+
+fn rectangles_ok(level: u32, (p, _): (rectangles::Puzzle, u32)) {
+    let n = p.size;
+    let (found, done) = rectangles::solve(n, &p.numbers, 2, BIG);
+    assert!(done && found == vec![p.solution.clone()], "level {level}");
+    assert!(rectangles::check(n, &p.numbers, &p.solution).solved);
+    let mut broken = p.solution.clone();
+    broken.pop();
+    assert!(!rectangles::check(n, &p.numbers, &broken).solved);
+    broken.push(p.solution[0]);
+    let c = rectangles::check(n, &p.numbers, &broken);
+    assert!(!c.solved && !c.overlaps.is_empty(), "level {level} broken");
+}
+
+#[test]
+fn rectangles_levels_have_one_solution() {
+    timed("rectangles", rectangles::level, rectangles_ok);
+    dailies(rectangles::daily, rectangles_ok);
+    assert_eq!(
+        rectangles::level(7).0.numbers,
+        rectangles::level(7).0.numbers
+    );
+    assert_eq!(
+        (rectangles::level(1).0.size, rectangles::level(50).0.size),
+        (5, 10)
+    );
+}
+
+#[test]
+fn rectangles_json() {
+    let p = ok("rectangles.level", json!({"level": 1}));
+    assert_eq!(p["size"], 5);
+    assert!(p["solution"][0]["height"].is_u64());
+    // 2 × 2 holding a 2 in each row.
+    let numbers = json!([2, 0, 0, 2]);
+    let row = |r: usize| json!({"row": r, "col": 0, "height": 1, "width": 2});
+    let c = ok(
+        "rectangles.check",
+        json!({"size": 2, "numbers": numbers, "rects": [row(0), row(1)]}),
+    );
+    assert_eq!(c, json!({"wrong": [], "overlaps": [], "solved": true}));
+    let all = json!({"row": 0, "col": 0, "height": 2, "width": 2});
+    let c = ok(
+        "rectangles.check",
+        json!({"size": 2, "numbers": numbers, "rects": [all, row(1)]}),
+    );
+    assert_eq!(
+        c,
+        json!({"wrong": [0], "overlaps": [0, 1], "solved": false})
+    );
+    let off = json!({"row": 1, "col": 1, "height": 1, "width": 2});
+    assert!(fails(
+        "rectangles.check",
+        json!({"size": 2, "numbers": numbers, "rects": [off]})
+    ));
+    assert!(fails(
+        "rectangles.check",
+        json!({"size": 12, "numbers": vec![0; 144], "rects": []})
+    ));
+}
+
+fn tents_ok(level: u32, (p, _): (tents::Puzzle, u32)) {
+    let (found, done) = tents::solve(&p, 2, BIG);
+    assert!(done && found == vec![p.solution.clone()], "level {level}");
+    assert_eq!(p.trees.len(), p.solution.len());
+    assert!(tents::check(&p, &p.solution).solved);
+    let c = tents::check(&p, &p.solution[1..]);
+    assert!(!c.solved, "level {level} broken");
+}
+
+#[test]
+fn tents_levels_have_one_solution() {
+    timed("tents", tents::level, tents_ok);
+    dailies(tents::daily, tents_ok);
+    assert_eq!(tents::level(7).0.trees, tents::level(7).0.trees);
+    assert_eq!((tents::level(1).0.size, tents::level(50).0.size), (6, 10));
+}
+
+#[test]
+fn tents_json() {
+    let p = ok("tents.level", json!({"level": 1}));
+    assert_eq!(p["size"], 6);
+    // 3 × 3: trees on 0 and 8.
+    let board =
+        json!({"size": 3, "trees": [0, 8], "row_counts": [1, 0, 1], "col_counts": [0, 2, 0]});
+    let mut args = board.clone();
+    args["tents"] = json!([1, 7]);
+    assert_eq!(
+        ok("tents.check", args.clone()),
+        json!({"touching": [], "lonely": [], "rows_over": [], "cols_over": [], "solved": true})
+    );
+    args["tents"] = json!([1, 5]);
+    let c = ok("tents.check", args.clone());
+    assert_eq!(
+        (c["touching"].clone(), c["solved"].clone()),
+        (json!([1, 5]), json!(false))
+    );
+    args["tents"] = json!([4, 2]);
+    let c = ok("tents.check", args.clone());
+    assert_eq!(
+        (
+            c["lonely"].clone(),
+            c["rows_over"].clone(),
+            c["cols_over"].clone()
+        ),
+        (json!([2, 4]), json!([1]), json!([2]))
+    );
+    args["tents"] = json!([9]);
+    assert!(fails("tents.check", args));
+}
+
+fn mosaic_ok(level: u32, (p, _): (mosaic::Puzzle, u32)) {
+    let n = p.size;
+    let (found, done) = mosaic::solve(n, &p.clues, 2, BIG);
+    let pictures: Vec<Vec<bool>> = found
+        .iter()
+        .map(|s| s.iter().map(|&v| v == 1).collect())
+        .collect();
+    assert!(
+        done && pictures == vec![p.solution.clone()],
+        "level {level}"
+    );
+    let grid: Vec<u8> = p.solution.iter().map(|&f| if f { 1 } else { 2 }).collect();
+    assert!(mosaic::check(n, &p.clues, &grid).solved);
+    let only_filled: Vec<u8> = p.solution.iter().map(|&f| f as u8).collect();
+    assert!(mosaic::check(n, &p.clues, &only_filled).solved);
+    let mut broken = grid.clone();
+    let k = (0..n * n).find(|&k| p.clues[k].is_some()).unwrap();
+    broken[k] = 3 - broken[k];
+    assert!(
+        !mosaic::check(n, &p.clues, &broken).solved,
+        "level {level} broken"
+    );
+}
+
+#[test]
+fn mosaic_levels_have_one_solution() {
+    timed("mosaic", mosaic::level, mosaic_ok);
+    dailies(mosaic::daily, mosaic_ok);
+    let shown = |l: u32| mosaic::level(l).0.clues.iter().flatten().count();
+    assert!(shown(1) > shown(7), "fewer numbers as levels climb");
+    assert_eq!(mosaic::level(7).0.clues, mosaic::level(7).0.clues);
+    assert_eq!((mosaic::level(1).0.size, mosaic::level(50).0.size), (6, 10));
+}
+
+#[test]
+fn mosaic_json() {
+    let p = ok("mosaic.level", json!({"level": 1}));
+    assert_eq!(p["size"], 6);
+    assert!(p["clues"].as_array().unwrap().iter().any(|v| v.is_null()));
+    // 2 × 2 with a 4 and a 1.
+    let clues = json!([4, null, null, 1]);
+    let c = ok(
+        "mosaic.check",
+        json!({"size": 2, "clues": clues, "grid": [1, 1, 1, 1]}),
+    );
+    assert_eq!(c, json!({"wrong": [3], "solved": false}));
+    let c = ok(
+        "mosaic.check",
+        json!({"size": 2, "clues": clues, "grid": [1, 2, 0, 0]}),
+    );
+    assert_eq!(c, json!({"wrong": [0], "solved": false}));
+    assert!(fails(
+        "mosaic.check",
+        json!({"size": 2, "clues": [10, null, null, null], "grid": [0, 0, 0, 0]})
+    ));
+    assert!(fails(
+        "mosaic.check",
+        json!({"size": 2, "clues": clues, "grid": [3, 0, 0, 0]})
+    ));
+}

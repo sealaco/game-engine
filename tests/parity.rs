@@ -3,10 +3,10 @@
 //! own random generator); the rules on a given deal or board must not.
 
 use games_engine::{
-    bridges, cage_maths, call, half_half, light_up, nonogram, pipe_pairs, safe_sweep, seeds, trail,
-    tube_sort,
+    bridges, cage_maths, call, code_breaker, half_half, light_up, make_24, mini_golf, nonogram,
+    pipe_pairs, safe_sweep, seeds, sprint_2048, trail, tube_sort, unjam, waterworks,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn fixture(name: &str) -> Vec<Value> {
     let path = format!("{}/tests/fixtures/{name}.json", env!("CARGO_MANIFEST_DIR"));
@@ -548,5 +548,234 @@ fn safe_sweep_levels_clear_by_logic() {
             "level {level}"
         );
         assert!(b.mines.len() >= 5, "level {level} keeps its mines");
+    }
+}
+
+fn vehicles(v: &Value) -> Vec<unjam::Vehicle> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|t| unjam::Vehicle {
+            across: t[0].as_bool().unwrap_or_else(|| t[0] == 1),
+            len: parse(&t[1]),
+            line: parse(&t[2]),
+        })
+        .collect()
+}
+
+#[test]
+fn unjam_matches_python() {
+    for case in fixture("unjam") {
+        let n: usize = parse(&case["size"]);
+        let walls: Vec<usize> = parse(&case["walls"]);
+        for c in case["clusters"].as_array().unwrap() {
+            let vs = vehicles(&c["vehicles"]);
+            let start: Vec<usize> = parse(&c["start"]);
+            let cluster = unjam::Cluster::new(n, &vs, &start, &walls, parse(&c["cap"]));
+            let what = format!("{vs:?} from {start:?}");
+            assert_eq!(cluster.size, parse::<usize>(&c["size"]), "size of {what}");
+            assert_eq!(cluster.big, parse::<bool>(&c["big"]), "big {what}");
+            assert_eq!(
+                cluster.max_dist,
+                parse::<i32>(&c["max_dist"]),
+                "hardest of {what}"
+            );
+            if !cluster.big {
+                assert_eq!(cluster.dist(0), parse::<i32>(&c["dist"]), "dist of {what}");
+                let path = (cluster.dist(0) >= 0).then(|| cluster.path(0));
+                assert_eq!(
+                    path,
+                    parse::<Option<Vec<[usize; 2]>>>(&c["path"]),
+                    "path of {what}"
+                );
+            }
+        }
+        let vs = vehicles(&case["vehicles"]);
+        let start: Vec<usize> = parse(&case["start"]);
+        let grid = unjam::occupied(n, &vs, &start, &walls);
+        for (i, r) in case["ranges"].as_array().unwrap().iter().enumerate() {
+            let (lo, hi) = unjam::slide_range(n, &vs, &start, i, &grid);
+            assert_eq!([lo, hi], parse::<[usize; 2]>(r), "range of {i}");
+        }
+        let solution = unjam::solve(n, &vs, &walls, &start, 1_000_000).unwrap();
+        assert_eq!(solution.len(), parse::<usize>(&case["optimal"]));
+        for r in case["replays"].as_array().unwrap() {
+            let log: String = parse(&r["log"]);
+            let got = unjam::replay(n, &vs, &walls, &start, &log, parse(&r["undo"]))
+                .map(|p| (p.out, p.moves));
+            assert_eq!(got, parse::<Option<(bool, usize)>>(&r["out"]), "log {log}");
+        }
+    }
+}
+
+#[test]
+fn waterworks_matches_python() {
+    for case in fixture("waterworks") {
+        let size: usize = parse(&case["size"]);
+        if let Some(rot) = case["rotations"].as_array() {
+            for (m, row) in rot.iter().enumerate() {
+                let want: Vec<u8> = parse(row);
+                assert_eq!(
+                    (0..6)
+                        .map(|k| waterworks::rotate(m as u8, k))
+                        .collect::<Vec<_>>(),
+                    want
+                );
+            }
+        }
+        let (tiles, built): (Vec<u8>, Vec<u8>) = (parse(&case["tiles"]), parse(&case["built"]));
+        let right: Vec<usize> = parse(&case["right"]);
+        for k in 0..tiles.len() {
+            assert_eq!(waterworks::right_turns(tiles[k], built[k]), Some(right[k]));
+        }
+        for b in case["boards"].as_array().unwrap() {
+            let masks: Vec<u8> = parse(&b["masks"]);
+            assert_eq!(
+                waterworks::wet_tiles(size, &masks),
+                parse::<Vec<usize>>(&b["wet"]),
+                "{masks:?}"
+            );
+            assert_eq!(
+                waterworks::is_solved(size, &masks),
+                parse::<bool>(&b["solved"])
+            );
+        }
+    }
+}
+
+#[test]
+fn sprint_2048_matches_python() {
+    let all = fixture_value("sprint_2048");
+    for case in all["swipes"].as_array().unwrap() {
+        let n: usize = parse(&case["size"]);
+        let board: Vec<u32> = parse(&case["board"]);
+        // serde_json reads floats to within an ulp
+        let value = sprint_2048::value(&board, n);
+        assert!(
+            (value - parse::<f64>(&case["value"])).abs() < 1e-9,
+            "{board:?}"
+        );
+        assert_eq!(
+            sprint_2048::can_move(&board, n),
+            parse::<bool>(&case["can_move"])
+        );
+        for (d, name) in sprint_2048::DIRS.iter().enumerate() {
+            let s = sprint_2048::swipe(&board, n, d);
+            let want: (Vec<u32>, u32, bool, Vec<usize>) = parse(&case["swipes"][name]);
+            assert_eq!(
+                (s.board, s.gained, s.moved, s.merged),
+                want,
+                "{name} on {board:?}"
+            );
+        }
+    }
+    for game in all["games"].as_array().unwrap() {
+        // The bot on the server's tiles: each swipe it picks, then the tile the server added.
+        let n: usize = parse(&game["size"]);
+        let mut board: Vec<u32> = parse(&game["start"]);
+        let mut score = 0;
+        for step in game["steps"].as_array().unwrap() {
+            let (_, s) = sprint_2048::bot_move(&board, n).expect("the bot moves");
+            assert_eq!(
+                s.board,
+                parse::<Vec<u32>>(&step["before"]),
+                "the bot's swipe"
+            );
+            score += s.gained;
+            board = parse(&step["after"]);
+        }
+        assert_eq!(score, parse::<u32>(&game["score"]));
+        assert_eq!(*board.iter().max().unwrap(), parse::<u32>(&game["max"]));
+    }
+}
+
+#[test]
+fn make_24_matches_python() {
+    let all = fixture_value("make_24");
+    for case in all["sets"].as_array().unwrap() {
+        let numbers: Vec<i64> = parse(&case["numbers"]);
+        let ops: Vec<char> = parse(&case["ops"]);
+        let rules = make_24::Rules::of(parse(&case["target"]), &ops, parse(&case["fractions"]));
+        let got = make_24::Solver::new(rules)
+            .solve(&numbers)
+            .map(|s| json!([s.ways, s.answer, s.last]));
+        assert_eq!(
+            got.unwrap_or(Value::Null),
+            case["solved"],
+            "{numbers:?} by {rules:?}"
+        );
+    }
+    for case in all["answers"].as_array().unwrap() {
+        let numbers: Vec<i64> = parse(&case["numbers"]);
+        let ops: Vec<char> = parse::<String>(&case["ops"]).chars().collect();
+        let rules = make_24::Rules::of(24, &ops, parse(&case["fractions"]));
+        let answer: String = parse(&case["answer"]);
+        match make_24::check(&answer, &numbers, &rules) {
+            Ok(steps) => {
+                let steps: Vec<Value> = steps
+                    .iter()
+                    .map(|s| json!([s.a, s.op.to_string(), s.b, s.result]))
+                    .collect();
+                assert_eq!(json!(steps), case["steps"], "{answer}");
+            }
+            Err(e) => {
+                assert_eq!(
+                    (json!(e.code), json!(e.message)),
+                    (case["code"].clone(), case["message"].clone()),
+                    "{answer}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn code_breaker_matches_python() {
+    for case in fixture("code_breaker") {
+        let secret: Vec<usize> = parse(&case["secret"]);
+        let guess: Vec<usize> = parse(&case["guess"]);
+        assert_eq!(
+            code_breaker::clue(&secret, &guess),
+            parse::<[usize; 2]>(&case["clue"])
+        );
+        assert_eq!(
+            code_breaker::clue(&secret, &secret),
+            parse::<[usize; 2]>(&case["self"])
+        );
+        let (length, symbols, repeats) = (
+            parse(&case["length"]),
+            parse(&case["symbols"]),
+            parse(&case["repeats"]),
+        );
+        assert_eq!(
+            code_breaker::code_space(length, symbols, repeats),
+            parse::<u64>(&case["space"])
+        );
+        assert!(code_breaker::valid_guess(length, symbols, repeats, &secret));
+    }
+}
+
+#[test]
+fn mini_golf_matches_python() {
+    for case in fixture("mini_golf") {
+        let hole: mini_golf::Hole = parse(&case["hole"]);
+        for r in case["rolls"].as_array().unwrap() {
+            let (x, y): (f64, f64) = (parse(&r["x"]), parse(&r["y"]));
+            let roll = mini_golf::roll(&hole, x, y, parse(&r["angle"]), parse(&r["power"]));
+            let what = format!("shot {} at {} from ({x}, {y})", r["angle"], r["power"]);
+            assert_eq!([roll.x, roll.y], parse::<[f64; 2]>(&r["to"]), "{what}");
+            assert_eq!(roll.sunk, parse::<bool>(&r["sunk"]), "{what}");
+            assert_eq!(roll.steps, parse::<u32>(&r["steps"]), "{what}");
+            assert!(
+                (roll.closest - parse::<f64>(&r["closest"])).abs() < 1e-9,
+                "{what}"
+            );
+            assert_eq!(roll.path, parse::<Vec<[f64; 2]>>(&r["path"]), "{what}");
+        }
+        if parse(&case["searched"]) {
+            let ace =
+                mini_golf::find_ace(&hole).map(|a| json!({"angle": a.angle, "power": a.power}));
+            assert_eq!(ace.unwrap_or(Value::Null), case["ace"], "ace of {hole:?}");
+        }
     }
 }

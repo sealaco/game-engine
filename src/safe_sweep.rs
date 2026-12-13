@@ -95,9 +95,9 @@ pub fn logic_solve(
             }
         }
         let reveal = |cells: &BTreeSet<usize>,
-                          opened: &mut [bool],
-                          flagged: &[bool],
-                          progress: &mut bool| {
+                      opened: &mut [bool],
+                      flagged: &[bool],
+                      progress: &mut bool| {
             for &m in cells {
                 if !opened[m] && !flagged[m] {
                     flood(rows, cols, &counts, mines, opened, m);
