@@ -13,7 +13,7 @@ function call<T>(fn: string, args: object = {}): T {
   new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes)
   const len = wasm.call_json(ptr, bytes.length)
   const answer = JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), len)))
-  if ('error' in answer) throw new Error(`games-engine ${fn}: ${answer.error}`)
+  if ('error' in answer) throw new Error(`game-engine ${fn}: ${answer.error}`)
   return answer.ok as T
 }
 

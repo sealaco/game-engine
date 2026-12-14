@@ -2,7 +2,7 @@
 //! `apps/api/app/games`, replayed here. The deals and boards themselves differ (each side has its
 //! own random generator); the rules on a given deal or board must not.
 
-use games_engine::{
+use game_engine::{
     bridges, cage_maths, call, code_breaker, half_half, light_up, make_24, mini_golf, nonogram,
     pipe_pairs, safe_sweep, seeds, sprint_2048, trail, tube_sort, unjam, waterworks,
 };
@@ -88,7 +88,7 @@ fn light_up_matches_python() {
 
 #[test]
 fn every_level_deals_and_can_be_won() {
-    for level in 1..=games_engine::LEVELS {
+    for level in 1..=game_engine::LEVELS {
         let (tubes, par) = tube_sort::level(level);
         let (solution, _) = tube_sort::solve(&tubes, 1_000_000);
         assert!(
@@ -283,7 +283,7 @@ fn pipe_pairs_match_python() {
 
 #[test]
 fn pipe_pairs_levels_are_filled() {
-    for level in 1..=games_engine::LEVELS {
+    for level in 1..=game_engine::LEVELS {
         let (b, _) = pipe_pairs::level(level);
         assert!(
             pipe_pairs::is_filled(b.size, &b.dots, &b.solution),

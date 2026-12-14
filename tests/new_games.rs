@@ -1,7 +1,7 @@
 //! The games with no Python original: every level made, solvable (one solution where the game
 //! says so), its solution passing the check and a broken one failing, and the JSON calls.
 
-use games_engine::{
+use game_engine::{
     LEVELS, arrow_escape, block_fill, call, dominoes, futoshiki, hitori, kakuro, light_toggle,
     mirrors, mosaic, nut_sort, rectangles, shape_fit, skyscrapers, sudoku, tents,
 };

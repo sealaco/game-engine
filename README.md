@@ -1,8 +1,10 @@
-# Games engine
+# Game engine
 
-Every game's rules, written once in Rust, for LaPromo and Mossgrid: puzzle makers, solvers and checks, each matched against the server's Python version. Built to plain JavaScript for the apps (`./build-js.sh` → `js/engine.js`, typed in `js/index.ts`); one JSON call per action (`{"fn": "seeds.check", "args": {…}}`).
+Every game's rules, written once in Rust, for La Promo and Mossgrid: puzzle makers, solvers and checks, each matched against the server's Python version. Built to plain JavaScript for the apps (`./build-js.sh` → `js/engine.js`, typed in `js/index.ts`); one JSON call per action (`{"fn": "seeds.check", "args": {…}}`).
 
-- **Test:** `cargo test --release` (parity with Python from `tests/fixtures/`; refresh them with `tests/make_fixtures.py`, run from `apps/api`)
+- **Test:** `cargo test --release` (parity with Python from `tests/fixtures/`)
+- **Refresh the fixtures:** `tests/make_fixtures.py` needs a La Promo checkout: run it from La Promo's `apps/api` with its venv (`PYTHONPATH=. python /path/to/game-engine/tests/make_fixtures.py`)
 - **Games with no Python original** (Sudoku, Nut Sort, Arrow Escape, Block Fill, Kakuro, Dominoes, Futoshiki, Skyscrapers, Hitori, Rectangles, Tents, Mosaic, Light Toggle, Mirrors, Shape Fit): self-checked in `tests/new_games.rs` (every level solvable, one solution where claimed, the par the true fewest moves where there is one, made in well under 300 ms)
-- **Games ported, games still to port, and the porting steps:** `design/pocket-puzzles/STATUS.md`
+- **Games ported, games still to port, and the porting steps:** `design/STATUS.md` in the Mossgrid repo (sealaco/mossgrid)
+- **Release:** `scripts/release.sh 0.2.0` tests, builds, packs, tags `v0.2.0` and makes a GitHub release with `game-engine-0.2.0.tgz` (the package Mossgrid installs). `js/engine.js` is a build output, not in git: it is only inside the package.
 - Needs Rust with the `wasm32-unknown-unknown` target; on this server the C linker is Zig (`~/.cargo/config.toml`).

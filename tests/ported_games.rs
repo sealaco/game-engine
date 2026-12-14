@@ -2,7 +2,7 @@
 //! against Python in parity.rs): every level made and won by its solution, a broken one failing,
 //! the same every time, and the JSON calls.
 
-use games_engine::{
+use game_engine::{
     LEVELS, call, code_breaker, make_24, mini_golf, sprint_2048, unjam, waterworks,
 };
 use serde_json::{Value, json};

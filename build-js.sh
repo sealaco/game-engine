@@ -4,4 +4,4 @@
 set -e
 cd "$(dirname "$0")"
 cargo build --release --target wasm32-unknown-unknown
-npx -y -p binaryen@latest wasm2js target/wasm32-unknown-unknown/release/games_engine.wasm -Oz -o js/engine.js
+npx -y -p binaryen@latest wasm2js target/wasm32-unknown-unknown/release/game_engine.wasm -Oz -o js/engine.js

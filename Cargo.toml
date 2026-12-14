@@ -1,8 +1,8 @@
 [package]
-name = "games-engine"
+name = "game-engine"
 version = "0.1.0"
 edition = "2024"
-description = "The games' rules, shared by the server, the student app and Pocket Puzzles"
+description = "The games' rules, shared by La Promo's server and student app and by Mossgrid"
 publish = false
 
 [lib]

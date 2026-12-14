@@ -1,6 +1,7 @@
 """Writes the parity fixtures: the server's Python rules run on many boards, so the Rust tests can
-check the engine gives the same answers. Run from apps/api with its venv:
-    PYTHONPATH=. python ../../packages/games-engine/tests/make_fixtures.py
+check the engine gives the same answers. Needs a La Promo checkout: run it from La Promo's
+apps/api with its venv, giving the path to this file:
+    PYTHONPATH=. python /path/to/game-engine/tests/make_fixtures.py
 """
 
 import json

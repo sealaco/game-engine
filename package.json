@@ -1,8 +1,15 @@
 {
-  "name": "games-engine",
+  "name": "game-engine",
   "version": "0.1.0",
-  "private": true,
   "description": "The games' rules in Rust, built to JS for the apps (build-js.sh)",
   "main": "js/index.ts",
-  "types": "js/index.ts"
+  "types": "js/index.ts",
+  "files": [
+    "js/engine.js",
+    "js/engine.d.ts",
+    "js/index.ts"
+  ],
+  "repository": "github:sealaco/game-engine",
+  "license": "UNLICENSED",
+  "private": true
 }
