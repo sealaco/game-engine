@@ -807,3 +807,96 @@ export const miniGolf = {
   outcome: (shots: number, par: number, sunk: boolean) => call<GolfOutcome>('mini_golf.outcome', { shots, par, sunk }),
   stars: (par: number, shots: number) => call<Stars>('mini_golf.stars', { par, shots }),
 }
+
+export interface ToggleLevel {
+  size: number
+  /** Row by row: true on. */
+  lights: boolean[]
+  /** The fewest taps that turn every light off. */
+  solution: number[]
+  /** Their count: at or under it earns 3 stars. */
+  par: number
+}
+
+export const lightToggle = {
+  level: (level: number) => call<ToggleLevel>('light_toggle.level', { level }),
+  /** The board for a day (days since 1970), as big as level `like`'s. */
+  daily: (day: number, like: number) => call<ToggleLevel>('light_toggle.daily', { day, like }),
+  /** A tap on `cell`: it and the lights beside it (not at a corner) flip. Solved once every light is off. */
+  tap: (b: Pick<ToggleLevel, 'size'>, lights: boolean[], cell: number) =>
+    call<{ lights: boolean[]; solved: boolean }>('light_toggle.tap', { size: b.size, lights, cell }),
+  /** The fewest taps that turn every light off, or null when none do. */
+  solve: (b: Pick<ToggleLevel, 'size'>, lights: boolean[]) => call<number[] | null>('light_toggle.solve', { size: b.size, lights }),
+  stars: (par: number, taps: number) => call<Stars>('light_toggle.stars', { par, taps }),
+}
+
+export interface MirrorLevel {
+  size: number
+  /** The laser's edge cell, and the way it shoots (into the board). */
+  laser: { cell: number; dir: Arrow['dir'] }
+  targets: number[]
+  walls: number[]
+  /** The mirrors' cells, in order. */
+  mirrors: number[]
+  /** Each mirror's slant at the start: 0 "/", 1 "\". */
+  start: number[]
+  /** Each mirror's slant after the fewest turns. */
+  solution: number[]
+  /** The fewest turns: at or under it earns 3 stars. */
+  par: number
+}
+
+type MirrorBoard = Pick<MirrorLevel, 'size' | 'laser' | 'targets' | 'walls' | 'mirrors'>
+const mirrorBoard = (b: MirrorBoard) => ({ size: b.size, laser: b.laser, targets: b.targets, walls: b.walls, mirrors: b.mirrors })
+
+export const mirrors = {
+  level: (level: number) => call<MirrorLevel>('mirrors.level', { level }),
+  /** The board for a day (days since 1970), as big as level `like`'s. */
+  daily: (day: number, like: number) => call<MirrorLevel>('mirrors.daily', { day, like }),
+  /**
+   * The beam with each mirror at `slants` (a tap turns one: 0 ↔ 1): the cells it crosses from
+   * the laser's, its way at the end (off the board or into a wall), the targets it passes, and
+   * whether it passes them all.
+   */
+  beam: (b: MirrorBoard, slants: number[]) =>
+    call<{ path: number[]; out: Arrow['dir']; hit: number[]; solved: boolean }>('mirrors.beam', { ...mirrorBoard(b), slants }),
+  /** The slants after the fewest turns from `slants` that solve the board, or null. */
+  solve: (b: MirrorBoard, slants: number[]) => call<number[] | null>('mirrors.solve', { ...mirrorBoard(b), slants }),
+  stars: (par: number, taps: number) => call<Stars>('mirrors.stars', { par, taps }),
+}
+
+/** Where a piece lies: its quarter turns clockwise from the tray, and its top-left cell. */
+export interface FitSpot {
+  turns: number
+  cell: number
+}
+
+export interface FitLevel {
+  rows: number
+  cols: number
+  /** The shape's cells, row by row. */
+  shape: number[]
+  /** The tray: each piece's squares as [row, column] from its top-left corner, as dealt. */
+  pieces: [number, number][][]
+  /** One fill (any exact fill wins). */
+  solution: FitSpot[]
+  par_s: number
+}
+
+type FitBoard = Pick<FitLevel, 'rows' | 'cols' | 'shape' | 'pieces'>
+const fitBoard = (b: FitBoard) => ({ rows: b.rows, cols: b.cols, shape: b.shape, pieces: b.pieces })
+
+export const shapeFit = {
+  level: (level: number) => call<FitLevel>('shape_fit.level', { level }),
+  /** The puzzle for a day (days since 1970), with as many pieces as level `like`. */
+  daily: (day: number, like: number) => call<FitLevel>('shape_fit.daily', { day, like }),
+  /** A piece turned a quarter clockwise `turns` times (never flipped), its top-left corner at [0, 0]. */
+  turned: (piece: [number, number][], turns: number) => call<[number, number][]>('shape_fit.turned', { piece, turns }),
+  /** The pieces after laying piece `piece` at `spot` (moved if it was down), or null when it leaves the shape or overlaps another. */
+  place: (b: FitBoard, placed: (FitSpot | null)[], piece: number, spot: FitSpot) =>
+    call<(FitSpot | null)[] | null>('shape_fit.place', { ...fitBoard(b), placed, piece, spot }),
+  /** The cells the pieces cover, and whether they fill the shape exactly. */
+  check: (b: FitBoard, placed: (FitSpot | null)[]) =>
+    call<{ covered: number[]; solved: boolean }>('shape_fit.check', { ...fitBoard(b), placed }),
+  stars: (par_s: number, ms: number) => call<Stars>('shape_fit.stars', { par_s, ms }),
+}

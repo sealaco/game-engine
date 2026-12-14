@@ -12,9 +12,11 @@ pub mod futoshiki;
 pub mod half_half;
 pub mod hitori;
 pub mod kakuro;
+pub mod light_toggle;
 pub mod light_up;
 pub mod make_24;
 pub mod mini_golf;
+pub mod mirrors;
 pub mod mosaic;
 pub mod nonogram;
 pub mod nut_sort;
@@ -23,6 +25,7 @@ pub mod rectangles;
 mod rng;
 pub mod safe_sweep;
 pub mod seeds;
+pub mod shape_fit;
 pub mod skyscrapers;
 pub mod sprint_2048;
 pub mod sudoku;
@@ -291,6 +294,78 @@ fn golf_hole(args: &Value) -> Result<mini_golf::Hole, String> {
     } else {
         Err("a hole has its tee and cup on the course, 30 obstacles at most".into())
     }
+}
+
+fn toggle_json((size, lights, best): (usize, Vec<bool>, Vec<usize>)) -> Value {
+    json!({"size": size, "lights": lights, "par": best.len(), "solution": best})
+}
+
+/// A Light Toggle board from the request: side 1 to 11, its lights row by row.
+fn toggle_lights(args: &Value) -> Result<(usize, Vec<bool>), String> {
+    let n = size_arg(args, light_toggle::MAX_SIZE)?;
+    let lights: Vec<bool> = arg(args, "lights")?;
+    if lights.len() == n * n {
+        Ok((n, lights))
+    } else {
+        Err("lights must be size × size".into())
+    }
+}
+
+fn mirrors_json(l: mirrors::Level) -> Value {
+    let b = l.board;
+    json!({"size": b.size, "laser": b.laser, "targets": b.targets, "walls": b.walls, "mirrors": b.mirrors,
+           "start": l.start, "par": mirrors::turns_between(&l.start, &l.solution), "solution": l.solution})
+}
+
+/// A Mirrors board and its slants from the request: side 3 to 12, every piece on the board, up
+/// to 16 targets, one slant (0 or 1) a mirror.
+fn mirrors_board(args: &Value) -> Result<(mirrors::Board, Vec<mirrors::Slant>), String> {
+    let n = size_arg(args, 12)?;
+    let laser: mirrors::Laser = arg(args, "laser")?;
+    let targets = cells_arg(args, "targets", n * n)?;
+    let cells = cells_arg(args, "mirrors", n * n)?;
+    let slants = list_arg(args, "slants", cells.len(), 1u8)?;
+    if n < 3 || laser.cell >= n * n || targets.len() > 16 {
+        return Err("size 3 to 12, the laser on the board, 16 targets at most".into());
+    }
+    let board = mirrors::Board {
+        size: n,
+        laser,
+        targets,
+        walls: cells_arg(args, "walls", n * n)?,
+        mirrors: cells,
+    };
+    Ok((board, slants))
+}
+
+fn shape_json(p: shape_fit::Puzzle, par_s: u32) -> Value {
+    json!({"rows": p.rows, "cols": p.cols, "shape": p.shape, "pieces": p.pieces, "solution": p.solution, "par_s": par_s})
+}
+
+/// A Shape Fit board and where its pieces lie from the request.
+fn shape_board(args: &Value) -> Result<(shape_fit::Puzzle, Vec<Option<shape_fit::Spot>>), String> {
+    let (rows, cols) = dims(args)?;
+    let pieces: Vec<shape_fit::Piece> = arg(args, "pieces")?;
+    let placed: Vec<Option<shape_fit::Spot>> = arg(args, "placed")?;
+    let mut shape = cells_arg(args, "shape", rows * cols)?;
+    shape.sort();
+    if placed.len() != pieces.len()
+        || pieces.len() > 64
+        || placed.iter().flatten().any(|s| s.cell >= rows * cols)
+        || pieces
+            .iter()
+            .any(|p| !(1..=25).contains(&p.len()) || p.iter().flatten().any(|&v| v >= 20))
+    {
+        return Err("one place on the board (or null) a piece, 64 pieces of 1 to 25 squares on a 20 × 20 at most".into());
+    }
+    let p = shape_fit::Puzzle {
+        rows,
+        cols,
+        shape,
+        pieces,
+        solution: vec![],
+    };
+    Ok((p, placed))
 }
 
 fn run(name: &str, args: &Value) -> Result<Value, String> {
@@ -958,6 +1033,64 @@ fn run(name: &str, args: &Value) -> Result<Value, String> {
             arg(args, "sunk")?
         )),
         "mini_golf.stars" => json!(mini_golf::stars(arg(args, "par")?, arg(args, "shots")?)),
+        "light_toggle.level" => toggle_json(light_toggle::level(level_arg(args)?)),
+        "light_toggle.daily" => {
+            toggle_json(light_toggle::daily(arg(args, "day")?, like_arg(args)?))
+        }
+        "light_toggle.tap" => {
+            let (n, lights) = toggle_lights(args)?;
+            let cell: usize = arg(args, "cell")?;
+            if cell >= n * n {
+                return Err("cell must be on the board".into());
+            }
+            let after = light_toggle::tap(n, &lights, cell);
+            json!({"solved": light_toggle::is_off(&after), "lights": after})
+        }
+        "light_toggle.solve" => {
+            let (n, lights) = toggle_lights(args)?;
+            json!(light_toggle::solve(n, &lights))
+        }
+        "light_toggle.stars" => json!(light_toggle::stars(arg(args, "par")?, arg(args, "taps")?)),
+        "mirrors.level" => mirrors_json(mirrors::level(level_arg(args)?)),
+        "mirrors.daily" => mirrors_json(mirrors::daily(arg(args, "day")?, like_arg(args)?)),
+        "mirrors.beam" => {
+            let (board, slants) = mirrors_board(args)?;
+            json!(mirrors::beam(&board, &slants))
+        }
+        "mirrors.solve" => {
+            let (board, slants) = mirrors_board(args)?;
+            json!(mirrors::solve(&board, &slants))
+        }
+        "mirrors.stars" => json!(mirrors::stars(arg(args, "par")?, arg(args, "taps")?)),
+        "shape_fit.level" => {
+            let (p, par_s) = shape_fit::level(level_arg(args)?);
+            shape_json(p, par_s)
+        }
+        "shape_fit.daily" => {
+            let (p, par_s) = shape_fit::daily(arg(args, "day")?, like_arg(args)?);
+            shape_json(p, par_s)
+        }
+        "shape_fit.turned" => {
+            let piece: shape_fit::Piece = arg(args, "piece")?;
+            if piece.len() > 25 || piece.iter().flatten().any(|&v| v >= 20) {
+                return Err("a piece is 25 squares at most, on a 20 × 20".into());
+            }
+            json!(shape_fit::turned(&piece, arg(args, "turns")?))
+        }
+        "shape_fit.place" => {
+            let (p, placed) = shape_board(args)?;
+            let i: usize = arg(args, "piece")?;
+            let spot: shape_fit::Spot = arg(args, "spot")?;
+            if i >= p.pieces.len() || spot.cell >= p.rows * p.cols {
+                return Err("no such piece, or a spot off the board".into());
+            }
+            json!(shape_fit::place(&p, &placed, i, spot))
+        }
+        "shape_fit.check" => {
+            let (p, placed) = shape_board(args)?;
+            json!(shape_fit::check(&p, &placed))
+        }
+        "shape_fit.stars" => json!(shape_fit::stars(arg(args, "par_s")?, arg(args, "ms")?)),
         _ => return Err(format!("no function `{name}`")),
     })
 }
