@@ -21,6 +21,8 @@ pub mod mosaic;
 pub mod nonogram;
 pub mod nut_sort;
 pub mod pipe_pairs;
+#[cfg(feature = "python")]
+mod python;
 pub mod rectangles;
 mod rng;
 pub mod safe_sweep;
@@ -35,6 +37,7 @@ pub mod tube_sort;
 pub mod unjam;
 pub mod waterworks;
 
+use rng::Rng;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -379,6 +382,52 @@ fn run(name: &str, args: &Value) -> Result<Value, String> {
             let (tubes, par) = tube_sort::daily(arg(args, "day")?, arg(args, "colors")?);
             json!({"tubes": tubes, "capacity": tube_sort::CAPACITY, "par": par})
         }
+        "tube_sort.deal" => {
+            // A day's levels from one seed, each its colours: the server's `generate`.
+            let colors: Vec<usize> = arg(args, "colors")?;
+            if colors.is_empty() || colors.len() > 5 || colors.iter().any(|c| !(2..=7).contains(c))
+            {
+                return Err("1 to 5 levels of 2 to 7 colours".into());
+            }
+            let mut rng = Rng::new(arg(args, "seed")?);
+            let levels: Vec<Value> = colors
+                .iter()
+                .map(|&c| {
+                    let (tubes, solution) = tube_sort::make_level(&mut rng, c);
+                    json!({"tubes": tubes, "solution": solution})
+                })
+                .collect();
+            json!(levels)
+        }
+        "tube_sort.replay" => {
+            // Pours played from a deal: where the first refused one is (`bad`, null if none),
+            // the tubes then, and whether they are sorted.
+            let mut tubes: tube_sort::Tubes = arg(args, "tubes")?;
+            let pours: Vec<[usize; 2]> = arg(args, "pours")?;
+            if pours.iter().flatten().any(|&t| t >= tubes.len()) {
+                return Err("a pour must name tubes of the level".into());
+            }
+            let mut bad = None;
+            for (n, &[a, b]) in pours.iter().enumerate() {
+                match tube_sort::pour(&tubes, a, b) {
+                    Some(after) => tubes = after,
+                    None => {
+                        bad = Some(n);
+                        break;
+                    }
+                }
+            }
+            let sorted = bad.is_none() && tube_sort::is_sorted(&tubes);
+            json!({"bad": bad, "tubes": tubes, "sorted": sorted})
+        }
+        "tube_sort.solve" => {
+            // The solver's pours (null when not found within the positions it may look at).
+            let (solution, used) = tube_sort::solve(&arg(args, "tubes")?, {
+                let budget: usize = arg(args, "budget")?;
+                budget.min(1_000_000)
+            });
+            json!({"solution": solution, "used": used})
+        }
         "tube_sort.pour" => {
             let tubes: tube_sort::Tubes = arg(args, "tubes")?;
             json!(tube_sort::pour(
@@ -532,6 +581,26 @@ fn run(name: &str, args: &Value) -> Result<Value, String> {
             let (b, par_s) = bridges::daily(arg(args, "day")?, arg(args, "like")?);
             json!({"size": b.size, "islands": b.islands, "edges": b.edges, "crosses": b.crosses, "solution": b.solution, "par_s": par_s})
         }
+        "bridges.make" => {
+            // A board from a seed, as the server's `generate` draws it.
+            let (size, islands, max_b): (usize, usize, usize) = (
+                arg(args, "size")?,
+                arg(args, "islands")?,
+                arg(args, "max_bridges")?,
+            );
+            if !(4..=12).contains(&size)
+                || !(1..=40).contains(&islands)
+                || !(1..=2).contains(&max_b)
+            {
+                return Err("size 4 to 12, islands 1 to 40, max_bridges 1 or 2".into());
+            }
+            json!(bridges::make_board(
+                &mut Rng::new(arg(args, "seed")?),
+                size,
+                islands,
+                max_b
+            ))
+        }
         "bridges.toggle" => {
             let crosses: Vec<[usize; 2]> = arg(args, "crosses")?;
             let built: Vec<usize> = arg(args, "bridges")?;
@@ -548,6 +617,7 @@ fn run(name: &str, args: &Value) -> Result<Value, String> {
             let built: Vec<usize> = arg(args, "bridges")?;
             if built.len() != edges.len()
                 || edges.iter().flatten().any(|&i| i >= islands.len())
+                || crosses.iter().flatten().any(|&e| e >= built.len())
                 || islands.is_empty()
             {
                 return Err("one count per link".into());
@@ -1015,6 +1085,11 @@ fn run(name: &str, args: &Value) -> Result<Value, String> {
         )),
         "mini_golf.level" => json!(mini_golf::level(level_arg(args)?)),
         "mini_golf.daily" => json!(mini_golf::daily(arg(args, "day")?, like_arg(args)?)),
+        "mini_golf.make" => {
+            // A day's hole from a seed with an ace on it (null when none came): the server's.
+            let made = mini_golf::make_hole(&mut Rng::new(arg(args, "seed")?), arg(args, "many")?);
+            json!(made.map(|(hole, ace)| json!({"hole": hole, "ace": ace})))
+        }
         "mini_golf.shot" => {
             let hole = golf_hole(args)?;
             let ball: mini_golf::Point = arg(args, "ball")?;

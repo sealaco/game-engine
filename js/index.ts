@@ -189,7 +189,7 @@ export const bridges = {
     call<number[]>('bridges.toggle', { crosses: b.crosses, bridges: built, link }),
   /** Islands with exactly their number, islands over it, and whether solved. */
   check: (b: Pick<BridgesLevel, 'islands' | 'edges' | 'crosses'>, built: number[]) =>
-    call<{ done: number[]; over: number[]; solved: boolean }>('bridges.check', { islands: b.islands, edges: b.edges, crosses: b.crosses, bridges: built }),
+    call<{ done: number[]; over: number[]; legal: boolean; solved: boolean }>('bridges.check', { islands: b.islands, edges: b.edges, crosses: b.crosses, bridges: built }),
 }
 
 export interface Cage {

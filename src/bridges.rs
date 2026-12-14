@@ -300,7 +300,8 @@ fn attempt(
 }
 
 /// A board: islands (row, col, number), the links that can be built, the pairs of links that
-/// cross, and the solution (bridges per link).
+/// cross, and the solution (bridges per link); `unique` is false when no network tried had one
+/// solution (the one with the most islands is kept).
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Board {
     pub size: usize,
@@ -308,6 +309,7 @@ pub struct Board {
     pub edges: Vec<[usize; 2]>,
     pub crosses: Vec<[usize; 2]>,
     pub solution: Vec<usize>,
+    pub unique: bool,
 }
 
 pub fn make_board(rng: &mut Rng, size: usize, islands: usize, max_b: usize) -> Board {
@@ -319,6 +321,7 @@ pub fn make_board(rng: &mut Rng, size: usize, islands: usize, max_b: usize) -> B
         Vec<usize>,
         Vec<usize>,
     )> = None;
+    let mut unique = false;
     for _ in 0..ATTEMPTS {
         let (pts, edges, crosses, count) = attempt(rng, size, size, want, max_b);
         let mut needs = vec![0; pts.len()];
@@ -327,11 +330,12 @@ pub fn make_board(rng: &mut Rng, size: usize, islands: usize, max_b: usize) -> B
             needs[b] += k;
         }
         let (found, complete, _) = count_solutions(&needs, &edges, &crosses, max_b, 2);
-        let unique = complete && found == 1;
-        if unique || best.as_ref().is_none_or(|b| pts.len() > b.0.len()) {
+        let one = complete && found == 1;
+        if one || best.as_ref().is_none_or(|b| pts.len() > b.0.len()) {
             best = Some((pts, edges, crosses, count, needs));
         }
-        if unique {
+        if one {
+            unique = true;
             break;
         }
     }
@@ -352,6 +356,7 @@ pub fn make_board(rng: &mut Rng, size: usize, islands: usize, max_b: usize) -> B
         edges: edges.iter().map(|&(a, b)| [a, b]).collect(),
         crosses: pairs,
         solution: count,
+        unique,
     }
 }
 
@@ -392,21 +397,27 @@ pub fn is_solved(
     crosses: &[[usize; 2]],
     bridges: &[usize],
 ) -> bool {
-    let legal = !crosses
-        .iter()
-        .any(|&[x, y]| bridges[x] > 0 && bridges[y] > 0);
     let met = sums(islands.len(), edges, bridges)
         .iter()
         .zip(islands)
         .all(|(&s, i)| s == i[2]);
-    legal && met && connected(islands.len(), edges, bridges)
+    is_legal(crosses, bridges) && met && connected(islands.len(), edges, bridges)
 }
 
-/// What the screen shows: islands with exactly their number, islands over it, and whether solved.
+/// No two built bridges cross.
+fn is_legal(crosses: &[[usize; 2]], bridges: &[usize]) -> bool {
+    !crosses
+        .iter()
+        .any(|&[x, y]| bridges[x] > 0 && bridges[y] > 0)
+}
+
+/// What the screen shows: islands with exactly their number, islands over it, whether no two
+/// built bridges cross, and whether solved.
 #[derive(Serialize)]
 pub struct Check {
     pub done: Vec<usize>,
     pub over: Vec<usize>,
+    pub legal: bool,
     pub solved: bool,
 }
 
@@ -424,6 +435,7 @@ pub fn check(
         over: (0..islands.len())
             .filter(|&i| s[i] > islands[i][2])
             .collect(),
+        legal: is_legal(crosses, bridges),
         solved: is_solved(islands, edges, crosses, bridges),
     }
 }

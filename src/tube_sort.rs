@@ -260,3 +260,27 @@ pub fn stars(par: usize, pours: usize) -> u8 {
         1
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Past the budgets a level is a scramble back from the sorted tubes: never dealt sorted, and
+    /// the pours it returns sort it.
+    #[test]
+    fn a_scramble_is_unsorted_and_its_pours_sort_it() {
+        for colors in [2, 4, 7] {
+            for seed in 0..10 {
+                let (tubes, solution) = scramble(&mut Rng::new(seed), colors, CAPACITY);
+                assert!(!is_sorted(&tubes), "colors={colors} seed={seed}");
+                assert!(replay(&tubes, &solution).is_some_and(|t| is_sorted(&t)));
+            }
+        }
+    }
+
+    #[test]
+    fn the_solver_stops_at_its_budget() {
+        let (tubes, _) = make_level(&mut Rng::new(3), 6);
+        assert_eq!(solve(&tubes, 2), (None, 2));
+    }
+}
