@@ -4,6 +4,7 @@
 
 pub mod arrow_escape;
 pub mod block_fill;
+pub mod brick_jam;
 pub mod bridges;
 pub mod cage_maths;
 pub mod code_breaker;
@@ -369,6 +370,24 @@ fn shape_board(args: &Value) -> Result<(shape_fit::Puzzle, Vec<Option<shape_fit:
         solution: vec![],
     };
     Ok((p, placed))
+}
+
+/// A Brick Jam board, its bricks and how many are out, from the request.
+fn jam_board(args: &Value) -> Result<(brick_jam::Board, Vec<brick_jam::Brick>, u32), String> {
+    let (rows, cols) = dims(args)?;
+    let b = brick_jam::Board {
+        rows,
+        cols,
+        gates: arg(args, "gates")?,
+        ice: arg(args, "ice")?,
+    };
+    let bricks: Vec<brick_jam::Brick> = arg(args, "bricks")?;
+    let out: u32 = arg(args, "out")?;
+    if brick_jam::valid(&b, &bricks, out) {
+        Ok((b, bricks, out))
+    } else {
+        Err("rows and cols 2 to 8; every brick, gate and ice block inside the board; bricks never overlapping each other or ice; colours 0 to 7; 20 bricks, 16 gates and 8 ice blocks at most".into())
+    }
 }
 
 fn run(name: &str, args: &Value) -> Result<Value, String> {
@@ -1166,6 +1185,20 @@ fn run(name: &str, args: &Value) -> Result<Value, String> {
             json!(shape_fit::check(&p, &placed))
         }
         "shape_fit.stars" => json!(shape_fit::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "brick_jam.level" => json!(brick_jam::level(level_arg(args)?)),
+        "brick_jam.daily" => json!(brick_jam::daily(arg(args, "day")?, like_arg(args)?)),
+        "brick_jam.reach" => {
+            let (b, bricks, out) = jam_board(args)?;
+            json!(
+                brick_jam::reach(&b, &bricks, out, arg(args, "brick")?)
+                    .ok_or("no such brick on the board")?
+            )
+        }
+        "brick_jam.slide" => {
+            let (b, bricks, out) = jam_board(args)?;
+            json!(brick_jam::slide(&b, &bricks, out, arg(args, "move")?))
+        }
+        "brick_jam.stars" => json!(brick_jam::stars(arg(args, "par")?, arg(args, "moves")?)),
         _ => return Err(format!("no function `{name}`")),
     })
 }

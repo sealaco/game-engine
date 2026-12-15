@@ -900,3 +900,89 @@ export const shapeFit = {
     call<{ covered: number[]; solved: boolean }>('shape_fit.check', { ...fitBoard(b), placed }),
   stars: (par_s: number, ms: number) => call<Stars>('shape_fit.stars', { par_s, ms }),
 }
+
+/** A Brick Jam brick: its top-left cell and size, its colour (0..7), a stacked top layer's colour, an arrow's axis. */
+export interface JamBrick {
+  r: number
+  c: number
+  h: number
+  w: number
+  color: number
+  /** The layer on top: the brick's colour until it leaves. */
+  top?: number
+  /** An arrow brick moves only along its row (`across`) or its column (`down`). */
+  arrow?: 'across' | 'down'
+  /** Out of the board. */
+  gone?: boolean
+}
+
+/** A gate in the frame (the rest is wall): its side, first cell along it and length. */
+export interface JamGate {
+  side: Arrow['dir']
+  at: number
+  len: number
+  color: number
+  /** Shut until this many bricks are out. */
+  frozen?: number
+}
+
+/** An ice block: a wall inside the board until `melt` bricks are out. */
+export interface JamIce {
+  r: number
+  c: number
+  h: number
+  w: number
+  melt: number
+}
+
+/** A brick dragged `steps` cells toward `dir`; one step past its free cells takes it out through its gate. */
+export interface JamMove {
+  brick: number
+  dir: Arrow['dir']
+  steps: number
+}
+
+export interface JamLevel {
+  rows: number
+  cols: number
+  gates: JamGate[]
+  ice: JamIce[]
+  bricks: JamBrick[]
+  /** The fewest moves: at or under it earns 3 stars. */
+  par: number
+  solution: JamMove[]
+}
+
+/** Free cells each way, and the sides a brick can leave by now. */
+export interface JamReach {
+  up: number
+  down: number
+  left: number
+  right: number
+  exits: Arrow['dir'][]
+}
+
+export interface JamSlid {
+  bricks: JamBrick[]
+  /** Bricks (and top layers) out so far. */
+  out: number
+  /** This move took the brick (or its top layer) out. */
+  exited: boolean
+  won: boolean
+}
+
+type JamBoard = Pick<JamLevel, 'rows' | 'cols' | 'gates' | 'ice'>
+const jamBoard = (b: JamBoard) => ({ rows: b.rows, cols: b.cols, gates: b.gates, ice: b.ice })
+
+export const brickJam = {
+  level: (level: number) => call<JamLevel>('brick_jam.level', { level }),
+  /** The board for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<JamLevel>('brick_jam.daily', { day, like }),
+  /** Where brick `brick` can go with `out` bricks out. */
+  reach: (b: JamBoard, bricks: JamBrick[], out: number, brick: number) =>
+    call<JamReach>('brick_jam.reach', { ...jamBoard(b), bricks, out, brick }),
+  /** The board after a move, or null when it isn't allowed. */
+  slide: (b: JamBoard, bricks: JamBrick[], out: number, move: JamMove) =>
+    call<JamSlid | null>('brick_jam.slide', { ...jamBoard(b), bricks, out, move }),
+  stars: (par: number, moves: number) => call<Stars>('brick_jam.stars', { par, moves }),
+}
