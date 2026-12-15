@@ -148,14 +148,17 @@ fn span(d: Dir, r: usize, c: usize, h: usize, w: usize) -> (usize, usize) {
 }
 
 /// The fewest bricks out at which a gate of `color` on side `d` lets the span through
-/// (u32::MAX: no gate of that colour spans it there).
+/// (u32::MAX: none). The gate is the first on that side spanning it, as La Promo's rules have it;
+/// a gate of another colour there is a wall.
 fn gate_at(b: &Board, d: Dir, (lo, hi): (usize, usize), color: u8) -> u32 {
-    b.gates
+    match b
+        .gates
         .iter()
-        .filter(|g| g.side == d && g.color == color && g.at <= lo && hi <= g.at + g.len)
-        .map(|g| g.frozen)
-        .min()
-        .unwrap_or(u32::MAX)
+        .find(|g| g.side == d && g.at <= lo && hi <= g.at + g.len)
+    {
+        Some(g) if g.color == color => g.frozen,
+        _ => u32::MAX,
+    }
 }
 
 /// The ice still standing with `out` bricks out.

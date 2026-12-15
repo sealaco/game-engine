@@ -1,0 +1,256 @@
+{
+  "about": "Brick Jam's drags: the phone (brickJam.test.ts) and the server (apps/api/tests/games/test_brick_jam.py) both check every one. Ways 0 up, 1 right, 2 down, 3 left; a brick's place is its top-left cell (row \u00d7 cols + column), -1 once out; cells one more than its free cells take it out.",
+  "puzzle": {
+    "rows": 4,
+    "cols": 5,
+    "gates": [
+      {
+        "side": 0,
+        "at": 0,
+        "span": 2,
+        "color": 0,
+        "opens": 0
+      },
+      {
+        "side": 1,
+        "at": 1,
+        "span": 2,
+        "color": 1,
+        "opens": 2
+      },
+      {
+        "side": 2,
+        "at": 2,
+        "span": 3,
+        "color": 2,
+        "opens": 0
+      },
+      {
+        "side": 3,
+        "at": 0,
+        "span": 1,
+        "color": 1,
+        "opens": 0
+      }
+    ],
+    "ice": [
+      {
+        "row": 2,
+        "col": 0,
+        "h": 1,
+        "w": 1,
+        "melts": 1
+      }
+    ],
+    "bricks": [
+      {
+        "row": 1,
+        "col": 0,
+        "h": 1,
+        "w": 2,
+        "color": 0,
+        "under": -1,
+        "axis": 0
+      },
+      {
+        "row": 0,
+        "col": 3,
+        "h": 2,
+        "w": 1,
+        "color": 2,
+        "under": -1,
+        "axis": 1
+      },
+      {
+        "row": 3,
+        "col": 0,
+        "h": 1,
+        "w": 2,
+        "color": 1,
+        "under": 0,
+        "axis": 0
+      },
+      {
+        "row": 2,
+        "col": 2,
+        "h": 1,
+        "w": 1,
+        "color": 1,
+        "under": -1,
+        "axis": 2
+      }
+    ]
+  },
+  "drags": [
+    {
+      "about": "a slide up to the frame",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 0, 1],
+      "after": {
+        "at": [0, 3, 15, 12],
+        "layers": [1, 1, 2, 1]
+      }
+    },
+    {
+      "about": "on through a gate of its colour",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 0, 2],
+      "after": {
+        "at": [-1, 3, 15, 12],
+        "layers": [0, 1, 2, 1]
+      }
+    },
+    {
+      "about": "too far",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 0, 3],
+      "after": null
+    },
+    {
+      "about": "nothing moves: refused",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 0, 0],
+      "after": null
+    },
+    {
+      "about": "ice in the way",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 2, 1],
+      "after": null
+    },
+    {
+      "about": "the ice melted once a brick is out",
+      "at": [5, -1, 15, 12],
+      "layers": [1, 0, 2, 1],
+      "move": [0, 2, 1],
+      "after": {
+        "at": [10, -1, 15, 12],
+        "layers": [1, 0, 2, 1]
+      }
+    },
+    {
+      "about": "stops at a brick",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 1, 1],
+      "after": {
+        "at": [6, 3, 15, 12],
+        "layers": [1, 1, 2, 1]
+      }
+    },
+    {
+      "about": "past a brick: refused",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 1, 2],
+      "after": null
+    },
+    {
+      "about": "a gate that doesn't span it all stops it",
+      "at": [6, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 0, 2],
+      "after": null
+    },
+    {
+      "about": "so it only slides to the frame",
+      "at": [6, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [0, 0, 1],
+      "after": {
+        "at": [1, 3, 15, 12],
+        "layers": [1, 1, 2, 1]
+      }
+    },
+    {
+      "about": "an arrow brick off its axis",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [1, 3, 1],
+      "after": null
+    },
+    {
+      "about": "an arrow brick out on its axis",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [1, 2, 3],
+      "after": {
+        "at": [5, -1, 15, 12],
+        "layers": [1, 0, 2, 1]
+      }
+    },
+    {
+      "about": "a frozen gate stays shut",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [3, 1, 3],
+      "after": null
+    },
+    {
+      "about": "so it stops at the frame",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [3, 1, 2],
+      "after": {
+        "at": [5, 3, 15, 14],
+        "layers": [1, 1, 2, 1]
+      }
+    },
+    {
+      "about": "the frozen gate opens once 2 are out",
+      "at": [-1, -1, 15, 12],
+      "layers": [0, 0, 2, 1],
+      "move": [3, 1, 3],
+      "after": {
+        "at": [-1, -1, 15, -1],
+        "layers": [0, 0, 2, 0]
+      }
+    },
+    {
+      "about": "a stacked brick's top out through its gate, the bottom left at the frame",
+      "at": [-1, -1, 7, 12],
+      "layers": [0, 0, 2, 1],
+      "move": [2, 1, 2],
+      "after": {
+        "at": [-1, -1, 8, 12],
+        "layers": [0, 0, 1, 1]
+      }
+    },
+    {
+      "about": "the bottom's colour then: no way out by another's gate",
+      "at": [-1, -1, 8, 12],
+      "layers": [0, 0, 1, 1],
+      "move": [2, 0, 2],
+      "after": null
+    },
+    {
+      "about": "the bottom out through its own colour",
+      "at": [-1, -1, 0, 12],
+      "layers": [0, 0, 1, 1],
+      "move": [2, 0, 1],
+      "after": {
+        "at": [-1, -1, -1, 12],
+        "layers": [0, 0, 0, 1]
+      }
+    },
+    {
+      "about": "a brick out moves no more",
+      "at": [-1, 3, 15, 12],
+      "layers": [0, 1, 2, 1],
+      "move": [0, 0, 1],
+      "after": null
+    },
+    {
+      "about": "a wall on that side",
+      "at": [5, 3, 15, 12],
+      "layers": [1, 1, 2, 1],
+      "move": [2, 3, 1],
+      "after": null
+    }
+  ]
+}

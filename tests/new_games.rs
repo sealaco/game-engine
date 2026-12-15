@@ -1826,3 +1826,94 @@ fn brick_jam_json() {
         "no out"
     );
 }
+
+/// La Promo's Brick Jam (the reference, games-lab af6686e9) and this one agree on every drag of
+/// its cases file (`brickJam.cases.json` there): ways 0 up, 1 right, 2 down, 3 left; a brick's
+/// place its top-left cell (row × cols + column), -1 once out; `layers` 2 for a stacked brick; a
+/// brick's `color` its top's, `under` the bottom's (-1: none); `axis` 0 any, 1 ↕, 2 ↔.
+#[test]
+fn brick_jam_agrees_with_la_promo() {
+    let cases: Value = serde_json::from_str(include_str!("fixtures/brick_jam_cases.json")).unwrap();
+    let p = &cases["puzzle"];
+    let n = |v: &Value| v.as_u64().unwrap() as usize;
+    let way = |v: &Value| ["up", "right", "down", "left"][n(v)];
+    let cols = n(&p["cols"]);
+    let gates: Vec<Value> = p["gates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| json!({"side": way(&g["side"]), "at": g["at"], "len": g["span"], "color": g["color"], "frozen": g["opens"]}))
+        .collect();
+    let ice: Vec<Value> = p["ice"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(
+            |i| json!({"r": i["row"], "c": i["col"], "h": i["h"], "w": i["w"], "melt": i["melts"]}),
+        )
+        .collect();
+    let bricks = p["bricks"].as_array().unwrap();
+    let total: usize = bricks
+        .iter()
+        .map(|b| 1 + (b["under"].as_i64() != Some(-1)) as usize)
+        .sum();
+    // Their board (places and layers) as this engine's bricks and count out.
+    let ours = |at: &Value, layers: &Value| -> (Vec<Value>, usize) {
+        let mut left = 0;
+        let list = bricks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let (k, l) = (at[i].as_i64().unwrap(), n(&layers[i]));
+                left += l;
+                let place = if k < 0 { n(&b["row"]) * cols + n(&b["col"]) } else { k as usize };
+                let under = b["under"].as_i64().unwrap();
+                let mut x = json!({"r": place / cols, "c": place % cols, "h": b["h"], "w": b["w"],
+                                   "color": if under >= 0 { json!(under) } else { b["color"].clone() }, "gone": l == 0});
+                if under >= 0 && l == 2 {
+                    x["top"] = b["color"].clone();
+                }
+                match n(&b["axis"]) {
+                    1 => x["arrow"] = json!("down"),
+                    2 => x["arrow"] = json!("across"),
+                    _ => {}
+                }
+                x
+            })
+            .collect();
+        (list, total - left)
+    };
+    let drags = cases["drags"].as_array().unwrap();
+    assert_eq!(drags.len(), 20);
+    for d in drags {
+        let (list, out) = ours(&d["at"], &d["layers"]);
+        let m = &d["move"];
+        let mv = json!({"brick": m[0], "dir": way(&m[1]), "steps": m[2]});
+        let got = ok(
+            "brick_jam.slide",
+            json!({"rows": p["rows"], "cols": cols, "gates": gates, "ice": ice, "bricks": list, "out": out, "move": mv}),
+        );
+        let about = d["about"].as_str().unwrap();
+        let want = &d["after"];
+        if want.is_null() {
+            assert_eq!(got, Value::Null, "{about}");
+            continue;
+        }
+        let (expect, out) = ours(&want["at"], &want["layers"]);
+        assert_eq!(got["out"], json!(out), "{about}");
+        for (i, (x, e)) in got["bricks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(&expect)
+            .enumerate()
+        {
+            let gone = e["gone"] == json!(true);
+            assert_eq!(x.get("gone").is_some(), gone, "{about}: brick {i}");
+            assert_eq!(x.get("top"), e.get("top"), "{about}: brick {i}");
+            if !gone {
+                assert_eq!((&x["r"], &x["c"]), (&e["r"], &e["c"]), "{about}: brick {i}");
+            }
+        }
+    }
+}
