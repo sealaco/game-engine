@@ -13,7 +13,7 @@ wrong argument, a puzzle that doesn't hold together) is `{"error": "…"}`.
 | `<game>.make {seed, settings, content?}` | The puzzle, secrets included, from a seed and the game's settings (La Promo's field names; a field left out takes La Promo's default). `content` is whatever the caller supplies: words, a bank of sets, a day's prompts. | `generate` |
 | `<game>.start {puzzle}` | A new play's state. | `new_state` |
 | `<game>.view {puzzle, state}` | What the player may see: no secrets. | `public_view` |
-| `<game>.move {puzzle, state, move, elapsed_ms?}` | A step game's move: `{state, answer, finished, pause_ms}`, or `{error: {code, message}}` when the rules refuse it (the call itself worked). Time comes in as a number; the engine never reads a clock. `pause_ms` is time the caller takes off the game's clock (an answer showing off the clock). | `move` |
+| `<game>.move {puzzle, state, move, elapsed_ms?}` | A step game's move: `{state, answer, finished, pause_ms}`, or `{error: {code, message}}` when the rules refuse it (the call itself worked). Time comes in as a number; the engine never reads a clock. `pause_ms` is time the caller takes off the game's clock (an answer showing off the clock; negative: time put on it, a skip's penalty). | `move` |
 | `<game>.check {puzzle, answers, taps?}` | A submit game's answers, item by item; `valid` says the answers have the shape the puzzle asks for (anything else counts as nothing, as in La Promo). | `score`'s checking part |
 | `<game>.result {puzzle, state}` | Raw facts for scoring: solved, found, mistakes, rounds right, the times of each answer. **Points are the caller's.** | `score`'s inputs |
 | `<game>.reveal {puzzle, state}` | The end card's data (a solution, the answers). | `reveal` |
@@ -23,7 +23,8 @@ wrong argument, a puzzle that doesn't hold together) is `{"error": "…"}`.
 A game offers the calls its La Promo version has (a call a game doesn't offer is "no function").
 Mossgrid's conveniences stay beside them: `level`, `daily`, `stars`. A game may add a call of its own
 where its La Promo version needs one the table doesn't name (`liftoff.ask`, the question for the
-AI judge; `link_chain.problems`, why a chain can't play): `STATUS.md` says which.
+AI judge; `link_chain.problems`, why a chain can't play): `STATUS.md` says which. The hooks every game may
+have beside play (`timing`, `hints`, `waits`, `copy`, `issues`) are under "Beyond play" below.
 
 ### Step games and submit games
 - **Step** (La Promo `Mode.steps`): the state grows through `move`; `result` reads it.
@@ -45,9 +46,38 @@ AI judge; `link_chain.problems`, why a chain can't play): `STATUS.md` says which
 - **Points never.** The answer and the facts carry what points are computed from (the times of
   answers, rights and wrongs, streaks), not points. Where La Promo ends a game by its points (Flip
   Arrows at 1,000), the engine's `finished` doesn't know: the caller ends it.
+- **Time comes in, never out.** `elapsed_ms` is the clock less what the moves before took off (their
+  `pause_ms`); a game's windows (the time itself and La Promo's grace after it, a guess too early or
+  too late) are judged on it, so the same moves at the same clock end the same way in the engine and in
+  Python.
 - **Randomness is the seed's.** The same seed and settings make the same puzzle. The engine has its
   own random numbers: a board from a seed differs from La Promo's, the rules on the same board
   don't.
+
+## Beyond play
+La Promo's `DailyGame` has hooks beyond playing a game, which La Promo's server and app and Mossgrid read
+from the same code. Each is an optional call, written once here; **a game offers a call only where its La
+Promo version overrides the hook** (the rest is "no function"). The answers are facts: what to do about
+them (refuse, flag, charge, show) stays the caller's.
+
+| Call | What it does | La Promo's hook |
+| --- | --- | --- |
+| `<game>.timing {puzzle, state?}` | `{min_time_ms, fast_play}`: the least a person takes at the puzzle (0: no floor; a quicker solve scores as if it took this long) and, read from a finished game's `state`, what was quicker than a person plays: `{kind: what was seen}`, `{}` when nothing was or no `state` was sent. | `min_time_ms`, `fast_play` |
+| `<game>.hints {puzzle, state, elapsed_ms?, used?, max?}` | Which of the game's hints can be taken now and why not: `{try, lock, given, hints: [{key, state, why}]}`. `state` is `available`, `used` or `locked`; `why` is `{code, …}` (the game's own: `used`, `no_word`, `no_level`, `tiles_showing`…; `max` when `max`, the caller's most, are `used`: the hints the state holds if `used` is left out; or the game's `lock`). `try` is the try being played (1 where a game has none: the caller's "hints from try n" reads it), `lock` the game's own reason no hint can be given yet, `given` the hints the state holds. What a hint costs, how many are allowed and the settings' own unlock (`hints_from_try`, `hints_after_s`) stay the caller's. Beside the `hint` call, which gives one. | `hint_lock`, `hint_unavailable`, `current_try` |
+| `<game>.waits {puzzle, state, elapsed_ms}` | `{waiting_ms, played_ms}`: for a game with waits on screen that are off the clock before their move comes (a round's look, motion, rule card), how much of the wait on screen has gone by at `elapsed_ms` and the time played since (`elapsed_ms` less it). The move's `pause_ms` is the same wait. | `waiting_ms`, `played_ms` |
+| `<game>.copy {puzzle, seed}` | One player's own copy of the day's puzzle: its items in an order of their own, every index that points into them moved with it (the same seed, the same copy). The copy plays like the day. | `play_copy` |
+| `<game>.issues {puzzle, …}` | What is wrong with a day's puzzle now: a list of `{code, level, message, field}`, `level` `bad` (build the day again), `warn` or `info`. A game that compares the day with something that changes (a bank) takes it beside the puzzle (`content`): its row in `STATUS.md` says what. | `content_issues` |
+
+`check {puzzle, answers, taps?}` of a submit game with a tap log (a logic puzzle's `{t_ms, cell, value}`
+taps, sent with its saves and submit) reads it as La Promo's `take_moves` and `check_moves` do: `taps` is
+that log (and `since_ms` the time since the start on the server's clock); the answer carries what the
+score reads from it (the clashes, and `bad_log` when the log is missing or doesn't account for the
+answers). None of the speed and memory games has one.
+
+Not in the engine, on purpose: points and the CRM's tools for them (`preview`, `fit_points`, `best`, the
+settings' `issues`), what a game shows of itself (`day_summary`, `public_settings`, `day_rules`), a
+photo's address for a student (`addressed`), and picking a day's content from a bank (`lock_content`, the
+days' building). Not covered yet: live 1v1 duels (`apps/api/app/games/duels/` in La Promo's games lab).
 
 ## Never in the engine
 A clock, randomness without the seed, network, files, screens, points formulas, saving.
