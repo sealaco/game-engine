@@ -58,6 +58,32 @@ from app.games.trail.game import Search as TrailSearch, is_solved as trail_solve
 from app.games.trail.settings import TrailDay
 from app.games.tube_sort.game import is_sorted, make_level, pour, pour_count, solve
 
+from datetime import date, timedelta
+
+from app.games.base import NoContentError
+from app.games.common import arith as eq_arith
+from app.games.equation.game import Equation as EqGame, check as eq_check, normalized as eq_normalized, pool as eq_pool, starter_score as eq_starter_score, swapped as eq_swapped
+from app.games.equation.settings import EquationDay as EqDay, Settings as EqSettings
+from app.games.equation.shapes import SHAPES as eq_shapes, equations as eq_equations, result_of as eq_result_of
+from app.games.honeycomb import words as hc_words
+from app.games.honeycomb.game import Honeycomb as HcGame
+from app.games.honeycomb.settings import Settings as HcSettings
+from app.games.letter_cross.game import LetterCross as LcGame, all_words as lc_all_words, layout as lc_layout, runs_valid as lc_runs_valid, spelled_by as lc_spelled_by, spells as lc_spells
+from app.games.letter_cross.settings import Settings as LcSettings
+from app.games.missing_piece.game import MissingPiece as PieceGame
+from app.games.missing_piece.settings import Settings as PieceSettings
+from app.games.nerdle.game import Nerdle as NerdleGame, canonical as nerdle_canonical, make_equation, why_not as nerdle_why
+from app.games.nerdle.settings import Settings as NerdleSettings
+from app.games.odd_one_out.game import EMOJIS as odd_emojis, GLYPHS as odd_glyphs, OddOneOut as OddGame, make_round as odd_round, round_of as odd_round_of
+from app.games.odd_one_out.settings import Settings as OddSettings
+from app.games.waffle.game import Waffle as WfGame, cells_of as wf_cells_of, colours as wf_colours, lines_of as wf_lines_of, make_puzzle as wf_make_puzzle, min_swaps as wf_min_swaps, swap_plan as wf_swap_plan
+from app.games.waffle.settings import SWAPS as WF_SWAPS, Settings as WfSettings
+from app.games.what_comes_next.game import WhatComesNext as WcnGame
+from app.games.what_comes_next.matrix import _fixers as wcn_fixers, fig_consistent, fix_text as wcn_fix_text, make_complete, make_intruder, row_rule_holds
+from app.games.what_comes_next.settings import Settings as WcnSettings
+from app.games.word_search.game import WordSearch as WsGame, line_cells as ws_line_cells
+from app.games.word_search.settings import Settings as WsSettings
+
 OUT = Path(__file__).parent / "fixtures"
 
 
@@ -1057,6 +1083,637 @@ def mini_golf() -> list[dict]:
     return cases
 
 
+# ---------------------------------------------------------------- batch 2: word and pattern games
+
+
+def _fnv(texts) -> str:
+    """FNV-1a (64 bit) of the texts joined by newlines, in hex: what the Rust tests compare long lists by."""
+    h = 0xCBF29CE484222325
+    for byte in "\n".join(texts).encode():
+        h = ((h ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def missing_piece_play() -> list[dict]:
+    """Missing Piece: whole games through Python's own `move` (right and wrong picks, the wrong puzzle, bad picks)."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(7000 + seed)
+        count, options = 3 + seed % 8, 3 + seed % 4
+        game = PieceGame(PieceSettings(puzzles=count, options=options))
+        content = game.generate(seed * 13 + 1, None, None)
+        clock = [0]
+
+        def choose(state, n):
+            at = state["at"]
+            puzzle = content["puzzles"][min(at, count - 1)]
+            clock[0] += rng.randint(300, 12000)
+            r = rng.random()
+            if r < 0.5:
+                return {"index": at, "choice": puzzle["answer"]}, clock[0]
+            if r < 0.75:
+                return {"index": at, "choice": rng.choice([k for k in range(options) if k != puzzle["answer"]])}, clock[0]
+            if r < 0.82:
+                return {"index": at + rng.choice([-1, 1, 3]), "choice": 0}, clock[0]
+            if r < 0.9:
+                return {"index": at, "choice": rng.choice([-1, options, "1", True, None, 1.5])}, clock[0]
+            return rng.choice([{}, None, {"index": "0", "choice": 0}, {"index": True, "choice": 0}, {"choice": 0}]), clock[0]
+
+        played, final = _drive(game, content, choose, 60, drop_view=("score",))
+        played = _strip(played, ("points", "bonus", "score"))
+        cases.append({"puzzle": content, "answers": [{k: a[k] for k in ("index", "choice", "result", "ms")} for a in final["answers"]],
+                      "reveal": _strip(game.reveal(content, final), ("points",)), **played})
+    return cases
+
+
+def odd_one_out_play() -> dict:
+    """Odd One Out: the rounds' shape by level, curve and kind (the draws are the engine's own), and whole games where
+    each tap is the odd tile or another (`_as`), so the engine can tap its own."""
+    rounds = []
+    for curve in ("gentle", "normal", "steep"):
+        for level in range(0, 45, 3):
+            for kind in ("colour", "glyph", "emoji", "rotation"):
+                s = OddSettings(kind=kind, curve=curve, start_grid=3, max_grid=9)
+                made = [odd_round(random.Random(level * 101 + i), s, level) for i in range(40)]
+                per_grow, shrink = {"gentle": (4, 0.045), "normal": (3, 0.065), "steep": (2, 0.09)}[curve]
+                strength = max(0.04, 1 - level * shrink)
+                tier = 0 if strength > 0.66 else 1 if strength > 0.33 else 2
+                row = {"curve": curve, "level": level, "kind": kind, "n": made[0]["n"], "ns": sorted({m["n"] for m in made})}
+                if kind in ("colour", "rotation"):
+                    def gap(m):
+                        a, b = m["cells"][0 if m["odd"] else 1], m["cells"][m["odd"]]
+                        if kind == "colour":
+                            a, b = (float(x.split(", ")[2].rstrip("%)")) for x in (a, b))
+                        return round(abs(b - a), 1)
+                    row["gaps"] = sorted({gap(m) for m in made})
+                else:
+                    pairs = (odd_glyphs if kind == "glyph" else odd_emojis)[tier]
+                    row["pairs"] = [[a, b] for a, b in pairs] + [[b, a] for a, b in pairs]
+                rounds.append(row)
+    plays = []
+    for seed in range(24):
+        rng = random.Random(8000 + seed)
+        settings = {"kind": ("mixed", "colour", "glyph", "emoji", "rotation")[seed % 5], "curve": ("gentle", "normal", "steep")[seed % 3],
+                    "start_grid": 2 + seed % 4, "max_grid": 4 + seed % 6, "step_back": seed % 2 == 1,
+                    "time_limit_s": (10, 20, 45, 60)[seed % 4]}
+        game = OddGame(OddSettings(**settings))
+        content = game.generate(seed * 977 + 5, None, None)
+        limit = settings["time_limit_s"] * 1000
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(200, 2500)
+            if rng.random() < 0.04:
+                clock[0] += rng.choice([limit // 2, limit - clock[0] + rng.randint(-1200, 1800)])
+            rnd = odd_round_of(content, state, game.settings)
+            serial, r = state["serial"], rng.random()
+            if r < 0.6:
+                return {"serial": serial, "tap": rnd["odd"], "_as": "odd"}, clock[0]
+            if r < 0.8:
+                return {"serial": serial, "tap": rng.choice([k for k in range(rnd["n"] ** 2) if k != rnd["odd"]]), "_as": "wrong"}, clock[0]
+            if r < 0.86:
+                return {"serial": serial + rng.choice([-1, 1, 7]), "tap": 0, "_as": "raw"}, clock[0]
+            if r < 0.92:
+                return {"serial": serial, "tap": rnd["n"] ** 2 + rng.choice([0, 1, 5]), "_as": "raw"}, clock[0]
+            return rng.choice([{}, None, {"serial": "0", "tap": 0, "_as": "raw"}, {"serial": serial, "tap": True, "_as": "raw"},
+                               {"serial": serial, "tap": -1, "_as": "raw"}, {"serial": 100001, "tap": 0, "_as": "raw"},
+                               {"serial": serial, "tap": 81, "_as": "raw"}]), clock[0]
+
+        played, final = _drive(game, content, choose, 80, drop_view=("score",))
+        played = _strip(played, ("score",))
+        plays.append({"puzzle": {**content, **{k: v for k, v in settings.items()}}, "found": final["found"], "wrong": final["wrong"],
+                      "took_ms": final["took_ms"], "level": final["max_level"] + 1, "max_grid": final["max_grid"], "end": final["end"],
+                      "reveal": game.reveal(content, final), **played})
+    return {"rounds": rounds, "plays": plays}
+
+
+def _wcn_grid(rng: random.Random) -> list[list[int]]:
+    kind = rng.randrange(4)
+    if kind == 0:
+        return [[rng.randrange(5)] * 3 for _ in range(3)]
+    if kind == 1:
+        step = rng.choice([-2, -1, 1, 2, 3])
+        return [[(b := rng.randrange(5)) % 5, (b + step) % 5, (b + 2 * step) % 5] for _ in range(3)]
+    if kind == 2:
+        vals = rng.sample(range(5), 3)
+        return [[vals[(c + r * rng.choice([1, 2])) % 3] for c in range(3)] for r in range(3)]
+    return [[rng.randrange(5) for _ in range(3)] for _ in range(3)]
+
+
+def what_comes_next_play() -> dict:
+    """What Comes Next: the row rules, the cells a swap mends, whole matrices of both kinds and whole games."""
+    rng = random.Random(9000)
+    grids = []
+    for _ in range(300):
+        g = _wcn_grid(rng)
+        if rng.random() < 0.5:  # one cell off
+            g[rng.randrange(3)][rng.randrange(3)] = rng.randrange(5)
+        a = rng.choice(["count", "size", "shape", "colour", "fill", "rot"])
+        probe = [row[:] for row in g]
+        grids.append({"grid": g, "attr": a, "plain": row_rule_holds(g, False), "cyclic": row_rule_holds(g, True),
+                      "fixers": sorted(wcn_fixers(probe, a))})
+    matrices = []
+    for seed in range(180):
+        r = random.Random(seed * 7 + 1)
+        rules, options = 1 + seed % 3, 3 + seed % 6
+        m = make_intruder(r, rules) if seed % 3 == 2 else make_complete(r, rules, options)
+        entry = {"rules": rules, "options": options, "matrix": m}
+        if m["kind"] == "complete":
+            entry["consistent"] = [fig_consistent(m["grid"], f) for f in m["options"]]
+        else:
+            a = m["fix"]["attr"]
+            g = [[f[a] for f in row] for row in m["grid"]]
+            entry["holds"] = row_rule_holds(g, a == "rot")
+            entry["fixers"] = sorted(wcn_fixers(g, a))
+        entry["fix_text"] = wcn_fix_text(m["fix"]) if m["kind"] == "intruder" else None
+        matrices.append(entry)
+    plays = []
+    for seed in range(24):
+        r = random.Random(9500 + seed)
+        settings = {"rounds": 3 + seed % 8, "round_s": (5, 10, 40, 120)[seed % 4], "rules": 1 + seed % 3, "options": 3 + seed % 6,
+                    "intruder_pct": (0, 25, 50, 100)[seed % 4], "show_rule": seed % 3 != 0, "time_limit_s": (20, 120, 300)[seed % 3]}
+        game = WcnGame(WcnSettings(**settings))
+        content = game.generate(seed * 31 + 7, None, None)
+        round_ms, limit = settings["round_s"] * 1000, settings["time_limit_s"] * 1000
+        clock = [0]
+
+        def choose(state, n):
+            at = min(state["at"], len(content["puzzles"]) - 1)
+            puzzle = content["puzzles"][at]
+            if state["phase"] == "reveal":
+                clock[0] = (state["answered_ms"] or 0) + r.choice([300, 2000, 9000, 20000])
+                if r.random() < 0.88:
+                    return {"type": "next"}, clock[0]
+                return {"index": at, "choice": 0}, clock[0]
+            took = r.choice([500, round_ms // 3, round_ms - 1500, round_ms - 500, round_ms + 800, round_ms + 2500, round_ms + 9000])
+            clock[0] = max(clock[0], state["shown_ms"] + took)
+            if r.random() < 0.05:
+                clock[0] = max(clock[0], limit + r.choice([-300, 0, 400, 3000]))
+            field = "choice" if puzzle["kind"] == "complete" else "cell"
+            top = len(puzzle["options"]) if puzzle["kind"] == "complete" else 9
+            right = puzzle["answer"] if puzzle["kind"] == "complete" else puzzle["cell"]
+            x = r.random()
+            if x < 0.45:
+                return {"index": at, field: right}, clock[0]
+            if x < 0.65:
+                return {"index": at, field: r.choice([k for k in range(top) if k != right])}, clock[0]
+            if x < 0.78:
+                return {"index": at, field: None}, clock[0]
+            if x < 0.84:
+                return {"index": at + r.choice([-1, 1]), field: 0}, clock[0]
+            if x < 0.9:
+                return {"index": at, field: r.choice([-1, top, "0", True, 1.5])}, clock[0]
+            if x < 0.94:
+                return {"index": at, "choice" if field == "cell" else "cell": 0}, clock[0]
+            return r.choice([{}, None, {"index": "0"}, {"type": "skip"}, {"index": 2000, field: 0}]), clock[0]
+
+        played, final = _drive(game, content, choose, 90, drop_view=("score",))
+        played = _strip(played, ("points", "score"))
+        plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"]},
+                      "log": final["log"], "end": final["end"], "reveal": _strip(game.reveal(content, final), ("score",)), **played})
+    return {"grids": grids, "matrices": matrices, "plays": plays}
+
+
+def nerdle_play() -> dict:
+    """Nerdle: which texts are true equations and their canonical form, the equations Python makes, and whole games."""
+    rng = random.Random(10_000)
+    pool = []
+    for length in range(5, 11):
+        for ops in ("+-", "+-*", "+-*/"):
+            for i in range(14):
+                pool.append(make_equation(random.Random(length * 1000 + len(ops) * 100 + i), length, ops)[0])
+    texts = list(pool)
+    for eq in pool:
+        left, right = eq.split("=")
+        i = rng.randrange(len(eq))
+        texts += [eq[:i] + rng.choice("0123456789+-*/=") + eq[i + 1:], eq[:i] + eq[i + 1:], eq + "0", eq.replace("=", "==", 1), left, "=" + right,
+                  left + "=" + right + "0", "0" + eq, eq.replace("+", "+0", 1), left + "=0" + right]
+    texts += ["", "=", "1=1", "1+1", "1+1=", "=2", "5/0+1=1", "7/2*2=7", "12/4/3=1", "3*4/6=2", "3+-4=-1", "+1+1=2", "2*=4", "1  +1=2",
+              "1+1=2=2", "10-10=0", "0+0=0", "00+1=1", "2*0=0", "1/3*3=1", "9/3=3", "9/4*4=9"]
+    checks = []
+    for t in texts:
+        why = nerdle_why(t)
+        row = {"text": t, "why": why}
+        if why is None:
+            row["canonical"] = nerdle_canonical(t)
+        checks.append(row)
+    made = []
+    for length in range(5, 11):
+        for ops in ("+-", "+-*", "+-*/"):
+            for seed in range(10):
+                eq, fallback = make_equation(random.Random(seed * 17 + length), length, ops)
+                made.append({"length": length, "ops": ops, "equation": eq, "fallback": fallback})
+    plays = []
+    for seed in range(24):
+        r = random.Random(10_500 + seed)
+        settings = {"length": 5 + seed % 6, "guesses": 3 + seed % 6, "ops": ("+-", "+-*", "+-*/")[seed % 3], "commutative": seed % 4 != 0,
+                    "hard_mode": seed % 3 == 1, "time_limit_s": (30, 120, 300)[seed % 3]}
+        game = NerdleGame(NerdleSettings(**settings))
+        content = game.generate(seed * 53 + 9, None, None)
+        answer, length = content["equation"], content["length"]
+        others = [make_equation(random.Random(seed * 100 + k), length, settings["ops"])[0] for k in range(30)]
+        clock = [0]
+
+        def swap_around(eq):
+            left, right = eq.split("=")
+            for op in "+*":
+                if left.count(op) == 1 and not any(c in left for c in "-/" + ("*" if op == "+" else "+")):
+                    a, b = left.split(op)
+                    return f"{b}{op}{a}={right}"
+            return eq
+
+        def choose(state, n):
+            clock[0] += r.randint(500, 20000)
+            if r.random() < 0.05:
+                clock[0] += r.choice([settings["time_limit_s"] * 1000 - clock[0] + r.randint(-500, 700), 100000])
+            x = r.random()
+            green = {i: g[i] for g, ms in zip(state["guesses"], state["marks"]) for i, m in enumerate(ms) if m == "right"}
+            if x < 0.2:
+                return {"guess": answer}, clock[0]
+            if x < 0.3:
+                return {"guess": swap_around(answer)}, clock[0]
+            if x < 0.6:
+                return {"guess": r.choice(others)}, clock[0]
+            if x < 0.7 and green:  # a guess that drops a green, and one that keeps them
+                for _ in range(20):
+                    cand = r.choice(others)
+                    if all(cand[i] == ch for i, ch in green.items()) == (r.random() < 0.5):
+                        return {"guess": cand}, clock[0]
+            if x < 0.8:
+                return {"guess": r.choice(["  {} \n", "\x1c{}\x1f", "\u00a0{}\u3000", "\t{}"]).format(r.choice(others))}, clock[0]
+            return r.choice([{"guess": answer[:-1]}, {"guess": answer + "1"}, {"guess": "a" * length}, {"guess": "1+1=3" + "0" * (length - 5)},
+                             {"guess": "9" * length}, {"guess": "="* length}, {"guess": 5}, {}, None, {"guess": ""}]), clock[0]
+
+        played, final = _drive(game, content, choose, 40, drop_view=())
+        plays.append({"puzzle": {**content, "hard_mode": settings["hard_mode"], "commutative": settings["commutative"],
+                                 "time_limit_s": settings["time_limit_s"]},
+                      "solved": final["solved"], "guesses": final["guesses"], "marks": final["marks"],
+                      "reveal": game.reveal(content, final), **played})
+    return {"checks": checks, "made": made, "plays": plays}
+
+
+class _EqCtx:
+    """The little the Equation's build reads from a day's context: the date and the promo year."""
+
+    def __init__(self, day, promo_year=None):
+        self.game_date = day
+        if promo_year is not None:
+            self.promo_year = promo_year
+
+
+def equation_play() -> dict:
+    """Equation: every hidden equation of each shape (by count and a hash), which texts are equations and why not,
+    the promo years' lengths, and whole games with first guesses, locks, hints and the not-found places."""
+    pools = []
+    for length in (6, 8):
+        for shape in [s for n in eq_shapes for s in eq_shapes[n]]:
+            texts = eq_equations(shape, length)
+            pools.append({"shape": shape, "length": length, "count": len(texts), "hash": _fnv(texts), "first": list(texts[:3]), "last": list(texts[-3:])})
+    rng = random.Random(11_000)
+    base = [t for length in (6, 8) for ops in ("+-*/", "+-", "*/", "+*") for t in rng.sample(eq_pool(length, ops), 30)]
+    texts = list(base)
+    for eq in base:
+        i = rng.randrange(len(eq))
+        texts += [eq[:i] + rng.choice("0123456789+-*/=x×÷− ") + eq[i + 1:], eq[:i] + eq[i + 1:], eq.replace("*", " × ").replace("/", "÷"),
+                  eq.replace("*", "x"), eq.replace("-", "−"), "  " + eq + " ", eq.replace("=", "=0", 1), eq.upper(), eq + "1"]
+    texts += ["", "=", "1+1", "1+1=", "=2", "5/0+1=1", "7/2*2=7", "12/4/3=1", "3*4/6=2", "3+-4=-1", "+1+1=2", "2*=4", "٣+٣=6", "1+1=2=2",
+              "10-10=0", "0+0=0", "00+1=1", "2*0=0", "1/3*3=1", "9/3=3", "9/4*4=9", "1/3=0", "7/2*3=10", "1/7+1=1", "10/3*3=10", "123456*7=8", "9*3=27",
+              "9\x1c*\x1d3=27", "9\u00a0*3=27", "9\u3000*3\t=27\n", "9*3=27\u200b", "\x1f9*3=27\x1e"]
+    checks = []
+    for t in texts:
+        row = {"text": t, "norm": eq_normalized(t), "is": eq_arith.is_equation(t), "swapped": eq_swapped(t), "why": eq_arith.why_not_equation(t),
+               "check": {ops: eq_check(eq_normalized(t), list(ops)) for ops in ("+-*/", "+-", "*/")}}
+        checks.append(row)
+    scores = [{"text": t, "answer": a, "score": eq_starter_score(t, a)} for a in rng.sample(eq_pool(6, "+-*/"), 12) for t in rng.sample(eq_pool(6, "+-*/"), 6)]
+    promos = []
+    for ops in (("+", "-", "*", "/"), ("+", "-"), ("*", "/"), ("+",)):
+        for length in (6, 8):
+            for year in (2026, 2027, 2028, 2031, 2033, 2040, 2055, 2060, 2077, 2099, 2100):
+                s = EqSettings(ops_allowed=ops, promo_days=("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+                               week=tuple(EqDay(length=length, starter=False, show_eq=False, fast_s=60) for _ in range(7)))
+                try:
+                    content = EqGame(s).generate(year * 3 + length, None, _EqCtx(date(2026, 12, 14), year))
+                except NoContentError:
+                    promos.append({"ops": list(ops), "length": length, "year": year, "none": True})
+                    continue
+                promos.append({"ops": list(ops), "length": length, "year": year, "got_length": content["length"], "promo": content["promo"],
+                               "result": eq_result_of(content["equation"]), "message": content["message"]})
+    plays = []
+    for seed in range(28):
+        r = random.Random(11_500 + seed)
+        ops = (("+", "-", "*", "/"), ("+", "-", "*"), ("+", "-"), ("*", "/", "+"))[seed % 4]
+        settings = {"tries": 3 + seed % 6, "ops_allowed": ops, "accept_swapped": seed % 3 != 0, "keep_green": seed % 4 != 1,
+                    "show_yellow": seed % 5 != 2, "starter_mode": "none" if seed % 7 == 6 else "given", "hints_from_try": 1,
+                    "promo_days": ("Fri", "Sat") if seed % 2 else ()}
+        game = EqGame(EqSettings(**settings))
+        day = date(2026, 12, 14) + timedelta(days=seed % 7)
+        content = game.generate(seed * 71 + 3, None, _EqCtx(day, 2027 + seed % 9))
+        puzzle = {k: content[k] for k in ("length", "max_tries", "ops", "show_eq", "equation", "promo", "message", "starter")}
+        puzzle.update(accept_swapped=settings["accept_swapped"], keep_green=settings["keep_green"], show_yellow=settings["show_yellow"])
+        answer, length, allowed = content["equation"], content["length"], content["ops"]
+        others = eq_pool(length, allowed)
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += r.randint(500, 9000)
+            x = r.random()
+            if x < 0.2:
+                return {"__hint": r.choice(["eq_spot", "operation", "result", "place_char", "place_char", "nothing"])}, clock[0]
+            if x < 0.32:
+                return {"guess": answer}, clock[0]
+            if x < 0.4:
+                return {"guess": eq_swapped(answer) or answer}, clock[0]
+            if x < 0.75:
+                return {"guess": r.choice(others)}, clock[0]
+            if x < 0.8:
+                return {"guess": r.choice(others).replace("*", " × ").replace("/", "÷")}, clock[0]
+            off = [o for o in "+-*/" if o not in allowed]
+            return r.choice([{"guess": answer[:-1]}, {"guess": answer + "1"}, {"guess": "a" * length}, {"guess": "9" * length},
+                             {"guess": ("1" + off[0] + "1=2" + "0" * length)[:length] if off else "0" * length}, {"guess": 5}, {}, None,
+                             {"guess": "1+1=3" + "0" * (length - 5)}, {"guess": ""}]), clock[0]
+
+        played, final = _drive(game, content, choose, 45, drop_view=())
+        greens, yellows = game.missed(content, final)
+        plays.append({"puzzle": puzzle, "solved": final["solved"], "tries": len(final["guesses"]), "given": final["given"],
+                      "hints": [h["key"] for h in final.get("hints", [])], "greens": greens, "yellows": yellows,
+                      "reveal": game.reveal(content, final), **played})
+    return {"pools": pools, "checks": checks, "scores": scores, "promos": promos, "plays": plays}
+
+
+def _hive_fits(word: str, letters: set, centre: str, min_len: int) -> bool:
+    return len(word) >= min_len and centre in word and set(word) <= letters
+
+
+def honeycomb_play() -> dict:
+    """Honeycomb: the words each hive's letters spell from the real lists (their fitting part comes along, as `content`),
+    and whole games on those hives."""
+    common, valid = list(hc_words.common()), sorted(hc_words.valid())
+    hives, plays, fit_common, fit_valid = [], [], set(), set()
+    kinds = [(k, m) for k in ("common", "all") for m in (3, 4, 5)]
+    for seed in range(18):
+        kind, min_len = kinds[seed % len(kinds)]
+        settings = {"answer_list": kind, "min_len": min_len, "target_min": (20, 10, 30)[seed % 3], "target_max": (45, 25, 70)[seed % 3],
+                    "time_limit_s": (20, 60, 300)[seed % 3], "show_count": seed % 4 != 3, "reveal": seed % 5 != 4}
+        game = HcGame(HcSettings(**settings))
+        content = game.generate(seed * 10_007 + 1, None, None)
+        letters = {content["center"], *content["outer"]}
+        fits = lambda w: _hive_fits(w, letters, content["center"], min_len)
+        # the engine's `others`: words of the valid list the letters spell that aren't answers
+        others = sorted(w for w in set(valid) | set(common) if fits(w) and w not in content["answers"])
+        fit_common |= {w for w in common if set(w) <= letters}
+        fit_valid |= {w for w in valid if set(w) <= letters}
+        hives.append({"letters": "".join(sorted(letters)), "center": content["center"], "min_len": min_len, "kind": kind,
+                      "answers": content["answers"], "pangrams": content["pangrams"], "max_points": content["max_points"]})
+        puzzle = {**content, "others": others, "time_limit_s": settings["time_limit_s"], "show_count": settings["show_count"], "reveal": settings["reveal"]}
+        r = random.Random(12_000 + seed)
+        clock = [0]
+        letter_list = sorted(letters)
+
+        def choose(state, n):
+            clock[0] += r.randint(300, 6000)
+            if r.random() < 0.04:
+                clock[0] += r.choice([settings["time_limit_s"] * 1000 - clock[0] + r.randint(-300, 1800), 40000])
+            x = r.random()
+            todo = [w for w in content["answers"] if w not in state["found"]]
+            if x < 0.4 and todo:
+                return {"word": r.choice(todo)}, clock[0]
+            if x < 0.46 and state["found"]:
+                return {"word": r.choice(state["found"])}, clock[0]
+            if x < 0.54 and others:
+                return {"word": r.choice(others)}, clock[0]
+            if x < 0.62:
+                return {"word": "".join(r.choice(letter_list) for _ in range(r.randint(min_len, 7))) + content["center"]}, clock[0]
+            if x < 0.68 and todo:
+                return {"word": "  " + r.choice(todo).upper() + " "}, clock[0]
+            if x < 0.74:
+                return {"word": "".join(r.choice(letter_list) for _ in range(min_len - 1))}, clock[0]
+            if x < 0.8:
+                return {"word": "".join(r.choice([c for c in "abcdefghijklmnop" if c not in letters and c != "s"]) for _ in range(5))}, clock[0]
+            return r.choice([{"word": 5}, {}, None, {"word": "x" * 31}, {"word": "ab1de"}, {"word": ""}, {"word": "dé"}, {"word": ["a"]}]), clock[0]
+
+        played, final = _drive(game, content, choose, 70, drop_view=("points", "max_points"))
+        played = _strip(played, ("points", "total_points", "score"))
+        plays.append({"puzzle": puzzle, "found": final["found"], "end": final["end"],
+                      "reveal": _strip(game.reveal(content, final), ("points", "max_points")), **played})
+    return {"common": sorted(fit_common), "valid": sorted(fit_valid), "hives": hives, "plays": plays}
+
+
+def letter_cross_play() -> dict:
+    """Letter Cross: the crossword's layout and runs on many word sets, the words a base spells, and whole games."""
+    allw = list(lc_all_words())
+    rng = random.Random(13_000)
+    six = [w for w in allw if len(w) == 6]
+    sample = sorted(set(rng.sample(allw, 400)) | set(rng.sample(six, 40)))
+    bases = [w for w in sample if len(w) == 6][:40]
+    spelled = [{"base": b, "words": [w for w in dict.fromkeys(sample_ordered(sample)) if len(w) >= 3 and lc_spells(w, b)]} for b in bases]
+    layouts = []
+    for base_word in bases[:34]:
+        words = [w for w in lc_spelled_by(base_word) if w != base_word]
+        for k in range(2):
+            rng.shuffle(words)
+            chosen = [base_word, *sorted(words, key=len, reverse=True)[: 4 + k * 3 + rng.randint(0, 3)]]
+            grid = lc_layout(chosen)
+            layouts.append({"words": chosen, "grid": grid, "runs_valid": lc_runs_valid(grid)})
+    plays = []
+    for seed in range(20):
+        r = random.Random(13_500 + seed)
+        settings = {"min_words": 2 + seed % 4, "max_words": 4 + seed % 4, "max_side": 8 + seed % 6, "time_limit_s": (30, 60, 180)[seed % 3]}
+        game = LcGame(LcSettings(**settings))
+        try:
+            content = game.generate(seed * 211 + 5, None, None)
+        except NoContentError:
+            continue
+        letters = content["base"]
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += r.randint(300, 9000)
+            if r.random() < 0.04:
+                clock[0] += r.choice([settings["time_limit_s"] * 1000 - clock[0] + r.randint(-300, 1500)])
+            x = r.random()
+            todo = [s["word"] for i, s in enumerate(content["slots"]) if i not in state["found"]]
+            if x < 0.45 and todo:
+                return {"word": r.choice(todo)}, clock[0]
+            if x < 0.52 and state["found"]:
+                return {"word": content["slots"][r.choice(state["found"])]["word"]}, clock[0]
+            if x < 0.62 and content["extra"]:
+                return {"word": r.choice(content["extra"])}, clock[0]
+            if x < 0.68 and state["bonus"]:
+                return {"word": r.choice(state["bonus"])}, clock[0]
+            if x < 0.76:
+                return {"word": "".join(r.sample(letters, r.randint(3, 6)))}, clock[0]
+            if x < 0.8:
+                return {"word": "  " + r.choice(todo or [letters]).upper() + " "}, clock[0]
+            if x < 0.84:
+                return {"word": "".join(r.sample(letters, 2))}, clock[0]
+            if x < 0.88:
+                return {"word": "zzz" + letters}, clock[0]
+            if x < 0.9:
+                return {"type": "finish"}, clock[0]
+            return r.choice([{"word": 5}, {}, None, {"word": "x" * 41}, {"word": "ab1"}, {"word": ""}, {"word": ["a"]}, {"type": "stop"}]), clock[0]
+
+        played, final = _drive(game, content, choose, 60, drop_view=("score",))
+        played = _strip(played, ("score",))
+        plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"]}, "found": final["found"], "bonus": final["bonus"],
+                      "misses": final["misses"], "end": final["end"], "reveal": _strip(game.reveal(content, final), ("score",)), **played})
+    return {"sample": sample, "spelled": spelled, "layouts": layouts, "plays": plays}
+
+
+def sample_ordered(words):
+    """The sample's words in the lists' order: 3 letters first, then 4, 5, 6."""
+    return [w for n in (3, 4, 5, 6) for w in words if len(w) == n]
+
+
+def waffle_play() -> dict:
+    """Waffle: the fewest swaps and a plan on many scrambles, the tiles' marks, and whole games."""
+    swaps, marks = [], []
+    rng = random.Random(14_000)
+    for n, strength in ((5, "light"), (5, "medium"), (5, "full"), (7, "light")):
+        for seed in range(6 if n == 5 else 3):
+            r = random.Random(n * 100 + seed)
+            puzzle = None
+            while puzzle is None:
+                puzzle = wf_make_puzzle(r, n, WF_SWAPS[n][strength])
+            solution = puzzle["solution"]
+            pairs = [(puzzle["start"], solution)]
+            for need in (1, 2, 3, 5, 8):  # lighter scrambles of the same grid, by cycles of 2 to 4 tiles
+                cur, free = list(solution), list(range(len(solution)))
+                left, ok = need, True
+                while left > 0 and ok:
+                    length = min(left + 1, 2 + int(r.random() * 3))
+                    cycle = []
+                    for _ in range(200):
+                        if len(cycle) >= length:
+                            break
+                        k = int(r.random() * len(free))
+                        p = free[k]
+                        if cycle and solution[p] == solution[cycle[-1]]:
+                            continue
+                        if len(cycle) == length - 1 and solution[p] == solution[cycle[0]]:
+                            continue
+                        cycle.append(p)
+                        free.pop(k)
+                    if len(cycle) < length:
+                        ok = False
+                    else:
+                        for i in range(length):
+                            cur[cycle[(i + 1) % length]] = solution[cycle[i]]
+                        left -= length - 1
+                if ok:
+                    pairs.append((cur, solution))
+            for cur, goal in pairs:
+                swaps.append({"cur": cur, "goal": list(goal), "min": wf_min_swaps(cur, goal), "plan": wf_swap_plan(cur, goal)})
+            lines = wf_lines_of(n)
+            for _ in range(8):
+                cur = list(solution)
+                for _ in range(rng.randint(0, 12)):
+                    i, j = rng.randrange(len(cur)), rng.randrange(len(cur))
+                    cur[i], cur[j] = cur[j], cur[i]
+                marks.append({"cur": cur, "solution": list(solution), "n": n, "colours": wf_colours(cur, solution, lines)})
+    plays = []
+    for seed in range(16):
+        r = random.Random(14_500 + seed)
+        settings = {"size": 5 if seed % 4 else 7, "strength": ("light", "medium", "full")[seed % 3] if seed % 4 else "light",
+                    "extra_swaps": (0, 2, 8, 15)[seed % 4], "show_yellow": seed % 3 != 1, "lock_greens": seed % 2 == 0}
+        game = WfGame(WfSettings(**settings))
+        try:
+            content = game.generate(seed * 4001 + 3, None, None)
+        except NoContentError:
+            continue
+        plan = [list(p) for p in content["plan"]]
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += r.randint(400, 7000)
+            x = r.random()
+            cur, goal = state["letters"], content["solution"]
+            total = len(cur)
+            if x < 0.55 and cur != goal:
+                wrong = [i for i in range(total) if cur[i] != goal[i]]
+                i = r.choice(wrong)
+                js = [j for j in range(total) if cur[j] == goal[i] and cur[j] != goal[j]]
+                if js:
+                    return {"swap": [i, r.choice(js)]}, clock[0]
+            if x < 0.7:
+                return {"swap": [r.randrange(total), r.randrange(total)]}, clock[0]
+            if x < 0.78:
+                same = [(i, j) for i in range(total) for j in range(i + 1, total) if cur[i] == cur[j]]
+                if same:
+                    return {"swap": list(r.choice(same))}, clock[0]
+            if x < 0.84:
+                greens = [i for i in range(total) if cur[i] == goal[i]]
+                if greens:
+                    return {"swap": [r.choice(greens), r.randrange(total)]}, clock[0]
+            if x < 0.87:
+                return {"type": "give_up"}, clock[0]
+            return r.choice([{"swap": [0]}, {"swap": [0, 1, 2]}, {"swap": [0, total]}, {"swap": [-1, 1]}, {"swap": "ab"}, {"swap": [True, 1]},
+                             {"swap": [1.0, 2]}, {}, None, {"type": "quit"}]), clock[0]
+
+        played, final = _drive(game, content, choose, 70, drop_view=("score",))
+        plays.append({"puzzle": {**content, "extra_swaps": settings["extra_swaps"], "show_yellow": settings["show_yellow"],
+                                 "lock_greens": settings["lock_greens"]},
+                      "solved": final["solved"], "used": final["used"], "ended_ms": final.get("ended_ms"), "letters": final["letters"],
+                      "reveal": game.reveal(content, final), **played})
+    return {"swaps": swaps, "marks": marks, "cells": {str(n): wf_cells_of(n) for n in (5, 7)},
+            "lines": {str(n): wf_lines_of(n) for n in (5, 7)}, "plays": plays}
+
+
+def word_search_play() -> dict:
+    """Word Search+: the lines between two cells, and whole games on grids made from La Promo's themes."""
+    rng = random.Random(15_000)
+    lines = []
+    for _ in range(300):
+        n = rng.randint(7, 12)
+        a, b = rng.randrange(n * n), rng.randrange(n * n)
+        if rng.random() < 0.4:  # often a real line
+            r, c = divmod(a, n)
+            dr, dc = rng.choice([(0, 1), (1, 0), (1, 1), (-1, 1), (0, -1), (-1, 0), (-1, -1), (1, -1)])
+            k = rng.randint(0, n - 1)
+            r2, c2 = r + dr * k, c + dc * k
+            if 0 <= r2 < n and 0 <= c2 < n:
+                b = r2 * n + c2
+        lines.append({"n": n, "a": a, "b": b, "cells": ws_line_cells(n, a, b)})
+    plays = []
+    for seed in range(20):
+        r = random.Random(15_500 + seed)
+        settings = {"size": 7 + seed % 6, "count": 4 + seed % 9, "dirs": ("straight", "diagonal", "all")[seed % 3], "bonus_words": seed % 4,
+                    "theme_fill": seed % 2 == 0, "hide_list": seed % 3 == 1, "time_limit_s": (10, 60, 240)[seed % 3]}
+        game = WsGame(WsSettings(**settings))
+        try:
+            content = game.generate(seed * 6007 + 11, None, None)
+        except NoContentError:
+            continue
+        placed, n = content["placed"], content["size"]
+        clock = [0]
+
+        def choose(state, k):
+            clock[0] += r.randint(300, 9000)
+            if r.random() < 0.04:
+                clock[0] += r.choice([settings["time_limit_s"] * 1000 - clock[0] + r.randint(-300, 1800), 50000])
+            x = r.random()
+            todo = [p for p in placed if p["word"] not in {f["word"] for f in state["found"]}]
+            if x < 0.45 and todo:
+                p = r.choice(todo)
+                a, b = (p["a"], p["b"]) if r.random() < 0.6 else (p["b"], p["a"])
+                return {"a": a, "b": b}, clock[0]
+            if x < 0.52 and state["found"]:
+                f = r.choice(state["found"])
+                return {"a": f["a"], "b": f["b"]}, clock[0]
+            if x < 0.75:
+                return {"a": r.randrange(n * n), "b": r.randrange(n * n)}, clock[0]
+            if x < 0.82:
+                a = r.randrange(n * n)
+                return {"a": a, "b": a}, clock[0]
+            return r.choice([{"a": 0}, {}, None, {"a": -1, "b": 2}, {"a": n * n, "b": 0}, {"a": "0", "b": 1}, {"a": True, "b": 1}, {"a": 0.0, "b": 1}]), clock[0]
+
+        played, final = _drive(game, content, choose, 80, drop_view=("score",))
+        played = _strip(played, ("score",))
+        plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"]},
+                      "found": [{k: f[k] for k in ("word", "bonus", "ms")} for f in final["found"]], "done_ms": final["done_ms"], "end": final["end"],
+                      "reveal": game.reveal(content, final), **played})
+    return {"lines": lines, "plays": plays}
+
+
 OUT.mkdir(exist_ok=True)
 WRITERS = {
     "tube_sort": tube_sort,
@@ -1085,6 +1742,15 @@ WRITERS = {
     "make_24": make_24,
     "code_breaker": code_breaker,
     "mini_golf": mini_golf,
+    "missing_piece_play": missing_piece_play,
+    "odd_one_out_play": odd_one_out_play,
+    "what_comes_next_play": what_comes_next_play,
+    "nerdle_play": nerdle_play,
+    "equation_play": equation_play,
+    "honeycomb_play": honeycomb_play,
+    "letter_cross_play": letter_cross_play,
+    "waffle_play": waffle_play,
+    "word_search_play": word_search_play,
 }
 for name, write in WRITERS.items():
     if not sys.argv[1:] or name in sys.argv[1:]:

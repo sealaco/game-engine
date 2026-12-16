@@ -3,15 +3,24 @@
 //! checks (the same seed makes the same puzzle; what a game promises of its puzzles holds).
 
 mod bridges;
+mod equation;
 mod flip_arrows;
+mod honeycomb;
 mod in_order;
+mod letter_cross;
 mod liftoff;
 mod link_chain;
 mod lone_tile;
+mod missing_piece;
+mod nerdle;
 mod number_chain;
+mod odd_one_out;
 mod one_to_25;
 mod trace;
 mod triples;
+mod waffle;
+mod what_comes_next;
+mod word_search;
 
 use game_engine::call;
 use serde_json::{Value, json};
@@ -43,6 +52,16 @@ pub fn moved(name: &str, args: Value) -> Result<(Value, Value, bool, i64), Strin
         got["finished"].as_bool().unwrap(),
         got["pause_ms"].as_i64().unwrap(),
     ))
+}
+
+/// A list of texts.
+pub fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect()
 }
 
 pub fn fixture(name: &str) -> Value {

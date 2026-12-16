@@ -229,3 +229,8 @@ pub fn round_half_even(x: f64) -> i64 {
     let up = rest > 0.5 || (rest == 0.5 && (floor as i32) % 2 != 0);
     i64::from((if up { floor + 1.0 } else { floor }) as i32)
 }
+
+/// Python's `str.strip()`: whitespace as Python reads it (Rust's `trim` leaves \x1c to \x1f).
+pub fn py_strip(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c))
+}

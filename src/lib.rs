@@ -2,6 +2,7 @@
 //! (the app through WebAssembly, later the server through Python) uses one JSON call:
 //! `{"fn": "tube_sort.level", "args": {...}}` → `{"ok": ...}` or `{"error": "..."}`.
 
+pub mod arith;
 pub mod arrow_escape;
 pub mod block_fill;
 pub mod brick_jam;
@@ -9,25 +10,32 @@ pub mod bridges;
 pub mod cage_maths;
 pub mod code_breaker;
 pub mod dominoes;
+pub mod equation;
 pub mod flip_arrows;
 pub mod futoshiki;
 pub mod game;
 pub mod half_half;
 pub mod hitori;
+pub mod honeycomb;
 pub mod in_order;
 pub mod kakuro;
+pub mod letter_cross;
 pub mod liftoff;
 pub mod light_toggle;
 pub mod light_up;
 pub mod link_chain;
 pub mod lone_tile;
 pub mod make_24;
+pub mod marks;
 pub mod mini_golf;
 pub mod mirrors;
+pub mod missing_piece;
 pub mod mosaic;
+pub mod nerdle;
 pub mod nonogram;
 pub mod number_chain;
 pub mod nut_sort;
+pub mod odd_one_out;
 pub mod one_to_25;
 pub mod pipe_pairs;
 #[cfg(feature = "python")]
@@ -46,7 +54,10 @@ pub mod trail;
 pub mod triples;
 pub mod tube_sort;
 pub mod unjam;
+pub mod waffle;
 pub mod waterworks;
+pub mod what_comes_next;
+pub mod word_search;
 
 use rng::Rng;
 use serde::Deserialize;
@@ -404,15 +415,24 @@ fn jam_board(args: &Value) -> Result<(brick_jam::Board, Vec<brick_jam::Brick>, u
 fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, String>> {
     match game {
         "bridges" => bridges::call(call, args),
+        "equation" => game::serve::<equation::Equation>(call, args),
         "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
+        "honeycomb" => game::serve::<honeycomb::Honeycomb>(call, args),
         "in_order" => game::serve::<in_order::InOrder>(call, args),
+        "letter_cross" => game::serve::<letter_cross::LetterCross>(call, args),
         "liftoff" => liftoff::call(call, args),
         "link_chain" => link_chain::call(call, args),
         "lone_tile" => game::serve::<lone_tile::LoneTile>(call, args),
+        "missing_piece" => game::serve::<missing_piece::MissingPiece>(call, args),
+        "nerdle" => game::serve::<nerdle::Nerdle>(call, args),
         "number_chain" => game::serve::<number_chain::NumberChain>(call, args),
+        "odd_one_out" => game::serve::<odd_one_out::OddOneOut>(call, args),
         "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),
         "trace" => game::serve::<trace::Trace>(call, args),
         "triples" => game::serve::<triples::Triples>(call, args),
+        "waffle" => game::serve::<waffle::Waffle>(call, args),
+        "what_comes_next" => game::serve::<what_comes_next::WhatComesNext>(call, args),
+        "word_search" => game::serve::<word_search::WordSearch>(call, args),
         _ => None,
     }
 }
