@@ -352,6 +352,9 @@ class _Judge:
     def verdict(self, ask):
         return self._verdict
 
+    def answer_words(self, level):
+        return _ANSWER_WORDS
+
 
 def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", "score")):
     """Plays a step game through Python's own `move`: `choose(state, n)` gives each move and the
@@ -2422,6 +2425,1506 @@ def signal_play() -> list[dict]:
     return cases
 
 
+# ---------------------------------------------------------------- batch 4: quiz and content games
+
+import copy
+from decimal import Decimal
+from fractions import Fraction
+from app.games.a_day_as.game import ADayAs as AdGame
+from app.games.a_day_as.settings import Settings as AdSettings
+from app.games.ballpark.game import Ballpark as BpGame
+from app.games.ballpark.settings import Settings as BpSettings
+from app.games.emoji_says.game import EmojiSays as EmGame
+from app.games.emoji_says.settings import Settings as EmSettings
+from app.games.guess_the_year.game import GuessTheYear as GyGame
+from app.games.guess_the_year.settings import Settings as GySettings
+from app.games.sound_guess.game import SOUNDS as SG_SOUNDS, SoundGuess as SgGuess
+from app.games.sound_guess.settings import Settings as SgGuessSettings
+from app.games.two_truths.game import TwoTruths as TtGame
+from app.games.two_truths.settings import Settings as TtSettings
+
+
+class _Ctx:
+    """What a day's building reads from the engine's context: its date, the banks' readers and the other days."""
+
+    pick = None
+    by_student = False
+    seed_salt = "salt"
+
+    def __init__(self, day=None, **readers):
+        self.game_date = day or date(2026, 12, 14)
+        for name, reader in readers.items():
+            setattr(self, name, reader)
+
+    def other_days(self, key, first, last):
+        return {}
+
+
+def _issues_of(issues):
+    return [{"code": i.code, "level": i.level, "message": i.message, "field": i.field} for i in issues]
+
+
+def _log_of(final, keys=("index", "result", "choice", "ms")):
+    return [{k: e.get(k) for k in keys} for e in final["answers"]]
+
+
+def _picker(rng, content, key, window_ms, answer_move, hints=(), spare=()):
+    """A chooser for the games that serve one item at a time and show its answer off the clock: the clock moves
+    on, around the item's time and its grace; `answer_move(state, item, r)` gives an answer."""
+    clock = [0]
+
+    def choose(state, n):
+        clock[0] += rng.randint(200, 3500)
+        if state.get("intro"):  # A Day As…'s intro: off the clock until `begin`
+            if rng.random() < 0.7:
+                clock[0] += rng.choice([0, 500, 4000, 29999, 30000, 50000])
+                return {"type": "begin"}, clock[0]
+            return rng.choice([{"choice": 0}, {"type": "next"}, {}, {"__hint": "tip"}]), clock[0]
+        at, items = state["at"], content[key]
+        item = items[min(at, len(items) - 1)]
+        if state["revealing"]:
+            if rng.random() < 0.82:
+                clock[0] += rng.choice([0, 300, 5000, 29999, 30000, 45000])
+                return {"type": "next"}, clock[0]
+            return rng.choice([{"choice": 0}, {"type": "go"}, {}, None]), clock[0]
+        if window_ms and rng.random() < 0.25:
+            near = [window_ms - 1001, window_ms - 1000, window_ms - 999, window_ms, window_ms + 1499, window_ms + 1500,
+                    window_ms + 1501, window_ms + 7000]
+            clock[0] = max(clock[0], state["shown_ms"] + rng.choice(near))
+        r = rng.random()
+        if hints and r < 0.12:  # a hint comes with the clock, never past the item's time (a clock rule: the caller's)
+            ms = min(clock[0], state["shown_ms"] + window_ms + 1400) if window_ms else clock[0]
+            return {"__hint": rng.choice(hints), **rng.choice([{}, {"x": 1}])}, ms
+        if r < 0.2:
+            return {"type": "next"}, clock[0]
+        if r < 0.26:
+            return rng.choice([{}, None, "x", {"type": "go"}, *spare]), clock[0]
+        return answer_move(state, item, rng.random()), clock[0]
+
+    return choose
+
+
+def _picks_case(game, content, puzzle, choose, steps, settings, hinted=False, drop_view=()):
+    watched = []
+    wrap = _hints_watch(game, content, watched) if hinted else (lambda c: c)
+    played, final = _drive(game, content, wrap(choose), steps, drop_view=drop_view)
+    played = _strip(played, ("points", "score", "bonus", "first"))
+    if hinted:
+        _attach(played, "hints_now", watched, lambda kinds: {"max": settings.hints_max, "kinds": kinds})
+    return {"puzzle": puzzle, "log": _log_of(final), "hints": len(final.get("hints", [])),
+            "reveal": _strip(game.reveal(content, final), ("points", "score", "bonus", "first")), **played}, final
+
+
+_EMOJI = "🍕🥙🚗🏖️🎉🌲☕🧿🔥📚🧃🚌"
+
+
+def _em_bank(rng, n=36, only=None):
+    return [{"id": f"em{i}", "emoji": "".join(rng.sample(_EMOJI, 3)), "answer": f"Right {i}",
+             "wrong": [f"Wrong {i}.{k}" for k in range(3)], "category": rng.choice(["food", "places", "slang"]),
+             "difficulty": only or ("easy", "medium", "hard")[i % 3]} for i in range(n)]
+
+
+def emoji_says_play() -> dict:
+    """Emoji Says: whole games through Python's own `move` on days built from a bank (right, wrong and timed-out picks,
+    the 50 / 50 hint, `next`, answers around the puzzle's time and its grace), what `hints.kinds` says at each step,
+    and days checked against the bank as it is now."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(41000 + seed)
+        s = EmSettings(clock_s=(5, 10, 15, 30)[seed % 4], choices=3 + seed % 2)
+        game = EmGame(s)
+        ctx = _Ctx(date(2026, 12, 14 + seed % 7), emoji_puzzles=lambda b=_em_bank(rng): b)
+        content = game.generate(seed * 31 + 2, None, ctx)
+        window = s.clock_s * 1000
+
+        def answer(state, item, r):
+            wrong = [k for k in range(len(item["choices"])) if k != item["answer"]]
+            if r < 0.4:
+                return {"choice": item["answer"]}
+            if r < 0.7:
+                return {"choice": rng.choice(wrong)}
+            if r < 0.8:
+                return {"choice": None}
+            if r < 0.9:
+                return {"choice": rng.choice([-1, len(item["choices"]), "1", True, 1.5])}
+            return {"choice": rng.choice(item["fifty"])}  # maybe a removed one
+
+        choose = _picker(rng, content, "puzzles", window, answer, hints=("fifty", "fifty", "x"))
+        case, _ = _picks_case(game, content, {**content, "clock_s": s.clock_s}, choose, 80, s, hinted=True)
+        cases.append(case)
+    issues = []
+    for seed in range(30):
+        rng = random.Random(41500 + seed)
+        bank = _em_bank(rng, 30 if seed % 3 else 7, only="easy" if seed % 3 == 0 else None)
+        s = EmSettings(clock_s=15)
+        game = EmGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        try:
+            content = game.generate(seed * 7 + 1, None, _Ctx(day, emoji_puzzles=lambda b=bank: b))
+        except Exception:
+            continue
+        now = [dict(p) for p in bank if rng.random() < 0.9]
+        for p in now:
+            r = rng.random()
+            if r < 0.06:
+                p["emoji"] = "🧿🧿"
+            elif r < 0.12:
+                p["answer"] = p["answer"] + "!"
+            elif r < 0.17:
+                p["category"] = "other"
+            elif r < 0.22:
+                p["wrong"] = [w + "?" for w in p["wrong"]]
+        issues.append({"puzzle": {**content, "clock_s": 15}, "content": {"puzzles": now},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, emoji_puzzles=lambda b=now: b))),
+                       "relaxed_only": _issues_of(game.content_issues(content, _Ctx(day)))})
+    return {"plays": cases, "issues": issues}
+
+
+_TT_WORDS = ["Beirut", "Byblos", "Tripoli", "Sidon", "Tyre", "Baalbek", "Zahle", "Jounieh"]
+
+
+def _tt_bank(rng, n=36, only=None):
+    return [{"id": f"tt{i}", "truth_1": f"Truth {i} one", "truth_2": f"Truth {i} two {rng.choice(_TT_WORDS)}",
+             "lie": f"Lie {i}", "why": f"Because {i}", "category": rng.choice(["history", "food", "geography"]),
+             "difficulty": only or ("easy", "medium", "hard")[i % 3], "source": rng.choice([None, f"http://x/{i}"])}
+            for i in range(n)]
+
+
+def two_truths_play() -> dict:
+    """Two Truths and a Lie: whole games through Python's own `move` on days built from a bank (the lie right and wrong,
+    timed out, the hint that marks a true statement), what `hints.kinds` says at each step, and days checked against the
+    bank as it is now."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(42000 + seed)
+        s = TtSettings(clock_s=(10, 20, 25, 40)[seed % 4])
+        game = TtGame(s)
+        ctx = _Ctx(date(2026, 12, 14 + seed % 7), truth_rounds=lambda b=_tt_bank(rng): b)
+        content = game.generate(seed * 29 + 3, None, ctx)
+
+        def answer(state, item, r):
+            truths = [k for k in range(3) if k != item["lie"]]
+            if r < 0.4:
+                return {"choice": item["lie"]}
+            if r < 0.7:
+                return {"choice": rng.choice(truths)}
+            if r < 0.8:
+                return {"choice": None}
+            if r < 0.9:
+                return {"choice": rng.choice([-1, 3, "1", True, 0.5])}
+            return {"choice": item["truth_hint"]}  # maybe the one the hint marked
+
+        choose = _picker(rng, content, "rounds", s.clock_s * 1000, answer, hints=("one_truth", "one_truth", "x"))
+        case, _ = _picks_case(game, content, {**content, "clock_s": s.clock_s}, choose, 80, s, hinted=True)
+        cases.append(case)
+    issues = []
+    for seed in range(30):
+        rng = random.Random(42500 + seed)
+        bank = _tt_bank(rng, 30 if seed % 3 else 7, only="medium" if seed % 3 == 0 else None)
+        s = TtSettings(clock_s=25)
+        game = TtGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        try:
+            content = game.generate(seed * 5 + 1, None, _Ctx(day, truth_rounds=lambda b=bank: b))
+        except Exception:
+            continue
+        now = [dict(r) for r in bank if rng.random() < 0.9]
+        for r_ in now:
+            r = rng.random()
+            if r < 0.06:
+                r_["lie"] = r_["lie"] + "!"
+            elif r < 0.12:
+                r_["why"] = "Because changed"
+            elif r < 0.17:
+                r_["category"] = "other"
+            elif r < 0.22:
+                r_["truth_1"], r_["truth_2"] = r_["truth_2"], r_["truth_1"]  # the same statements, other order: no change
+        issues.append({"puzzle": {**content, "clock_s": 25}, "content": {"rounds": now},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, truth_rounds=lambda b=now: b))),
+                       "relaxed_only": _issues_of(game.content_issues(content, _Ctx(day)))})
+    return {"plays": cases, "issues": issues}
+
+
+def _bp_bank(rng, n=40, only=None):
+    out = []
+    for i in range(n):
+        answer = rng.choice(["8848.86", "1500", "0.5", "42", "299792.46", "7", "12.5", "1000000", "3.14", "2024"])
+        out.append({"id": f"bp{i}", "question": f"How many {i}?", "answer": answer, "unit": rng.choice(["m", "km", "", "kg"]),
+                    "fact": f"Fact {i}", "category": rng.choice(["nature", "space", "city"]),
+                    "difficulty": only or ("easy", "medium", "hard")[i % 3]})
+    return out
+
+
+def ballpark_play() -> dict:
+    """Ballpark: whole games through Python's own `move` on days built from a bank (guesses from exact to a hundred times
+    off, as numbers and as texts, refused forms, timed out, around the clock and its grace) with several `zero_at`,
+    and days checked against the bank as it is now."""
+    cases = []
+    factors = ["0.01", "0.1", "0.5", "0.66", "0.9", "0.99", "1.001", "1.01", "1.1", "1.5", "2", "2.5", "3", "4", "8", "16", "100"]
+    for seed in range(24):
+        rng = random.Random(43000 + seed)
+        s = BpSettings(clock_s=(5, 10, 20, 60)[seed % 4], zero_at=(3, 2.5, 4, 16, 256, 10, 1.5, 100)[seed % 8])
+        game = BpGame(s)
+        ctx = _Ctx(date(2026, 12, 14 + seed % 7), ballpark_numbers=lambda b=_bp_bank(rng): b)
+        content = game.generate(seed * 17 + 5, None, ctx)
+
+        def answer(state, item, r):
+            a = Decimal(item["answer"])
+            if r < 0.1:
+                g = a
+            else:
+                g = (a * Decimal(rng.choice(factors))).quantize(Decimal("0.01"))
+            if g <= 0:
+                g = Decimal("0.01")
+            text = format(g, "f")
+            if r < 0.7:
+                return {"guess": rng.choice([text, text, f" {text} ", int(g) if g == g.to_integral_value() else text])}
+            if r < 0.8:
+                return {"guess": None}
+            return {"guess": rng.choice(["", "abc", "1e3", "-5", "0", "0.00", "1.234", "5.", ".5", "1,000", "٣", 1.5, True, [],
+                                         {}, "99999999999999.99", "100000000000000", "1" * 15, 0, -3])}
+
+        choose = _picker(rng, content, "numbers", s.clock_s * 1000, answer)
+        case, final = _picks_case(game, content, {**content, "clock_s": s.clock_s, "zero_at": s.zero_at}, choose, 80, s)
+        case["log"] = _log_of(final, ("index", "result", "guess", "direction", "times", "share", "ms"))
+        cases.append(case)
+    issues = []
+    for seed in range(30):
+        rng = random.Random(43500 + seed)
+        bank = _bp_bank(rng, 40 if seed % 3 else 9, only="hard" if seed % 3 == 0 else None)
+        s = BpSettings()
+        game = BpGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        try:
+            content = game.generate(seed * 3 + 1, None, _Ctx(day, ballpark_numbers=lambda b=bank: b))
+        except Exception:
+            continue
+        now = [dict(n) for n in bank if rng.random() < 0.9]
+        for n in now:
+            r = rng.random()
+            if r < 0.06:
+                n["answer"] = "99"
+            elif r < 0.12:
+                n["fact"] = "changed"
+            elif r < 0.16:
+                n["unit"] = "cm"
+        issues.append({"puzzle": {**content, "clock_s": 20, "zero_at": 3.0}, "content": {"numbers": now},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, ballpark_numbers=lambda b=now: b))),
+                       "relaxed_only": _issues_of(game.content_issues(content, _Ctx(day)))})
+    # how close a guess is: many guesses against many answers, with the shares and rounding Python gives
+    shares = []
+    for seed in range(12):
+        rng = random.Random(43900 + seed)
+        s = BpSettings(zero_at=(3, 2.5, 4, 16, 256, 10, 1.5, 100, 1000, 1.01, 5, 2)[seed])
+        game = BpGame(s)
+        for _ in range(60):
+            a = Decimal(rng.choice(["8848.86", "1500", "0.5", "42", "7", "12.5", "1000000", "0.01", "99999999999999.99"]))
+            g = (a * Decimal(rng.choice(factors + ["1.0000001", "1.0000000001", "1.0000000000001", "2.0000001", "1.9999999", "3.0000001", "2.9999999"]))).quantize(Decimal("0.01"))
+            if not 0 < g <= Decimal("99999999999999.99"):
+                continue
+            from app.games.ballpark.bank import times_off
+            times = times_off(Fraction(g), Fraction(a))
+            share = s.share(times)
+            shares.append({"zero_at": s.zero_at, "answer": format(a, "f"), "guess": format(g, "f"), "times": game_rounded(times),
+                           "share": round_half_up(share * 100), "spot": share == 1, "close": 0 < share < 1})
+    return {"plays": cases, "issues": issues, "shares": shares}
+
+
+def game_rounded(times):
+    from app.games.ballpark.game import _rounded
+    return _rounded(times)
+
+
+def round_half_up(value):
+    from app.games.base import round_half_up as rhu
+    return rhu(value)
+
+
+def _gy_bank(rng, n=60):
+    return [{"id": f"gy{i}", "category": rng.choice(["lebanon", "arab", "history", "science", "sport", "culture"]),
+             "year": rng.randint(1900, 2026), "text": f"Event {i}", "fun": f"Fun {i}",
+             "difficulty": rng.choice(["easy", "medium", "hard"])} for i in range(n)]
+
+
+def guess_the_year_play() -> dict:
+    """Guess the Year: whole games through Python's own `move` on days built from a bank (years off by nothing, one, a few
+    and many, refused forms, around the event's time and its grace, with and without a clock per event), and days checked
+    against the bank as it is now."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(44000 + seed)
+        s = GySettings(clock_s=(0, 10, 20, 30)[seed % 4], full_years=(0, 1, 3)[seed % 3], rounds=(3, 5, 8)[seed % 3],
+                       year_range=("modern", "c20", "wide", "all")[seed % 4])
+        game = GyGame(s)
+        ctx = _Ctx(date(2026, 12, 14 + seed % 7), year_events=lambda b=_gy_bank(rng, 200): b)
+        content = game.generate(seed * 13 + 7, None, ctx)
+
+        def answer(state, item, r):
+            at = state["at"]
+            y = item["year"] + rng.choice([0, 0, 1, -1, 2, -3, 5, -10, 30, -60])
+            y = max(content["lo"], min(content["hi"], y))
+            if r < 0.7:
+                return {"index": at, "year": y}
+            if r < 0.78:
+                return {"index": at + rng.choice([-1, 1, 3]), "year": y}
+            return {"index": at, "year": rng.choice([content["lo"] - 1, content["hi"] + 1, "1999", None, 1999.5, True])}
+
+        window = s.clock_s * 1000
+        choose = _picker(rng, content, "events", window, answer)
+        case, final = _picks_case(game, content, {**content, "clock_s": s.clock_s, "full_years": s.full_years}, choose, 80, s)
+        case["log"] = _log_of(final, ("index", "result", "year", "off", "ms"))
+        cases.append(case)
+    issues = []
+    for seed in range(30):
+        rng = random.Random(44500 + seed)
+        bank = _gy_bank(rng, 40)
+        s = GySettings(rounds=5)
+        game = GyGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        try:
+            content = game.generate(seed * 3 + 1, None, _Ctx(day, year_events=lambda b=bank: b))
+        except Exception:
+            continue
+        if seed % 4 == 0:
+            content = {**content, "relaxed": ["repeat"]}
+        now = [dict(e) for e in bank if rng.random() < 0.93]
+        for e in now:
+            r = rng.random()
+            if r < 0.05:
+                e["year"] += 1
+            elif r < 0.1:
+                e["fun"] = "changed"
+            elif r < 0.14:
+                e["difficulty"] = "hard" if e["difficulty"] != "hard" else "easy"
+            elif r < 0.17:
+                e["text"] = "Rewritten"
+        issues.append({"puzzle": {**content, "clock_s": 20, "full_years": 1}, "content": {"events": now},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, year_events=lambda b=now: b))),
+                       "relaxed_only": _issues_of(game.content_issues(content, _Ctx(day)))})
+    return {"plays": cases, "issues": issues}
+
+
+def sound_guess_play() -> dict:
+    """Sound Guess: whole games through Python's own `move` on days made from the game's sounds (listens, replays past the
+    limit, right and wrong picks, `next`), and the sounds to make days from."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(45000 + seed)
+        s = SgGuessSettings(sounds=(3, 5, 7, 10)[seed % 4], choices=3 + seed % 2, replays=seed % 4)
+        game = SgGuess(s)
+        content = game.generate(seed * 19 + 1, None, None)
+        listens = s.listens()
+
+        def answer(state, item, r):
+            at = state["at"]
+            if r < 0.4 and state["plays"] < listens + 1:
+                return {"type": "play", "index": at}
+            if r < 0.7:
+                return {"index": at, "choice": item["answer"]}
+            if r < 0.8:
+                return {"index": at, "choice": rng.choice([k for k in range(len(item["choices"])) if k != item["answer"]])}
+            if r < 0.88:
+                return {"index": at + rng.choice([-1, 1]), "choice": 0}
+            return rng.choice([{"index": at, "choice": rng.choice([-1, 9, "1", True, None])}, {"index": "0", "type": "play"},
+                               {"type": "play"}, {"index": at}])
+
+        choose = _picker(rng, content, "sounds", 0, answer)
+        case, final = _picks_case(game, content, {**content, "listens": listens}, choose, 100, s)
+        case["log"] = _log_of(final, ("index", "result", "choice", "plays", "ms"))
+        cases.append(case)
+    bank = [{"key": x.key, "answer": x.answer, "clip": x.clip, "url": x.url} for x in SG_SOUNDS]
+    issues = []
+    for seed in range(8):
+        game = SgGuess(SgGuessSettings(sounds=5))
+        content = game.generate(seed, None, None)
+        if seed % 2:
+            content = {**content, "sounds": [{**x, "url": None} if k % 2 else x for k, x in enumerate(content["sounds"])]}
+        issues.append({"puzzle": {**content, "listens": 3}, "issues": _issues_of(game.content_issues(content, None))})
+    return {"plays": cases, "bank": bank, "issues": issues}
+
+
+# -- A Day As…
+
+_AD_FIELDS = ["health", "engineering", "business", "law", "arts_design", "computing", "education", "hospitality", "science", "media"]
+
+
+def _ad_story(rng, i):
+    sits = []
+    for k in range(5):
+        tiers = ["best", "ok", "not_quite"]
+        rng.shuffle(tiers)
+        sits.append({"time": f"{8 + k * 2:02d}:{rng.choice(['00', '15', '30'])}", "text": f"Situation {i}.{k}",
+                     "tip": rng.choice([None, f"Tip {i}.{k}"]),
+                     "options": [{"text": f"Option {i}.{k}.{o}", "tier": tiers[o], "why": f"Why {i}.{k}.{o}"} for o in range(3)]})
+    return {"slug": f"job-{i}", "job": f"Job {i}", "emoji": "💼", "field": rng.choice(_AD_FIELDS),
+            "level": rng.choice(["well_known", "less_known"]), "difficulty": rng.choice(["easy", "medium", "hard"]),
+            "interests": ["R", "I"], "majors": [f"major-{rng.randint(0, 5)}", f"major-{rng.randint(0, 5)}"],
+            "intro": f"Intro {i}", "years": rng.choice([None, "4 years"]), "where": rng.choice([None, "A hospital"]),
+            "skill": "Patience", "teaser": rng.choice([None, f"Teaser {i}"]), "universities": ["LU", "AUB"], "situations": sits}
+
+
+def _ad_names():
+    return {f"major-{k}": f"Major {k}" for k in range(5)}
+
+
+def _ad_settings(s):
+    return {"seconds": s.seconds, "show_real_life": s.show_real_life, "intro_screen": s.intro_screen, "end_numbers": s.end_numbers,
+            "end_majors": s.end_majors, "end_teaser": s.end_teaser, "situations": s.situations, "options": s.options,
+            "ready_explanations": s.ready_explanations, "link_major": s.link_major}
+
+
+def a_day_as_play() -> dict:
+    """A Day As…: whole days through Python's own `move` on stories made into days (the intro, each situation's answer, a
+    time out, `next`, both hints, the colleague's ruled-out option), what `hints.kinds` says at each step, and days
+    checked against the stories bank as it is now."""
+    cases = []
+    for seed in range(16):
+        rng = random.Random(46000 + seed)
+        s = AdSettings(seconds=(8, 12, 20, 45)[seed % 4], situations=3 + seed % 3, options=(3, 3, 2)[seed % 3],
+                       show_real_life=seed % 5 != 3, intro_screen=seed % 4 != 1, end_numbers=seed % 3 != 1, end_majors=seed % 6 != 2,
+                       end_teaser=seed % 5 != 4)
+        game = AdGame(s)
+        stories = [_ad_story(rng, i) for i in range(14)]
+        mystery = rng.choice([None, {"slug": "major-1", "name": "Major 1", "faculty": "health"}])
+        reader = {"stories": stories, "majors": _ad_names(), "mystery": mystery}
+        ctx = _Ctx(date(2026, 12, 14 + seed % 7), job_stories=lambda r=reader: r)
+        content = game.generate(seed * 23 + 4, None, ctx)
+        if seed % 2:
+            content = {**content, "tomorrow": {"teaser": "Tomorrow: a pilot"}}
+
+        def answer(state, item, r):
+            at = state["at"]
+            options = item["options"]
+            best = [k for k, o in enumerate(options) if o["tier"] == "best"][0]
+            removed = [h["hint"]["removed"] for h in state.get("hints", []) if h["key"] == "colleague" and h["hint"]["situation"] == at]
+            if r < 0.35:
+                return {"choice": best}
+            if r < 0.6:
+                return {"choice": rng.choice([k for k in range(len(options)) if k != best])}
+            if r < 0.68:
+                return {"choice": None}
+            if r < 0.78 and removed:
+                return {"choice": removed[0]}
+            return {"choice": rng.choice([-1, len(options), "1", True, 1.5])}
+
+        choose = _picker(rng, content, "situations", s.seconds * 1000, answer, hints=("colleague", "tip", "x"))
+        case, final = _picks_case(game, content, content, choose, 90, s, hinted=True)
+        case["content"], case["settings"] = content, _ad_settings(s)
+        del case["puzzle"]
+        case["reveal"] = _strip(case["reveal"], ("parts",))
+        case["perfect"] = game._perfect(content, final)
+        cases.append(case)
+    issues = []
+    for seed in range(30):
+        rng = random.Random(46500 + seed)
+        s = AdSettings(situations=5, options=3 if seed % 5 else 2, link_major=seed % 4 != 0, ready_explanations=seed % 3 != 0)
+        game = AdGame(s)
+        stories = [_ad_story(rng, i) for i in range(10)]
+        mystery = rng.choice([None, {"slug": "major-1", "name": "Major 1", "faculty": "health"}])
+        day = date(2026, 12, 14 + seed % 7)
+        reader = {"stories": stories, "majors": _ad_names(), "mystery": mystery}
+        ctx = _Ctx(day, job_stories=lambda r=reader: r)
+        if seed % 4 == 0:  # a story the CRM picked for the day though an option still has no explanation
+            stories[3]["situations"][seed % 5]["options"][seed % 3]["why"] = ""
+            ctx.pick = {"slug": stories[3]["slug"]}
+        try:
+            content = game.generate(seed * 5 + 2, None, ctx)
+        except Exception:
+            continue
+        now = copy.deepcopy(stories)
+        names = _ad_names()
+        r = rng.random()
+        mine = next(x for x in now if x["slug"] == content["story"]["slug"])
+        if r < 0.1:
+            now.remove(mine)
+        elif r < 0.2:
+            mine["intro"] = "Changed intro"
+        elif r < 0.3:
+            mine["situations"][1]["text"] = "Changed"
+        elif r < 0.4:
+            mine["situations"][0]["options"][0]["why"] = ""
+        elif r < 0.5:
+            mine["intro"] = ""
+        elif r < 0.58:
+            mine["majors"] = ["gone-major"]
+        elif r < 0.66:
+            mine["level"] = "less_known" if mine["level"] == "well_known" else "well_known"
+        elif r < 0.74:
+            mine["situations"][2]["options"][1]["tier"] = "best"
+        elif r < 0.8:
+            mine["interests"] = []
+        elif r < 0.86:
+            mine["teaser"] = "Changed teaser"
+        if seed % 6 == 5:
+            mystery = {"slug": "major-2", "name": "Major 2", "faculty": "business"}
+        if seed % 7 == 6:
+            mystery = None
+        issues.append({"content": content, "settings": _ad_settings(s),
+                       "bank": {"stories": now, "majors": names, "mystery": mystery},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, job_stories=lambda b={"stories": now, "majors": names, "mystery": mystery}: b)))})
+    return {"plays": cases, "issues": issues}
+
+
+# -- the places' games (Guess the Place, Lebanon Guessr, Pin It)
+
+from app.games.guess_place.bank import BankPhoto, BankPlace, KINDS as GP_KINDS, PlaceBank
+from app.games.guess_place.game import GuessPlace as GpGame
+from app.games.guess_place.settings import Settings as GpSettings
+from app.games.lebanon_guessr.game import LebanonGuessr as LgGame
+from app.games.lebanon_guessr.settings import Settings as LgSettings
+from app.games.pin_it.game import PinIt as PiGame
+from app.games.pin_it.settings import Settings as PiSettings
+
+_GOVS = ["beirut", "mount_lebanon", "north", "akkar", "bekaa", "baalbek_hermel", "south", "nabatieh"]
+
+
+def _place_bank(rng, n=28):
+    places = []
+    for i in range(n):
+        geo = (round(rng.uniform(33.1, 34.6), 4), round(rng.uniform(35.2, 36.5), 4)) if i % 9 != 8 else (None, None)
+        photos = tuple(BankPhoto(id=f"ph{i}-{k}", path=f"/places/p{i}{k}.jpg", host=rng.choice(["web", "api"]), credit="Credit",
+                                 licence="CC0", source_url=rng.choice([None, f"http://x/{i}"]), width=800, height=600) for k in range(1 + i % 2))
+        places.append(BankPlace(id=f"pl{i}", slug=f"place-{i}", name=f"Place {i}", governorate=_GOVS[i % 8], kind=GP_KINDS[i % 7],
+                                level=("easy", "medium", "hard")[i % 3], lat=geo[0], lng=geo[1], look_alikes=(f"pl{(i + 1) % n}",),
+                                fact=rng.choice([None, f"Fact {i}"]), photos=photos, geo_checked=i % 4 != 0))
+    return PlaceBank(tuple(places))
+
+
+def _tap_near(rng, item):
+    """A tap near a place: a few metres to a hundred km, or a bad one."""
+    r = rng.random()
+    if r < 0.08:
+        return rng.choice([{"lat": 91, "lng": 0}, {"lat": 0, "lng": 181}, "x", {"lat": True, "lng": 1}, {"lat": 1}, {}, [1, 2]])
+    d = rng.choice([0, 0.001, 0.005, 0.02, 0.04, 0.08, 0.2, 0.4, 0.55, 0.8, 1.2])
+    lat, lng = item["lat"] + d * rng.choice([-1, 1]), item["lng"] + d * rng.choice([-1, 0, 1]) * 1.2
+    if r < 0.15:
+        return {"lat": int(round(lat)), "lng": int(round(lng))}
+    return {"lat": lat, "lng": lng}
+
+
+def guess_place_play() -> dict:
+    """Guess the Place: whole games through Python's own `move` on days built from a bank of places (choice days and map
+    days, `shown`, the three hints, taps from the very spot to a hundred km off, the photo's clock or the game's), what
+    `hints.kinds` says at each step, and days checked against the bank as it is now."""
+    cases = []
+    for seed in range(30):
+        rng = random.Random(47000 + seed)
+        clock = ("per", "per", "all")[seed % 3]
+        s = GpSettings(clock=clock, clock_s=(8, 15, 30)[seed % 3] if clock == "per" else (60, 120, 300)[seed % 3],
+                       show_fact=seed % 4 != 1, reveal=("zoom", "full", "blur")[seed % 3], choices=2 + seed % 4,
+                       points_right=(120, 0, 1, 300)[seed % 4], speed_bonus_max=(80, 0, 10, 0)[seed % 4], speed_full_s=(3, 0, 5, 2)[seed % 4],
+                       map_full_km=(5, 0, 2, 10)[seed % 4], map_zero_km=(60, 20, 8, 100)[seed % 4])
+        game = GpGame(s)
+        bank = _place_bank(rng)
+        day = date(2026, 12, 14 + (seed % 7))
+        if seed % 3 == 2:
+            day = date(2026, 12, 20)  # a map day
+        content = game.generate(seed * 37 + 1, None, _Ctx(day, places=lambda b=bank: b))
+        window = s.clock_s * 1000 if clock == "per" else 0
+
+        def answer(state, item, r):
+            at = state["at"]
+            if r < 0.14:
+                return {"type": "shown", "index": rng.choice([at, at, at + 1, None])} if rng.random() < 0.8 else {"type": "shown"}
+            if content["answer"] == "map":
+                if r < 0.2:
+                    return {"tap": None}
+                return {"tap": _tap_near(rng, item)}
+            wrong = [k for k in range(len(item["choices"])) if k != item["answer"]]
+            if r < 0.4:
+                return {"choice": item["answer"]}
+            if r < 0.65:
+                return {"choice": rng.choice(wrong)}
+            if r < 0.72:
+                return {"choice": None}
+            if r < 0.8:
+                return {"choice": rng.choice([-1, len(item["choices"]), "1", True, 1.5])}
+            return {"choice": rng.choice(item["fifty"] or [0])}
+
+        choose = _picker(rng, content, "photos", window, answer, hints=("region", "fifty", "reveal", "x"))
+        case, final = _picks_case(game, content, content, choose, 110, s, hinted=True)
+        case["content"], case["settings"] = content, {"clock": s.clock, "clock_s": s.clock_s, "show_fact": s.show_fact, "reveal": s.reveal,
+                                                       "photos": s.photos, "points_right": s.points_right, "speed_bonus_max": s.speed_bonus_max,
+                                                       "speed_full_s": s.speed_full_s, "map_full_km": s.map_full_km, "map_zero_km": s.map_zero_km}
+        del case["puzzle"]
+        case["log"] = _log_of(final, ("index", "result", "choice", "tap", "km", "ms"))
+        cases.append(case)
+    issues = []
+    for seed in range(30):
+        rng = random.Random(47500 + seed)
+        bank = _place_bank(rng)
+        game = GpGame(GpSettings())
+        day = date(2026, 12, 14 + seed % 7)
+        content = game.generate(seed * 3 + 1, None, _Ctx(day, places=lambda b=bank: b))
+        now = [p for p in bank.places if rng.random() < 0.92]
+        if seed % 3 == 0:
+            now = [dataclasses.replace(p, lat=None, lng=None) if rng.random() < 0.3 else p for p in now]
+        nb = PlaceBank(tuple(now))
+        photos = [{"photo_id": ph.id, "place": p.name, "map_point": p.geo is not None} for p in now for ph in p.photos]
+        issues.append({"content": content, "settings": {}, "bank": {"photos": photos},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, places=lambda b=nb: b))),
+                       "relaxed_only": [i for i in _issues_of(game.content_issues(content, _Ctx(day, places=lambda b=PlaceBank(tuple(bank.places)): b))) if i["code"].startswith("relaxed")]})
+    return {"plays": cases, "issues": issues}
+
+
+def lebanon_guessr_play() -> dict:
+    """Lebanon Guessr: whole games through Python's own `move` on days built from a bank of places (`shown`, pins from the very
+    spot to a hundred km off, the photo's clock and its grace, `next`), and days checked against the bank as it is now."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(48000 + seed)
+        s = LgSettings(clock_s=(10, 20, 30, 60)[seed % 4], points_photo=(200, 0, 1, 500)[seed % 4], full_km=(1, 0, 3, 20)[seed % 4],
+                       zero_km=(50, 5, 20, 150)[seed % 4], photos=(3, 5, 8)[seed % 3])
+        game = LgGame(s)
+        bank = _place_bank(rng)
+        content = game.generate(seed * 41 + 3, None, _Ctx(date(2026, 12, 14 + seed % 7), places=lambda b=bank: b))
+
+        def answer(state, item, r):
+            at = state["at"]
+            if r < 0.14:
+                return {"type": "shown", "index": rng.choice([at, at, at + 1, None])}
+            if r < 0.22:
+                return {"tap": None}
+            return {"tap": _tap_near(rng, item)}
+
+        choose = _picker(rng, content, "photos", s.clock_s * 1000, answer)
+        case, final = _picks_case(game, content, content, choose, 90, s)
+        case["content"], case["settings"] = content, {"clock_s": s.clock_s, "points_photo": s.points_photo, "full_km": s.full_km, "zero_km": s.zero_km}
+        del case["puzzle"]
+        case["log"] = _log_of(final, ("index", "result", "tap", "km", "ms"))
+        cases.append(case)
+    issues = []
+    for seed in range(24):
+        rng = random.Random(48500 + seed)
+        bank = _place_bank(rng)
+        game = LgGame(LgSettings())
+        day = date(2026, 12, 14 + seed % 7)
+        content = game.generate(seed * 3 + 1, None, _Ctx(day, places=lambda b=bank: b))
+        now = [p for p in bank.places if rng.random() < 0.92]
+        if seed % 3 == 0:
+            now = [dataclasses.replace(p, lat=None, lng=None) if rng.random() < 0.3 else p for p in now]
+        nb = PlaceBank(tuple(now))
+        photos = [{"photo_id": ph.id, "place": p.name, "map_point": p.geo is not None} for p in now for ph in p.photos]
+        issues.append({"content": content, "settings": {}, "bank": {"photos": photos},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, places=lambda b=nb: b)))})
+    return {"plays": cases, "issues": issues}
+
+
+def pin_it_play() -> dict:
+    """Pin It: whole games through Python's own `move` on days built from a bank of places (taps from the very spot to a hundred
+    km off, the place's clock and its grace, the region hint, `next`), what `hints.kinds` says at each step, and days checked
+    against the bank as it is now."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(49000 + seed)
+        s = PiSettings(clock_s=(5, 15, 30, 60)[seed % 4], distance_points=(160, 0, 1, 500)[seed % 4], full_km=(3, 0, 1, 20)[seed % 4],
+                       zero_km=(40, 5, 20, 150)[seed % 4], speed_bonus_max=(40, 0, 7, 500)[seed % 4], speed_full_s=(3, 0, 10, 60)[seed % 4])
+        game = PiGame(s)
+        bank = _place_bank(rng)
+        content = game.generate(seed * 43 + 1, None, _Ctx(date(2026, 12, 14 + seed % 7), places=lambda b=bank: b))
+
+        def answer(state, item, r):
+            if r < 0.12:
+                return {"tap": None}
+            return {"tap": _tap_near(rng, item)}
+
+        choose = _picker(rng, content, "places", s.clock_s * 1000, answer, hints=("region", "region", "x"))
+        case, final = _picks_case(game, content, content, choose, 90, s, hinted=True)
+        case["content"], case["settings"] = content, {"clock_s": s.clock_s, "distance_points": s.distance_points, "full_km": s.full_km,
+                                                       "zero_km": s.zero_km, "speed_bonus_max": s.speed_bonus_max, "speed_full_s": s.speed_full_s}
+        del case["puzzle"]
+        case["log"] = _log_of(final, ("index", "result", "tap", "km", "ms"))
+        cases.append(case)
+    issues = []
+    for seed in range(24):
+        rng = random.Random(49500 + seed)
+        bank = _place_bank(rng)
+        game = PiGame(PiSettings())
+        day = date(2026, 12, 14 + seed % 7)
+        content = game.generate(seed * 3 + 1, None, _Ctx(day, places=lambda b=bank: b))
+        now = [p for p in bank.places if rng.random() < 0.92]
+        if seed % 3 == 0:
+            now = [dataclasses.replace(p, lat=None, lng=None) if rng.random() < 0.3 else p for p in now]
+        nb = PlaceBank(tuple(now))
+        places = [{"place_id": p.id, "place": p.name, "map_point": p.geo is not None} for p in now]
+        issues.append({"content": content, "settings": {}, "bank": {"places": places},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, places=lambda b=nb: b)))})
+    return {"plays": cases, "issues": issues}
+
+
+# -- Quick-Fire
+
+from app.games.daily_quiz.game import QuickFire as QfGame
+from app.games.daily_quiz.settings import DifficultyMix, Settings as QfSettings
+
+
+def _qf_bank(rng, n=70):
+    out = []
+    for i in range(n):
+        correct = rng.randint(0, 3)
+        out.append({"id": f"qf{i}", "category": f"cat{i % 6}", "prompt": f"Question {i}?", "choices": [f"Q{i} option {k}" for k in range(4)],
+                    "correct_index": correct, "difficulty": ("easy", "medium", "hard")[i % 3], "keep_order": i % 11 == 0})
+    return out
+
+
+class _Student(_Ctx):
+    seed_salt = "salt"
+
+
+def _qf_engine_settings(s):
+    mix = s.difficulty_mix
+    return {"clock_mode": s.clock_mode, "time_s": s.time_s, "question_count": s.question_count, "max_per_category": s.max_per_category,
+            "difficulty_mix": {"easy": mix.easy, "medium": mix.medium, "hard": mix.hard}}
+
+
+def daily_quiz_play() -> dict:
+    """Quick-Fire: whole games through Python's own `move` on a student's own copy of a day (their questions and choices in
+    the order Python's state gave them), right, wrong and timed-out answers around each question's time or the game's,
+    `next`, some answered quicker than anyone reads (`timing`); and days checked against the bank as it is now."""
+    cases = []
+    for seed in range(30):
+        rng = random.Random(50000 + seed)
+        bot = seed % 5 == 4
+        total = seed % 3 == 2
+        count = (4, 6, 8)[seed % 3]
+        mix = {4: (2, 1, 1), 6: (2, 2, 2), 8: (3, 3, 2)}[count]
+        s = QfSettings(question_count=count, clock_mode="total" if total else "per", time_s=(120, 60, 300)[seed % 3] if total else (10, 15, 30)[seed % 3],
+                       assignment="own" if seed % 4 == 1 else "same", difficulty_mix=DifficultyMix(easy=mix[0], medium=mix[1], hard=mix[2]),
+                       max_per_category=(2, 3, 1)[seed % 3])
+        game = QfGame(s)
+        bank = _qf_bank(rng)
+        ctx = _Student(date(2026, 12, 14 + seed % 7), quiz_questions=lambda b=bank: b)
+        content = game.generate(seed * 47 + 2, None, ctx)
+        state0 = game.new_state(content, f"student-{seed}", ctx)
+        questions = []
+        for orig in state0["order"]:
+            q, perm = content["questions"][orig], state0["choice_orders"][orig]
+            questions.append({**q, "choices": [q["choices"][c] for c in perm], "correct_index": perm.index(q["correct_index"]),
+                              "orig": orig, "perm": perm})
+        day = {**content, "clock_mode": s.clock_mode, "time_s": s.time_s, "max_per_category": s.max_per_category,
+               "difficulty_mix": _qf_engine_settings(s)["difficulty_mix"]}
+        window, clock = s.time_s * 1000, [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(40, 300) if bot else rng.randint(200, 3000)
+            count_, pos = len(state["order"]), min(state["current"], len(state["order"]) - 1)
+            if state["revealing"]:
+                if rng.random() < 0.85:
+                    clock[0] += rng.choice([0, 300, 5000, 29999, 30000, 45000]) if not bot else 0
+                    return {"type": "next"}, clock[0]
+                return rng.choice([{"choice": 0}, {"type": "go"}, {}, None]), clock[0]
+            if not bot and rng.random() < 0.25:
+                near = [window - 1001, window - 1000, window - 999, window, window + 1499, window + 1500, window + 1501, window + 7000]
+                clock[0] = max(clock[0], (0 if total else state["shown_at"]) + rng.choice(near))
+            orig = state["order"][pos]
+            right = state0["choice_orders"][orig].index(content["questions"][orig]["correct_index"])
+            r = rng.random() * (0.5 if bot else 1)
+            if r < 0.45:
+                return {"choice": right}, clock[0]
+            if r < 0.7:
+                return {"choice": rng.choice([k for k in range(4) if k != right])}, clock[0]
+            if r < 0.78:
+                return {"choice": None}, clock[0]
+            if r < 0.86:
+                return {"choice": rng.choice([-1, 4, "1", True, 1.5])}, clock[0]
+            if r < 0.93:
+                return {"type": "next"}, clock[0]
+            return rng.choice([{}, None, "x"]), clock[0]
+
+        class _Fixed(QfGame):  # the student's own state: the order and the choices' orders Python gave them
+            def new_state(self, content, profile_id, ctx):
+                return copy.deepcopy(state0)
+
+        played, final = _drive(_Fixed(s), content, choose, 70)
+        played = _strip(played, ("points", "score"))
+        log = []
+        for pos in range(len(final["order"])):
+            if final["results"][pos] is None:
+                continue
+            orig, chosen = final["order"][pos], final["answers"][pos]
+            log.append({"index": pos, "result": final["results"][pos],
+                        "choice": None if chosen is None else state0["choice_orders"][orig].index(chosen), "ms": final["ms"][pos]})
+        cases.append({"day": day, "puzzle": {**day, "questions": questions}, "settings": _qf_engine_settings(s), "content": content, "log": log,
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "reveal": _strip(game.reveal(content, final), ("points",)), **played})
+    issues = []
+    for seed in range(30):
+        rng = random.Random(50500 + seed)
+        bank = _qf_bank(rng, 70 if seed % 3 else 12)
+        s = QfSettings(question_count=6, difficulty_mix=DifficultyMix(easy=2, medium=2, hard=2), assignment="own" if seed % 4 == 1 else "same")
+        game = QfGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        try:
+            content = game.generate(seed * 5 + 1, None, _Student(day, quiz_questions=lambda b=bank: b))
+        except Exception:
+            continue
+        now = [dict(q) for q in bank if rng.random() < 0.93]
+        for q in now:
+            r = rng.random()
+            if r < 0.05:
+                q["prompt"] += "?"
+            elif r < 0.1:
+                q["correct_index"] = (q["correct_index"] + 1) % 4
+            elif r < 0.14:
+                q["difficulty"] = None
+            elif r < 0.18:
+                q["keep_order"] = not q["keep_order"]
+            elif r < 0.22:
+                q["choices"] = q["choices"][:3]
+        issues.append({"day": {**content, "clock_mode": s.clock_mode, "time_s": s.time_s, "max_per_category": s.max_per_category,
+                               "difficulty_mix": _qf_engine_settings(s)["difficulty_mix"]},
+                       "content": {"questions": now},
+                       "issues": _issues_of(game.content_issues(content, _Student(day, quiz_questions=lambda b=now: b)))})
+    return {"plays": cases, "issues": issues}
+
+
+# -- This or That
+
+from app.games.this_or_that import bank as tt_bank
+from app.games.this_or_that.game import ThisOrThat as TotGame
+from app.games.this_or_that.settings import Settings as TotSettings
+
+
+def _tot_cards(rng, per_type=6):
+    cards = []
+    for t, key in enumerate(tt_bank.TYPE_KEYS):
+        for k in range(per_type):
+            cards.append({"id": f"c{t}{k}", "emoji": "🔧", "activity": f"Activity {key}{k}", "type": key, "major": f"Major {key}{k}",
+                          "themes": rng.sample(list(tt_bank.THEMES), rng.randint(0, 3)), "fact": f"Fact {key}{k}",
+                          "answer": rng.random() < 0.5, "explanation": f"Because {key}{k}", "checked": rng.random() < 0.95})
+    return cards
+
+
+def this_or_that_play() -> dict:
+    """This or That: whole games through Python's own `move` on days built from a bank of cards (picks, time outs, the fact
+    answered right, wrong and late, the beats and banners off the clock, `next`), with the quiz on and off; and days
+    checked against the cards as they are now."""
+    cases = []
+    for seed in range(20):
+        rng = random.Random(51000 + seed)
+        s = TotSettings(pairs=(3, 5, 12)[seed % 3], choose_s=(3, 8, 20)[seed % 3], quiz_on=seed % 4 != 3, quiz_s=(2, 6, 15)[seed % 3],
+                        show_explanation=seed % 5 != 2, no_same_type=seed % 3 != 1, shuffle_sides=seed % 2 == 0)
+        game = TotGame(s)
+        cards = _tot_cards(rng, 6 if seed % 4 else 2)
+        ctx = _Ctx(date(2026, 12, 14 + seed % 7), activity_cards=lambda c=cards: {"cards": c})
+        content = game.generate(seed * 53 + 3, None, ctx)
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(100, 2500)
+            phase, at = state["phase"], state["at"]
+            pairs = content["pairs"]
+            pair = pairs[min(at, len(pairs) - 1)]
+            near = lambda w: [w - 1001, w - 1000, w - 999, w, w + 1499, w + 1500, w + 1501, w + 8000]
+            if phase == "choose":
+                if rng.random() < 0.25:
+                    clock[0] = max(clock[0], state["shown_ms"] + rng.choice(near(s.choose_s * 1000)))
+                r = rng.random()
+                if r < 0.6:
+                    return {"type": "pick", "side": rng.choice([0, 1])}, clock[0]
+                if r < 0.72:
+                    return {"type": "pick", "side": None}, clock[0]
+                if r < 0.82:
+                    return {"type": "pick", "side": rng.choice([2, -1, "0", True, 0.5])}, clock[0]
+                if r < 0.9:
+                    return rng.choice([{"type": "answer", "answer": True}, {"type": "next"}, {"type": "pick"}]), clock[0]
+                return rng.choice([{}, None, {"type": "go"}]), clock[0]
+            if phase == "quiz":
+                entry = state["answers"][-1]
+                card = pair["left" if entry["side"] == 0 else "right"]
+                if rng.random() < 0.25:
+                    clock[0] = max(clock[0], state["quiz_ms"] + rng.choice(near(s.quiz_s * 1000)))
+                r = rng.random()
+                if r < 0.4:
+                    return {"type": "answer", "answer": card["answer"]}, clock[0]
+                if r < 0.7:
+                    return {"type": "answer", "answer": not card["answer"]}, clock[0]
+                if r < 0.8:
+                    return {"type": "answer", "answer": None}, clock[0]
+                if r < 0.9:
+                    return {"type": "answer", "answer": rng.choice(["True", 1, 0, [], "x"])}, clock[0]
+                return rng.choice([{"type": "pick", "side": 0}, {"type": "next"}, {"type": "answer"}]), clock[0]
+            if phase == "reveal":
+                if rng.random() < 0.85:
+                    clock[0] += rng.choice([0, 300, 5000, 29999, 30000, 45000])
+                    return {"type": "next"}, clock[0]
+                return rng.choice([{"type": "pick", "side": 0}, {"type": "answer", "answer": True}, {}]), clock[0]
+            return rng.choice([{"type": "next"}, {"type": "pick", "side": 0}, {}]), clock[0]
+
+        played, final = _drive(game, content, choose, 120)
+        played = _strip(played, ("points", "score", "bonus"))
+        right, wrong, skipped = game._tally(final)
+        log = [{"pos": e["pos"], "left": e["left"], "right": e["right"], "side": e["side"], "card": e["card"], "type": e["type"],
+                "choose_ms": e["choose_ms"], "result": e["result"], "answer": e.get("answer"), "quiz_ms": e.get("quiz_ms")} for e in final["answers"]]
+        cases.append({"puzzle": {**content, "choose_s": s.choose_s, "quiz_on": s.quiz_on, "quiz_s": s.quiz_s, "show_explanation": s.show_explanation,
+                                 "no_same_type": s.no_same_type},
+                      "log": log, "tally": {"right_ms": right, "wrong": wrong, "skipped": skipped,
+                                            "unplayed": max(0, len(content["pairs"]) - len(final["answers"])),
+                                            "chosen": sum(1 for e in final["answers"] if e.get("card"))},
+                      "reveal": _strip(game.reveal(content, final), ("points", "parts")), **played})
+    issues = []
+    for seed in range(40):
+        rng = random.Random(51500 + seed)
+        cards = _tot_cards(rng, 6 if seed % 3 else 1)
+        s = TotSettings(pairs=(3, 6, 12)[seed % 3], no_same_type=seed % 4 != 0)
+        game = TotGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        try:
+            content = game.generate(seed * 5 + 1, None, _Ctx(day, activity_cards=lambda c=cards: {"cards": c}))
+        except Exception:
+            continue
+        now = [dict(c) for c in cards if rng.random() < 0.95]
+        for c in now:
+            r = rng.random()
+            if r < 0.04:
+                c["fact"] += "!"
+            elif r < 0.08:
+                c["answer"] = not c["answer"]
+            elif r < 0.11:
+                c["checked"] = False
+        types = tt_bank.word_types()
+        if seed % 5 == 4:
+            types = [{**t, "name": t["name"] + "s"} for t in types]
+        issues.append({"puzzle": {**content, "choose_s": s.choose_s, "quiz_on": s.quiz_on, "quiz_s": s.quiz_s,
+                                  "show_explanation": s.show_explanation, "no_same_type": s.no_same_type},
+                       "content": {"cards": now, "types": types},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, activity_cards=lambda c=now, t=types: {"cards": c, "types": t}))),
+                       "no_bank": _issues_of(game.content_issues(content, _Ctx(day, activity_cards=lambda c=cards: {"cards": c})))})
+    return {"plays": cases, "issues": issues}
+
+
+# -- Higher or Lower
+
+from app.games.higher_lower import items as hl_items
+from app.games.higher_lower.game import HigherLower as HlGame, make_pairs as hl_pairs, gap as hl_gap
+from app.games.higher_lower.settings import Settings as HlSettings
+
+
+def _hl_bank():
+    return {"categories": hl_items.categories(),
+            "items": {k: [[n, v] for n, v in rows] for k, rows in hl_items.items().items()}}
+
+
+def higher_lower_play() -> dict:
+    """Higher or Lower: whole games through Python's own `move` on pairs Python makes from its themes (right, wrong and timed
+    out, the lives, around the pair's time and its grace, with and without a clock), the themes' things to make pairs from,
+    and how Python reads each number (`shown`)."""
+    cases = []
+    cats = ["all", "lebanon", "towers", "mountains", "area", "population", "distance", "elements", "space", "years", "lb_heights", "lb_roads", "lb_years"]
+    for seed in range(26):
+        rng = random.Random(52000 + seed)
+        s = HlSettings(category=cats[seed % len(cats)], rounds=(5, 8, 15, 40)[seed % 4], lives=(1, 3, 5)[seed % 3], time_per=(0, 4, 8, 20)[seed % 4],
+                       show_numbers=seed % 3 != 1, closeness=("mixed", "easy", "hard")[seed % 3])
+        game = HlGame(s)
+        content = game.generate(seed * 59 + 1, None, None)
+        used = {p["cat"] for p in content["pairs"]}
+        categories = {k: v for k, v in hl_items.categories().items() if k in used}
+        window, clock = s.time_per * 1000, [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(200, 3000)
+            pairs, at = content["pairs"], state["at"]
+            pair = pairs[min(at, len(pairs) - 1)]
+            if window and rng.random() < 0.25:
+                near = [window - 1001, window - 1000, window - 999, window, window + 1499, window + 1500, window + 1501, window + 7000]
+                clock[0] = max(clock[0], state["shown_ms"] + rng.choice(near))
+            up = pair["b"][1] > pair["a"][1]
+            r = rng.random()
+            if r < 0.45:
+                return {"index": at, "up": up}, clock[0]
+            if r < 0.7:
+                return {"index": at, "up": not up}, clock[0]
+            if r < 0.8:
+                return {"index": at, "up": None}, clock[0]
+            if r < 0.86:
+                return {"index": at}, clock[0]
+            if r < 0.93:
+                return {"index": at + rng.choice([-1, 1]), "up": up}, clock[0]
+            return rng.choice([{"index": at, "up": "x"}, {"index": "0", "up": True}, {"up": True}, {}, None, {"index": at, "up": 1}]), clock[0]
+
+        played, final = _drive(game, content, choose, 60)
+        played = _strip(played, ("points", "score"))
+        cases.append({"content": {"categories": categories, "pairs": content["pairs"]},
+                      "settings": {"category": s.category, "rounds": s.rounds, "lives": s.lives, "time_per": s.time_per, "show_numbers": s.show_numbers,
+                                   "closeness": s.closeness},
+                      "log": [{k: e[k] for k in ("index", "up", "result", "ms")} for e in final["answers"]], "lives": final["lives"],
+                      "reveal": game.reveal(content, final), **played})
+    shown = []
+    for key, cat in hl_items.categories().items():
+        for name, value in hl_items.items()[key]:
+            shown.append({"cat": key, "value": value, "text": hl_items.shown(key, value)})
+    for key in ("area", "population", "towers", "years"):  # numbers the data doesn't have: both sides of each rule
+        for value in (0.4, 1, 5.5, 33.4, 999.99, 1000, 1001, 1440, 1234567, 999999.5, 1e6, 2.5e6, 17100000, 2007.5, 2008.5, 0.5, 1.5, 2.5, 1125):
+            shown.append({"cat": key, "value": value, "text": hl_items.shown(key, value)})
+    return {"plays": cases, "bank": _hl_bank(), "shown": shown}
+
+
+# -- Globle
+
+from app.games.globle.game import Globle as GlGame
+from app.games.globle.settings import Settings as GlSettings
+
+
+def globle_play() -> dict:
+    """Globle: whole games through Python's own `move` on days made from its countries (guesses by name, other names and
+    typed in other ways, give-ups, refused guesses, `next`, around the game's clock and its grace), with the answer's
+    reading `waits` before each step; and the countries to make days from."""
+    countries = [{k: c[k] for k in ("name", "capital", "lat", "lon", "continent", "mena", "familiar", "aka")} for c in world_countries()]
+    cases = []
+    by_name = {c["name"]: c for c in world_countries()}
+    regions = ("world", "mena", "europe", "africa", "asia", "americas")
+    for seed in range(30):
+        rng = random.Random(53000 + seed)
+        s = GlSettings(region=regions[seed % 6], rounds=1 + seed % 5, max_guesses=(3, 5, 10, 20)[seed % 4], arrow=seed % 3 != 1, distance=seed % 4 != 2,
+                       hint_after=(0, 2, 3, 1)[seed % 4], hint_type=("both", "continent", "letter")[seed % 3], time_limit_s=(60, 120, 300, 900)[seed % 4],
+                       familiar_only=seed % 5 != 3)
+        game = GlGame(s)
+        content = game.generate(seed * 61 + 5, None, None)
+        pool = [c for c in world_countries() if c["name"] in {x["name"] for x in countries} and game_in_region(c, content["region"])]
+        limit, clock, waits = s.time_limit_s * 1000, [0], []
+
+        def choose(state, n):
+            clock[0] += rng.randint(100, 4000)
+            if rng.random() < 0.03:
+                clock[0] = max(clock[0], limit + rng.choice([-2001, -1, 0, 1499, 1500, 1501, 5000]))
+            r_, over = state["round"], state["over_ms"]
+            target = content["targets"][min(r_, len(content["targets"]) - 1)]
+            r = rng.random()
+            if over is not None:
+                if r < 0.8:
+                    clock[0] += rng.choice([0, 400, 6000, 29999, 30000, 45000])
+                    return {"type": "next"}, clock[0]
+                return rng.choice([{"round": r_, "guess": target}, {"round": r_, "give_up": True}, {}]), clock[0]
+            if r < 0.04:
+                return {"type": "next"}, clock[0]
+            if r < 0.1:
+                return {"round": r_, "give_up": True}, clock[0]
+            if r < 0.16:
+                return {"round": r_ + rng.choice([-1, 1]), "guess": target}, clock[0]
+            if r < 0.24:
+                return {"round": r_, "guess": rng.choice(["Atlantis", "", "x" * 81, None, 5, "Kingdom of Nowhere"])}, clock[0]
+            if r < 0.3 and state["guesses"]:
+                return {"round": r_, "guess": rng.choice(state["guesses"])}, clock[0]
+            c = by_name[target] if r < 0.5 else rng.choice(pool)
+            name = rng.choice([c["name"], c["name"].upper(), c["name"].lower(), " " + c["name"] + " ", *c["aka"], c["name"].replace("é", "e").replace("ô", "o")])
+            return {"round": r_, "guess": name}, clock[0]
+
+        def watched(state, n):
+            out = choose(state, n)
+            waits.append(game.waiting_ms(content, state, out[1]))
+            return out
+
+        played, final = _drive(game, content, watched, 150)
+        played = _strip(played, ("points", "score"))
+        _attach(played, "waits", waits)
+        cases.append({"content": content, "settings": {"region": s.region, "familiar_only": s.familiar_only, "rounds": s.rounds, "max_guesses": s.max_guesses,
+                                                       "arrow": s.arrow, "distance": s.distance, "hint_after": s.hint_after, "hint_type": s.hint_type,
+                                                       "time_limit_s": s.time_limit_s},
+                      "rounds": final["rounds"], "reveal": _strip(game.reveal(content, final), ("points",)), **played})
+    return {"plays": cases, "countries": countries}
+
+
+def game_in_region(country, region):
+    from app.games.globle.game import in_region
+    return in_region(country, region)
+
+
+# -- Spot the Difference
+
+from app.games.spot_difference.game import SpotDifference as SdGame
+from app.games.spot_difference.settings import Settings as SdSettings
+
+
+def spot_difference_play() -> dict:
+    """Spot the Difference: whole games through Python's own `move` on grids Python makes (changes found and missed, taps
+    already found, refused cells, the clock and its grace), some played too fast for a person (`timing`); and grids
+    checked for a change that doesn't show."""
+    cases = []
+    for seed in range(20):
+        rng = random.Random(54000 + seed)
+        bot = seed % 5 == 4
+        s = SdSettings(time_limit_s=(20, 60, 120)[seed % 3], size=4 + seed % 5, diffs=(3, 5, 12)[seed % 3], missing=seed % 4 != 1, rotated=seed % 3 != 1,
+                       recoloured=seed % 5 != 2, hard=seed % 4 == 3)
+        game = SdGame(s)
+        content = game.generate(seed * 67 + 9, None, None)
+        diffs = [d["at"] for d in content["diffs"]]
+        limit, clock = s.time_limit_s * 1000, [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(20, 140) if bot else rng.randint(300, 4000)
+            if not bot and rng.random() < 0.04:
+                clock[0] = max(clock[0], limit + rng.choice([-1, 0, 1499, 1500, 1501, 4000]))
+            cells = content["size"] ** 2
+            left = [d for d in diffs if d not in state["found"]]
+            r = rng.random() * (0.3 if bot else 1)
+            if r < 0.45 and left:
+                return {"tap": rng.choice(left)}, clock[0]
+            if r < 0.6:
+                return {"tap": rng.randrange(cells)}, clock[0]
+            if r < 0.7 and state["found"]:
+                return {"tap": rng.choice(state["found"])}, clock[0]
+            if r < 0.8:
+                return {"tap": rng.choice([-1, cells, "1", True, None, 1.5])}, clock[0]
+            return rng.choice([{}, None, {"tap": 0, "x": 1}]), clock[0]
+
+        played, final = _drive(game, content, choose, 90)
+        played = _strip(played, ("points", "score"))
+        cases.append({"puzzle": {**content, "time_limit_s": s.time_limit_s},
+                      "settings": {"time_limit_s": s.time_limit_s, "size": s.size, "diffs": s.diffs, "missing": s.missing, "rotated": s.rotated,
+                                   "recoloured": s.recoloured, "hard": s.hard},
+                      "result": {k: final[k] for k in ("found", "wrong", "end", "end_ms", "at_ms")},
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "reveal": game.reveal(content, final), **played})
+    issues = []
+    for seed in range(12):
+        s = SdSettings()
+        game = SdGame(s)
+        content = game.generate(seed, None, None)
+        if seed % 2:
+            top, bottom = content["top"], [dict(i) for i in content["bottom"]]
+            bottom[content["diffs"][0]["at"]] = dict(top[content["diffs"][0]["at"]])
+            content = {**content, "bottom": bottom}
+        issues.append({"puzzle": {**content, "time_limit_s": 60}, "issues": _issues_of(game.content_issues(content, None))})
+    return {"plays": cases, "issues": issues}
+
+
+# -- Study Groups
+
+from app.games.groups.game import StudyGroups as GrGame
+from app.games.groups.puzzles import BankPuzzle, Group as GrGroup, Herring as GrHerring, PuzzleBank
+from app.games.groups.settings import Settings as GrSettings
+
+
+def _gr_puzzle(rng, i):
+    groups = tuple(GrGroup(f"Group {i}.{g}", g + 1, tuple(f"{chr(65 + g)}{chr(65 + k)}{i:02d}" for k in range(4)),
+                           rng.choice([None, f"Fact {i}.{g}"]), "hidden" if g == 3 else None) for g in range(4))
+    herrings = tuple(GrHerring(groups[g].words[0], rng.choice([l for l in (1, 2, 3, 4) if l != g + 1])) for g in rng.sample(range(4), rng.randint(0, 3)))
+    return BankPuzzle(id=f"gp{i}", groups=groups, tag=rng.choice(["school", "lebanon", "prom", "everyday", "sport"]), herrings=herrings,
+                      theme=rng.choice([None, "school", "sport"]), theme2=rng.choice([None, "food"]), last_used=None)
+
+
+def _gr_bank_json(p):
+    return {"id": p.id, "groups": [{"name": g.name, "level": g.level, "words": list(g.words), "fact": g.fact, "kind": g.kind} for g in p.groups],
+            "herrings": [{"word": h.word, "looks_like": h.looks_like} for h in p.herrings], "theme": p.theme, "theme2": p.theme2}
+
+
+def groups_play() -> dict:
+    """Study Groups: whole games through Python's own `move` on days built from a bank of puzzles (right fours, wrong ones, one
+    away, repeats, refused picks, the three hints with the tiles picked), what `hints.kinds` says at each step, and days
+    checked against the puzzle as it is now."""
+    cases = []
+    for seed in range(30):
+        rng = random.Random(55000 + seed)
+        s = GrSettings(mistakes_allowed=(1, 3, 4, 8)[seed % 4], one_away=seed % 2 == 0, repeat_free=seed % 3 != 1, level_colours=seed % 5 != 3,
+                       show_facts=seed % 4 != 2, hints_after_s=0, hints_max=(1, 2, 3)[seed % 3],
+                       hints=hint_rows(("topic", 40, True), ("word", 60, True), ("herring", 80, True)))
+        game = GrGame(s)
+        bank = PuzzleBank(tuple(_gr_puzzle(rng, i) for i in range(10)))
+        extra = {"theme_mix": lambda: {"school": 50, "sport": 50}} if seed % 3 == 2 else {}
+        day = date(2026, 12, 14 + seed % 7)
+        content = game.generate(seed * 71 + 3, None, _Ctx(day, group_puzzles=lambda b=bank: b, **extra))
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(200, 4000)
+            groups, tiles = content["groups"], content["tiles"]
+            left = [g for g in range(len(groups)) if g not in state["found"]]
+            r = rng.random()
+            if r < 0.14:
+                return {"__hint": rng.choice(["topic", "word", "herring"]),
+                        **rng.choice([{}, {"selected": rng.sample(range(len(tiles)), rng.randint(0, 5))}, {"selected": "x"}])}, clock[0]
+            if r < 0.5 and left:
+                return {"tiles": rng.sample(groups[rng.choice(left)]["tiles"], 4)}, clock[0]
+            if r < 0.62 and left:
+                g = rng.choice(left)
+                other = rng.choice([t for t in range(len(tiles)) if t not in groups[g]["tiles"]])
+                return {"tiles": rng.sample(groups[g]["tiles"], 3) + [other]}, clock[0]
+            if r < 0.72 and state["guesses"]:
+                return {"tiles": rng.sample(rng.choice(state["guesses"]), 4)}, clock[0]
+            if r < 0.86:
+                return {"tiles": rng.sample(range(len(tiles)), 4)}, clock[0]
+            return rng.choice([{"tiles": [0, 1, 2]}, {"tiles": [0, 0, 1, 2]}, {"tiles": [0, 1, 2, 3, 4]}, {"tiles": [-1, 1, 2, 3]},
+                               {"tiles": [0, 1, 2, len(tiles)]}, {"tiles": "0123"}, {"tiles": [True, 1, 2, 3]}, {}, None]), clock[0]
+
+        watched = []
+        played, final = _drive(game, content, _hints_watch(game, content, watched)(choose), 80)
+        _attach(played, "hints_now", watched, lambda kinds: {"max": s.hints_max, "kinds": kinds})
+        cases.append({"content": content, "settings": {"mistakes_allowed": s.mistakes_allowed, "one_away": s.one_away, "repeat_free": s.repeat_free,
+                                                       "level_colours": s.level_colours, "show_facts": s.show_facts},
+                      "result": {"found": [content["groups"][g]["level"] for g in final["found"]], "mistakes": final["mistakes"],
+                                 "done_ms": final["done_ms"], "hints": len(final.get("hints", []))},
+                      "reveal": game.reveal(content, final), **played})
+    issues = []
+    ported = {"puzzle_gone", "puzzle_changed", "no_theme", "other_theme"}
+    for seed in range(40):
+        rng = random.Random(55500 + seed)
+        puzzles = [_gr_puzzle(rng, i) for i in range(8)]
+        bank = PuzzleBank(tuple(puzzles))
+        s = GrSettings(hints_after_s=0)
+        game = GrGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        extra = {"theme_mix": lambda: {"school": 50, "sport": 50}} if seed % 2 else {}
+        content = game.generate(seed * 7 + 1, None, _Ctx(day, group_puzzles=lambda b=bank: b, **extra))
+        mine = next(p for p in puzzles if p.id == content["puzzle_id"])
+        now = mine
+        r = rng.random()
+        if r < 0.12:
+            now = None
+        elif r < 0.3:
+            g = list(mine.groups)
+            g[0] = GrGroup(g[0].name + "!", g[0].level, g[0].words, g[0].fact, g[0].kind)
+            now = dataclasses.replace(mine, groups=tuple(g))
+        elif r < 0.4:
+            now = dataclasses.replace(mine, herrings=mine.herrings[:-1] if mine.herrings else (GrHerring(mine.groups[0].words[0], 2),))
+        elif r < 0.55:
+            now = dataclasses.replace(mine, theme=rng.choice([None, "other"]))
+        elif r < 0.6:
+            g = list(mine.groups)
+            g[1] = GrGroup(g[1].name, g[1].level, g[1].words, "A new fact", g[1].kind)
+            now = dataclasses.replace(mine, groups=tuple(g))
+        new_bank = PuzzleBank(tuple(p for p in puzzles if p.id != mine.id) + ((now,) if now else ()))
+        found = [i for i in _issues_of(game.content_issues(content, _Ctx(day, group_puzzles=lambda b=new_bank: b, **extra))) if i["code"] in ported]
+        issues.append({"content": content, "settings": {}, "bank": {"puzzle": _gr_bank_json(now) if now else None}, "issues": found})
+    return {"plays": cases, "issues": issues}
+
+
+# -- Guess the Major
+
+from app.games.guess_major.game import GuessMajor as GmGame
+from app.games.guess_major.settings import FacultyClue, NumberClue, PlaceClue, Settings as GmSettings
+from app.games.settings_kit import hint_rows
+
+_GM_FACULTIES = ["engineering", "health", "business", "arts_design", "sciences", "computing", "social_law", "education", "hospitality", "agriculture"]
+_GM_PLACES = ["office", "lab", "hospital", "site", "studio", "school", "court", "hotel", "pharmacy"]
+
+
+def _gm_major(rng, i, twin_of=None):
+    major = {"slug": f"major-{i}", "name": f"Major {i}", "faculty": rng.choice(_GM_FACULTIES), "level": rng.choice(["popular", "less_known"]),
+             "years": rng.randint(2, 6), "math": rng.randint(1, 5), "main_place": rng.choice(_GM_PLACES),
+             "other_places": rng.sample(_GM_PLACES, rng.randint(0, 2)), "creativity": rng.randint(1, 5), "people": rng.randint(1, 5),
+             "interests": ["R", "I"], "subjects": ["S1", "S2", "S3"], "typical_day": f"A day in {i}", "jobs": rng.choice([[], [f"Job {i}", "Other"]]),
+             "famous_graduate": rng.choice([None, f"Famous {i}"]), "universities": ["LU"]}
+    if twin_of:
+        major.update({k: twin_of[k] for k in ("faculty", "years", "math", "main_place", "other_places", "creativity", "people")})
+    if rng.random() < 0.08:
+        major["math"] = None
+    if rng.random() < 0.08:
+        major["typical_day"] = ""
+    return major
+
+
+def _gm_bank(rng, n=24):
+    majors = [_gm_major(rng, i) for i in range(n)]
+    majors[n - 1] = _gm_major(rng, n - 1, twin_of=majors[0])
+    return majors
+
+
+def guess_major_play() -> dict:
+    """Guess the Major: whole games through Python's own `move` on days built from a bank of majors (guesses by name, slug
+    and in other ways, repeats, unknown majors, the boxes against the mystery with the clue settings), the four hints,
+    what `hints.kinds` says at each step, and days checked against the bank as it is now."""
+    cases = []
+    for seed in range(20):
+        rng = random.Random(56000 + seed)
+        s = GmSettings(tries=(3, 5, 8)[seed % 3], clue_faculty=FacultyClue(on=seed % 7 != 3, orange=("related", "never")[seed % 2]),
+                       clue_years=NumberClue(on=seed % 5 != 1, close_within=1 + seed % 3), clue_math=NumberClue(on=True, close_within=1 + seed % 2),
+                       clue_place=PlaceClue(on=seed % 6 != 2, orange=("shares", "never")[seed % 3 == 1]), clue_creativity=NumberClue(on=seed % 4 != 2, close_within=1),
+                       clue_people=NumberClue(on=True, close_within=1 + seed % 3), disc_subjects=seed % 3 != 1, disc_jobs=seed % 4 != 3,
+                       hints=hint_rows(("day", 60, True), ("famous", 80, True), ("job", 100, True), ("letter", 50, True)), hints_from_try=1,
+                       hints_max=(1, 2, 4)[seed % 3])
+        game = GmGame(s)
+        bank = _gm_bank(rng)
+        day = date(2026, 12, 14 + seed % 7)
+        content = game.generate(seed * 73 + 2, None, _Ctx(day, majors=lambda b=bank: b))
+        names = [m["name"] for m in content["majors"]]
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(500, 9000)
+            r = rng.random()
+            if r < 0.14:
+                return {"__hint": rng.choice(["day", "famous", "job", "letter", "x"]), **rng.choice([{}, {"x": 1}])}, clock[0]
+            if r < 0.3:
+                pick = content["mystery"]
+            else:
+                pick = rng.choice(content["majors"])
+            if r < 0.5:
+                return {"guess": pick["name"]}, clock[0]
+            if r < 0.62:
+                return {"guess": pick["name"].upper()}, clock[0]
+            if r < 0.7:
+                return {"guess": pick["slug"]}, clock[0]
+            if r < 0.78 and state["guesses"]:
+                return {"guess": state["guesses"][0]}, clock[0]
+            if r < 0.86:
+                return {"guess": "  " + pick["name"].lower() + " "}, clock[0]
+            return rng.choice([{"guess": "Nothing"}, {"guess": ""}, {"guess": None}, {"guess": 5}, {"guess": "x" * 201}, {}, None]), clock[0]
+
+        watched = []
+        played, final = _drive(game, content, _hints_watch(game, content, watched)(choose), 70)
+        _attach(played, "hints_now", watched, lambda kinds: {"max": s.hints_max, "kinds": kinds})
+        rows = game._rows(content, final)
+        cases.append({"content": content, "settings": json.loads(s.model_dump_json(include={"tries", "clue_faculty", "clue_years", "clue_math", "clue_place",
+                                                                                        "clue_creativity", "clue_people", "disc_subjects", "disc_jobs", "hints"})),
+                      "result": {"found": final["found"], "tries": len(final["guesses"]), "found_ms": final.get("found_ms"),
+                                 "rows": [{"greens": sum(b["mark"] == "same" for b in r["boxes"]), "oranges": sum(b["mark"] == "close" for b in r["boxes"])} for r in rows],
+                                 "hints": len(final.get("hints", []))},
+                      "reveal": _strip(game.reveal(content, final), ("parts",)), **played})
+    issues = []
+    for seed in range(40):
+        rng = random.Random(56500 + seed)
+        bank = _gm_bank(rng)
+        s = GmSettings(hints=hint_rows(("day", 60, True), ("famous", 80, seed % 3 != 0), ("job", 100, seed % 4 != 0), ("letter", 50, False)))
+        game = GmGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        content = game.generate(seed * 7 + 1, None, _Ctx(day, majors=lambda b=bank: b))
+        now = [dict(m) for m in bank]
+        mine = next(m for m in now if m["slug"] == content["mystery"]["slug"])
+        r = rng.random()
+        if r < 0.1:
+            now.remove(mine)
+        elif r < 0.2:
+            mine["typical_day"] = "A changed day"
+        elif r < 0.28:
+            mine["famous_graduate"] = None
+        elif r < 0.36:
+            now.append(_gm_major(rng, 99))
+        elif r < 0.44:
+            mine["subjects"] = ["S1"]
+        elif r < 0.5:
+            mine["jobs"] = []
+        elif r < 0.58:
+            other = rng.choice([m for m in now if m is not mine])
+            other.update({k: mine[k] for k in ("faculty", "years", "math", "main_place", "other_places", "creativity", "people")})
+        elif r < 0.64:
+            mine["level"] = "less_known" if mine["level"] == "popular" else "popular"
+        issues.append({"content": content, "settings": json.loads(s.model_dump_json(include={"tries", "clue_faculty", "clue_years", "clue_math", "clue_place",
+                                                                                        "clue_creativity", "clue_people", "hints"})),
+                       "bank": {"majors": now},
+                       "issues": _issues_of(game.content_issues(content, _Ctx(day, majors=lambda b=now: b)))})
+    return {"plays": cases, "issues": issues}
+
+
+# -- Mystery Word (La Promo's word_of_the_day)
+
+from app.games.word_of_the_day import game as wd_game
+from app.games.word_of_the_day.game import MysteryWord as MwGame, greens as wd_greens, load_dictionary as wd_dictionary, yellow_letters as wd_yellows
+from app.games.word_of_the_day.settings import Settings as MwSettings
+from app.models.enums import DEFAULT_LEVEL
+
+_ANSWER_WORDS: list = []
+
+
+def _mw_bank(rng, length, n=20):
+    words = sorted(wd_dictionary(length))
+    chosen = rng.sample(words, n)
+    while len(chosen) < n + 2:  # words of the bank that are in no dictionary
+        made = "".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(length))
+        if made not in wd_dictionary(length) and made not in chosen:
+            chosen.append(made)
+    return [{"word": w, "topic": rng.choice([None, "Food", "Places"]), "emoji": rng.choice([None, "🍕"]), "riddle": rng.choice([None, f"Riddle {w}"])}
+            for w in chosen]
+
+
+class _WordsCtx(_Ctx):
+    def __init__(self, day, bank, used=None, **kw):
+        super().__init__(day, **kw)
+        self._bank, self._used = bank, used or {}
+
+    def answer_bank(self, level):
+        return self._bank
+
+    def answer_words(self, level):
+        return [e["word"] for e in self._bank]
+
+    def other_days(self, key, first, last):
+        return {d: {"word": w} for w, d in self._used.items()}
+
+
+def word_of_the_day_play() -> dict:
+    """Mystery Word: whole games through Python's own `move` on days built from a bank of words (the word, dictionary words
+    near it, the bank's words, refused guesses, the five hints in order), what `hints.kinds` says at each step; and days
+    checked against the bank as it is now. The dictionaries are Python's, once for the whole file."""
+    dictionary = {str(n): sorted(wd_dictionary(n)) for n in (5, 6)}
+    cases = []
+    for seed in range(40):
+        rng = random.Random(57000 + seed)
+        length = 5 + seed % 2
+        s = MwSettings(word_length=length, tries=(3, 6, 8)[seed % 3], keep_green=seed % 3 != 1, show_yellow=seed % 4 != 2,
+                       hints=hint_rows(("topic", 50, True), ("emoji", 75, True), ("riddle", 100, True), ("place_letter", 150, True), ("clear_keyboard", 75, True)),
+                       hints_from_try=1, hints_max=(2, 3, 5)[seed % 3])
+        game = MwGame(s)
+        bank = _mw_bank(rng, length)
+        # the bank's words that are in no dictionary, as far as a guess goes
+        extra_words = [e["word"] for e in bank if e["word"] not in wd_dictionary(length)]
+        day = date(2026, 12, 14 + seed % 7)
+        ctx = _WordsCtx(day, bank)
+        content = game.generate(seed * 79 + 1, None, ctx)
+        word = content["word"]
+        dic = sorted(wd_dictionary(length))
+        near = [w for w in dic if sum(a == b for a, b in zip(w, word)) >= 2 or len(set(w) & set(word)) >= 3][:300]
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(500, 9000)
+            r = rng.random()
+            if r < 0.22:
+                return {"__hint": rng.choice(["topic", "emoji", "riddle", "place_letter", "clear_keyboard", "x"])}, clock[0]
+            if r < 0.34:
+                return {"guess": word}, clock[0]
+            if r < 0.7:
+                return {"guess": rng.choice(near or dic)}, clock[0]
+            if r < 0.8:
+                return {"guess": rng.choice(dic)}, clock[0]
+            if r < 0.86:
+                return {"guess": rng.choice(extra_words)}, clock[0]
+            made_up = "".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(length))
+            return {"guess": rng.choice(["abc", made_up, made_up, made_up, "x" * length, word.upper(), " " + word + " ", "a1b2c"[:length], "é" * length, "", None, 12345, word + "s",
+                                          word[:-1]])}, clock[0]
+
+        watched = []
+        _ANSWER_WORDS[:] = [e["word"] for e in bank]
+        played, final = _drive(game, content, _hints_watch(game, content, watched)(choose), 90)
+        _attach(played, "hints_now", watched, lambda kinds: {"max": s.hints_max, "kinds": kinds})
+        cases.append({"content": {**content, "extra": extra_words, "length_key": str(length)},
+                      "settings": {"keep_green": s.keep_green, "show_yellow": s.show_yellow},
+                      "result": {"solved": final["solved"], "tries": len(final["guesses"]), "found_ms": final.get("found_ms"),
+                                 "greens": len(wd_greens(final)), "yellows": len(wd_yellows(final)), "hints": len(final.get("hints", []))},
+                      "reveal": _strip(game.reveal(content, final), ("parts",)), **played})
+    issues = []
+    for seed in range(40):
+        rng = random.Random(57500 + seed)
+        length = 5 + seed % 2
+        bank = _mw_bank(rng, length, 14)
+        s = MwSettings(word_length=length)
+        game = MwGame(s)
+        day = date(2026, 12, 14 + seed % 7)
+        picked = seed % 5 == 4
+        ctx = _WordsCtx(day, bank)
+        if picked:
+            ctx.pick = {"word": rng.choice(bank)["word"]}
+        content = game.generate(seed * 5 + 1, None, ctx)
+        now = [dict(e) for e in bank if rng.random() < 0.93]
+        r = rng.random()
+        mine = next((e for e in now if e["word"] == content["word"]), None)
+        if mine is not None:
+            if r < 0.15:
+                mine["topic"] = "Changed"
+            elif r < 0.25:
+                mine["riddle"] = None
+        used = {}
+        if rng.random() < 0.4:
+            used[content["word"]] = date(2026, 12, 1 + rng.randint(0, 9))
+        for e in rng.sample(now, min(3, len(now))):
+            if e["word"] != content["word"] and rng.random() < 0.5:
+                used[e["word"]] = date(2026, 11, 20)
+        ctx2 = _WordsCtx(day, now, used)
+        issues.append({"content": {**content, "length_key": str(length)}, "settings": {},
+                       "bank": {"words": now, "used": {w: f"{d.day} {d:%b %Y}" for w, d in used.items()}},
+                       "issues": _issues_of(game.content_issues(content, ctx2))})
+    return {"plays": cases, "issues": issues, "dictionary": dictionary}
+
+
 OUT.mkdir(exist_ok=True)
 WRITERS = {
     "tube_sort": tube_sort,
@@ -2469,6 +3972,23 @@ WRITERS = {
     "n_back_play": n_back_play,
     "number_recall_play": number_recall_play,
     "signal_play": signal_play,
+    "a_day_as_play": a_day_as_play,
+    "ballpark_play": ballpark_play,
+    "daily_quiz_play": daily_quiz_play,
+    "emoji_says_play": emoji_says_play,
+    "globle_play": globle_play,
+    "groups_play": groups_play,
+    "guess_major_play": guess_major_play,
+    "guess_place_play": guess_place_play,
+    "guess_the_year_play": guess_the_year_play,
+    "higher_lower_play": higher_lower_play,
+    "lebanon_guessr_play": lebanon_guessr_play,
+    "pin_it_play": pin_it_play,
+    "sound_guess_play": sound_guess_play,
+    "spot_difference_play": spot_difference_play,
+    "this_or_that_play": this_or_that_play,
+    "two_truths_play": two_truths_play,
+    "word_of_the_day_play": word_of_the_day_play,
 }
 for name, write in WRITERS.items():
     # a game can be named with or without its `_play`: `number_chain` or `number_chain_play`

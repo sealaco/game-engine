@@ -2,17 +2,28 @@
 //! Promo's Python by tests/make_fixtures.py replayed through the JSON call, and each game's own
 //! checks (the same seed makes the same puzzle; what a game promises of its puzzles holds).
 
+mod a_day_as;
 mod anagram_rush;
 mod bac_sprint;
+mod ballpark;
 mod bridges;
 mod chimp_test;
 mod color_clash;
+mod daily_quiz;
+mod emoji_says;
 mod equation;
 mod flip_arrows;
+mod globle;
 mod go_no_go;
+mod groups;
+mod guess_major;
+mod guess_place;
+mod guess_the_year;
+mod higher_lower;
 mod honeycomb;
 mod in_order;
 mod keep_track;
+mod lebanon_guessr;
 mod letter_cross;
 mod liftoff;
 mod link_chain;
@@ -25,11 +36,17 @@ mod number_chain;
 mod number_recall;
 mod odd_one_out;
 mod one_to_25;
+mod pin_it;
 mod signal;
+mod sound_guess;
+mod spot_difference;
+mod this_or_that;
 mod trace;
 mod triples;
+mod two_truths;
 mod waffle;
 mod what_comes_next;
+mod word_of_the_day;
 mod word_search;
 
 use game_engine::call;
@@ -158,7 +175,10 @@ pub fn replay(
                 );
                 continue;
             }
-            assert_eq!(got["hint"], rec["given"], "{game}: step {n} hint");
+            assert_eq!(
+                got["hint"], rec["given"],
+                "{game}: step {n} hint: {got} for {rec}"
+            );
             state = got["state"].clone();
             assert_eq!(
                 view(&state),
@@ -202,4 +222,108 @@ pub fn replay(
         );
     }
     (state, compared)
+}
+
+/// A game's puzzle as `make` gives it from a recorded case's `content` and `settings`.
+pub fn made(game: &str, case: &Value) -> Value {
+    ok(
+        &format!("{game}.make"),
+        json!({"seed": 7, "settings": case.get("settings").cloned().unwrap_or(json!({})),
+               "content": case["content"]}),
+    )
+}
+
+/// Every key of `part` is in `whole` with the same value (the puzzle `make` gives, against the
+/// content and clocks La Promo's Python recorded with it).
+pub fn assert_within(part: &Value, whole: &Value) {
+    for (key, value) in part.as_object().unwrap() {
+        assert_eq!(value, &whole[key], "{key}");
+    }
+}
+
+/// `value` with `key` set.
+pub fn with(value: &Value, key: &str, to: Value) -> Value {
+    let mut out = value.clone();
+    out[key] = to;
+    out
+}
+
+/// Every play of `plays` replayed through `game` (the puzzle `puzzle_of` gives for a case): the
+/// steps, the log of answers (`result`'s `log`) and the reveal against Python's. `each(case, puzzle,
+/// state)` adds a game's own checks. Returns the steps compared.
+pub fn replay_plays(
+    game: &str,
+    plays: &Value,
+    puzzle_of: impl Fn(&Value) -> Value,
+    drop_view: &[&str],
+    mut each: impl FnMut(&Value, &Value, &Value),
+) -> usize {
+    let mut steps = 0;
+    for case in plays.as_array().unwrap() {
+        let puzzle = puzzle_of(case);
+        let (state, n) = replay(game, &puzzle, case, drop_view, |_| false);
+        steps += n;
+        let args = json!({"puzzle": puzzle, "state": state});
+        if let Some(log) = case.get("log") {
+            let facts = ok(&format!("{game}.result"), args.clone());
+            assert_eq!(facts["log"], *log, "{game}: the log of answers");
+        }
+        assert_eq!(
+            ok(&format!("{game}.reveal"), args),
+            case["reveal"],
+            "{game}: the reveal"
+        );
+        each(case, &puzzle, &state);
+    }
+    steps
+}
+
+/// A player's own copy of a day (`copy`): the same seed makes the same copy, its items are the
+/// day's in another order (some seed moves them), what `pointed` reads of an item (its right
+/// answer's text, the options a hint takes away) is the item's own, and the rest of the puzzle is
+/// as it was. `id` names the key that tells the items apart.
+pub fn check_copy(
+    game: &str,
+    puzzle: &Value,
+    key: &str,
+    id: &str,
+    pointed: impl Fn(&Value) -> Value,
+) {
+    let items = puzzle[key].as_array().unwrap();
+    let mut moved = false;
+    for seed in 0..6u64 {
+        let args = json!({"puzzle": puzzle, "seed": seed});
+        let copy = ok(&format!("{game}.copy"), args.clone());
+        assert_eq!(
+            copy,
+            ok(&format!("{game}.copy"), args),
+            "{game}: the same seed"
+        );
+        let got = copy[key].as_array().unwrap();
+        assert_eq!(got.len(), items.len(), "{game}: every item");
+        for g in got {
+            let item = items
+                .iter()
+                .find(|i| i[id] == g[id])
+                .unwrap_or_else(|| panic!("{game}: an item of the day: {g}"));
+            assert_eq!(
+                pointed(g),
+                pointed(item),
+                "{game}: the right answer keeps its text"
+            );
+        }
+        moved |= got != items;
+        assert_within(&without(&copy, &[key]), puzzle);
+    }
+    assert!(moved, "{game}: some seed moves the items");
+}
+
+/// The codes of a list of issues.
+pub fn codes(issues: &Value) -> Vec<String> {
+    issues
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["code"].as_str().unwrap().to_string())
+        .collect()
 }
