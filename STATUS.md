@@ -23,7 +23,7 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | daily_quiz | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
 | dominoes | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | emoji_says | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| equation | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| equation | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | flip_arrows | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | futoshiki | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | globle | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
@@ -34,12 +34,12 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | guess_the_year | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
 | higher_lower | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
 | hitori | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| honeycomb | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| honeycomb | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | in_order | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | kakuro | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | keep_track | speed/memory | ✓ | – | ✗ | ✗ | ✗ |
 | lebanon_guessr | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| letter_cross | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| letter_cross | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | liftoff | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | light_toggle | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
 | light_up | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
@@ -49,14 +49,14 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | math_sprint | speed/memory | ✓ | – | ✗ | ✗ | ✗ |
 | mini_golf | puzzle/word | ✓ | ✓ | ✓ | part | ✓ |
 | mirrors | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
-| missing_piece | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| missing_piece | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | mosaic | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | n_back | speed/memory | ✓ | – | ✗ | ✗ | ✗ |
-| nerdle | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| nerdle | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | number_chain | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | number_recall | speed/memory | ✓ | – | ✗ | ✗ | ✗ |
 | nut_sort | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| odd_one_out | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| odd_one_out | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | one_to_25 | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | pin_it | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
 | pipe_pairs | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
@@ -78,15 +78,15 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | triples | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | tube_sort | puzzle/word | ✓ | ✓ | ✓ | part | ✓ |
 | two_truths | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| waffle | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| waffle | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | waterworks | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
-| what_comes_next | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| what_comes_next | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | word_of_the_day | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| word_search | puzzle/word | ✓ | – | ✗ | ✗ | ✗ |
+| word_search | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 
 ## The games on the contract
 
-How each of the ten games offers `CONTRACT.md`'s calls. **Kind**: step (`move`) or submit (`check`). **Content**: what the
+How each of the games on the contract offers `CONTRACT.md`'s calls. **Kind**: step (`move`) or submit (`check`). **Content**: what the
 caller gives `make` (`content`). **Puzzle adds**: keys the engine's puzzle holds beside La Promo's content (the rules'
 numbers). **Stays with the caller**: what La Promo's Python does that is not the game's rules. **Fixtures**: what
 `tests/fixtures/*.json` (from `tests/make_fixtures.py`) replays, in `tests/contract/<game>.rs`.
@@ -103,7 +103,24 @@ numbers). **Stays with the caller**: what La Promo's Python does that is not the
 | trace | step | – | `direction`, `lives`, `coal_ends_run` | the score; the state says `traced` where La Promo's says `points` | `trace_play`: 24 runs, 197 strokes, 1150 paths' difficulty and times |
 | liftoff | step, `ask` (the judge's question) and `verdict` (its answer, into `move`) | `{prompts}`: the day's prompts | `clock_s`; the prompts themselves (answers and all), not their ids | which block plays on which day, tier points, the kite's height and band, the judge itself | `liftoff`: 222 names, 4565 typed answers, 20 days with 256 moves |
 | link_chain | step, `hint` (`first_letter`, `remove_decoys`, `clue`), `problems` | `{id, words, clues, compounds, row}`: the chain, the compound word list and the day's weekday row | `order`, `show_compound`, `passes`, `wrong_per_link` | which chain plays on which day (pins, no-repeat, least recently used), the bank's checks, points, hint cost | `link_chain`: 788 chains judged, 60 chains' tiles, 30 games with 427 moves |
+| missing_piece | step | – | – (La Promo's content as it is) | points (a right pick's, the speed bonus by each answer's `ms`); the state keeps no `points` or `bonus` | `missing_piece_play`: 24 games, 252 moves |
+| odd_one_out | step | – | `seed` (as text), `time_limit_s`, `start_grid`, `max_grid`, `kind`, `curve`, `step_back` | points, `fast_play`; **the rounds' draws are the engine's own**: a round's size, kind and difference follow the level as in Python, which tile is odd does not | `odd_one_out_play`: 180 round shapes (7,200 rounds), 24 games, 478 taps (replayed tapping the engine's odd tile where Python tapped its own) |
+| what_comes_next | step (`next` takes the answer's wait off the clock) | – | `round_s`, `show_rule`, `time_limit_s` (no `speed_pct`, `penalty_pct`) | points (a right answer's share by the time left, a wrong one's cost), `fast_play` | `what_comes_next_play`: 300 row-rule grids, 180 matrices, 24 games, 229 moves |
+| nerdle | step | – | `hard_mode`, `commutative`, `time_limit_s` | points (by the tries left, or the best row's greens) | `nerdle_play`: 2794 texts judged, 180 equations, 24 games, 115 guesses |
+| equation | step, `hint` (`eq_spot`, `operation`, `result`, `place_char`) | optional `{row, equation, starter, avoid, promo, message}`: the weekday's row (`{length, starter, show_eq}`), the day's equation and first guess when the caller picks them, equations to avoid, the promo year, a message | `accept_swapped`, `keep_green`, `show_yellow`, `starter`, `message` | which equation plays on which day (the weekday table, pins, the team's own equations, the 60-day no-repeat: `avoid` takes the window), points, the time bonus, hint cost, when hints unlock, how many | `equation_play`: 28 shape lists (count and hash), 2432 texts, 88 promo cases, 28 games, 192 moves |
+| honeycomb | step | `{common, valid}`: the word lists, lower case a-z, the words a school wouldn't show left out | `others` (words of `valid` the letters spell that aren't answers), `time_limit_s`, `show_count`, `reveal` | points (1 a word to 4 letters, then 1 a letter, a pangram +7: `max_points` and `pangrams` are in the puzzle), the share that earns 1,000 | `honeycomb_play`: 18 hives from La Promo's lists (the words their letters spell come along as content), 18 games, 471 moves |
+| letter_cross | step | `{words}`: the common words of 3 to 6 letters (the 6-letter ones are the bases) | `time_limit_s` | points, the bonus's most (`points_bonus` and `bonus_max` only decide how many bonus words a puzzle keeps) | `letter_cross_play`: 68 layouts, 40 bases' words, 20 games, 189 moves |
+| waffle | step, `solve` | `{words}`: the list's words (only the size's length is used) | `extra_swaps`, `show_yellow`, `lock_greens` | points, the par time, the tiles put right when not solved (`result` has the wrong tiles at the start and now, and `ended_ms`) | `waffle_play`: 126 scrambles (fewest swaps and plan), 168 marks, 16 games, 275 moves |
+| word_search | step | `{themes}`: `[{name, words}]`, the words upper case A-Z | `time_limit_s` | points, the par time, `fast_play` (`result.words` has each word's time) | `word_search_play`: 300 lines, 20 games, 218 moves |
 
 Not ported, on purpose: anything that needs a database, a date or the days around it, and points. Liftoff folds accents the way
 NFKD does for Latin letters (Latin-1, Extended-A/B/Additional, ligatures, full-width forms); other compatibility characters
 (superscript letters, phonetic extensions) are dropped, not folded.
+
+Notes on the nine word and pattern games:
+- Python's `random` draws are never ported: `make` uses the engine's own random numbers, the rules on a given puzzle follow Python's exactly (the tests replay Python's puzzles). Odd One Out is the one whose puzzle is not a list of rounds: a round is made from `seed` and the round's number, so a recorded game is replayed by tapping the engine's odd tile.
+- The views and answers carry no `score`, `points` or `bonus`; Honeycomb's `max_points` stays in the puzzle (La Promo's content has it) for the caller's score.
+- Word lists, themes and the like are the caller's `content`; the fixtures hold only the part of La Promo's lists the recorded puzzles need. A caller that sends Honeycomb's lists (about 80,000 words) sends them on each `make`; the puzzle that comes back is small.
+- Nerdle's `why_not` reads ASCII digits (Python's regular expression also reads other scripts' digits; a guess only reaches it after the ASCII-only character check). Equation's `is_equation` is the same as Python's.
+- `fast_play` (Word Search, Odd One Out, What Comes Next), `min_time_ms`, the CRM's `preview`, `day_summary`, `content_issues` and the days' building (pins, the no-repeat windows, which day plays what) stay with the caller.
+- `time_limit_s` is in the puzzle where Python's move reads it (a move at or past the clock is the game's last, a move long after is not counted).
