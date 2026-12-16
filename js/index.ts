@@ -1540,3 +1540,452 @@ export const linkChain = {
       'link_chain.result', { puzzle, state }),
   reveal: (puzzle: LinkChainPuzzle, state: LinkChainState) => call<{ chain: string[]; joined: string[] }>('link_chain.reveal', { puzzle, state }),
 }
+
+// ---------------------------------------------------------------- word and pattern games (CONTRACT.md)
+
+export type Mark = 'right' | 'wrong_spot' | 'absent'
+
+export interface MissingTile {
+  shape: string
+  color: string
+  count: number
+}
+
+export interface MissingPiecePuzzle {
+  puzzles: {
+    rules: { shape: string; color: string; count: string }
+    /** The eight tiles shown, row by row. */
+    grid: MissingTile[]
+    options: MissingTile[]
+    answer: number
+  }[]
+}
+
+export interface MissingPieceState {
+  at: number
+  shown_ms: number
+  answers: { index: number; choice: number; result: 'right' | 'wrong'; ms: number }[]
+  finished: boolean
+}
+
+export interface MissingPieceAnswered {
+  index: number
+  result: 'right' | 'wrong'
+  choice: number
+  correct_choice: number
+  ms: number
+}
+
+export interface MissingPieceView {
+  index: number
+  grid: MissingTile[]
+  options: MissingTile[]
+  shown_ms: number
+}
+
+export const missingPiece = {
+  make: (seed: number, settings: { puzzles?: number; options?: number } = {}) =>
+    call<MissingPiecePuzzle>('missing_piece.make', { seed, settings }),
+  start: (puzzle: MissingPiecePuzzle) => call<MissingPieceState>('missing_piece.start', { puzzle }),
+  view: (puzzle: MissingPiecePuzzle, state: MissingPieceState) =>
+    call<{ count: number; position: number; puzzle: MissingPieceView | null; answered: MissingPieceAnswered[]; right: number; finished: boolean }>(
+      'missing_piece.view', { puzzle, state }),
+  /** A pick: the answer shows for `pause_ms`, off the clock; the next puzzle comes with it. */
+  move: (puzzle: MissingPiecePuzzle, state: MissingPieceState, move: { index: number; choice: number }, elapsedMs: number) =>
+    call<Moved<MissingPieceState, MissingPieceAnswered & { correct: boolean; finished: boolean; reveal_ms: number; puzzle: MissingPieceView | null }> | Refused>(
+      'missing_piece.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: MissingPiecePuzzle, state: MissingPieceState) =>
+    call<{ puzzles: number; right: number; answers: { index: number; choice: number; result: string; ms: number }[] }>('missing_piece.result', { puzzle, state }),
+  reveal: (puzzle: MissingPiecePuzzle, state: MissingPieceState) =>
+    call<{ puzzles: (MissingPieceView & { correct_choice: number; choice: number | null; result: string | null })[] }>('missing_piece.reveal', { puzzle, state }),
+}
+
+export type OddKind = 'mixed' | 'colour' | 'glyph' | 'emoji' | 'rotation'
+
+export interface OddOneOutSettings {
+  time_limit_s?: number
+  start_grid?: number
+  max_grid?: number
+  kind?: OddKind
+  curve?: 'gentle' | 'normal' | 'steep'
+  step_back?: boolean
+}
+
+export interface OddOneOutPuzzle {
+  /** The seed as text: every round is made from it and the round's number. */
+  seed: string
+  first: { n: number; kind: string }
+  time_limit_s: number
+  start_grid: number
+  max_grid: number
+  kind: OddKind
+  curve: 'gentle' | 'normal' | 'steep'
+  step_back: boolean
+}
+
+export interface OddOneOutState {
+  serial: number
+  level: number
+  base: number
+  shown_ms: number
+  found: number
+  wrong: number
+  max_level: number
+  max_grid: number
+  took_ms: number[]
+  finished: boolean
+  end: 'time' | null
+}
+
+/** A round as the screen draws it: `cells` are colours (`hsl(…)`), texts or angles by `kind`. */
+export interface OddRound {
+  serial: number
+  n: number
+  kind: string
+  cells: (string | number)[]
+}
+
+export const oddOneOut = {
+  make: (seed: number, settings: OddOneOutSettings = {}) => call<OddOneOutPuzzle>('odd_one_out.make', { seed, settings }),
+  start: (puzzle: OddOneOutPuzzle) => call<OddOneOutState>('odd_one_out.start', { puzzle }),
+  view: (puzzle: OddOneOutPuzzle, state: OddOneOutState) =>
+    call<{ round: OddRound | null; level: number; found: number; wrong: number; finished: boolean }>('odd_one_out.view', { puzzle, state }),
+  /** A tap on the round on screen: `serial` names it, `tap` is the tile. */
+  move: (puzzle: OddOneOutPuzzle, state: OddOneOutState, move: { serial: number; tap: number }, elapsedMs: number) =>
+    call<Moved<OddOneOutState, { result?: 'right' | 'wrong'; took_ms?: number; cell?: number; found?: number; wrong?: number; round?: OddRound; time_up?: boolean }> | Refused>(
+      'odd_one_out.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: OddOneOutPuzzle, state: OddOneOutState) =>
+    call<{ found: number; wrong: number; took_ms: number[]; level: number; max_grid: number; end: string | null }>('odd_one_out.result', { puzzle, state }),
+  reveal: (puzzle: OddOneOutPuzzle, state: OddOneOutState) =>
+    call<{ found: number; wrong: number; level: number; max_grid: number; fastest_ms: number | null; average_ms: number | null }>('odd_one_out.reveal', { puzzle, state }),
+}
+
+/** A figure: its features, each a small whole number. */
+export interface MatrixFig {
+  count: number
+  size: number
+  shape: number
+  colour: number
+  fill: number
+  rot: number
+}
+
+export interface Matrix {
+  kind: 'complete' | 'intruder'
+  grid: MatrixFig[][]
+  rules: { attr: string; type: 'prog' | 'dist'; text: string }[]
+  answer?: number
+  options?: MatrixFig[]
+  cell?: number
+  fix?: { attr: string; was: number; now: number }
+}
+
+export interface WhatComesNextPuzzle {
+  puzzles: Matrix[]
+  round_s: number
+  show_rule: boolean
+  time_limit_s: number
+}
+
+export interface WhatComesNextState {
+  at: number
+  phase: 'ask' | 'reveal'
+  shown_ms: number
+  answered_ms: number | null
+  log: { index: number; outcome: 'right' | 'wrong' | 'timeout'; choice: number | null; ms: number }[]
+  finished: boolean
+  end: 'done' | 'time' | null
+}
+
+export interface WhatComesNextServed {
+  index: number
+  kind: 'complete' | 'intruder'
+  round_ms: number
+  shown_ms: number
+  /** The nine figures; the last is null in a complete puzzle. */
+  grid: (MatrixFig | null)[]
+  options?: MatrixFig[]
+}
+
+export interface WhatComesNextVerdict {
+  index: number
+  kind: string
+  outcome: string
+  choice: number | null
+  answer: number
+  figure?: MatrixFig
+  rules?: string[]
+  fix?: string
+}
+
+export const whatComesNext = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; rounds?: number; round_s?: number; rules?: number; options?: number; intruder_pct?: number; show_rule?: boolean } = {},
+  ) => call<WhatComesNextPuzzle>('what_comes_next.make', { seed, settings }),
+  start: (puzzle: WhatComesNextPuzzle) => call<WhatComesNextState>('what_comes_next.start', { puzzle }),
+  view: (puzzle: WhatComesNextPuzzle, state: WhatComesNextState) =>
+    call<{ rounds: number; at: number; puzzle: WhatComesNextServed | null; verdict: WhatComesNextVerdict | null; history: { index: number; outcome: string }[]; finished: boolean; end: string | null }>(
+      'what_comes_next.view', { puzzle, state }),
+  /** `{index, choice}` (complete) or `{index, cell}` (intruder), null for the time out; `{type: 'next'}` serves the next puzzle. */
+  move: (
+    puzzle: WhatComesNextPuzzle,
+    state: WhatComesNextState,
+    move: { index: number; choice: number | null } | { index: number; cell: number | null } | { type: 'next' },
+    elapsedMs: number,
+  ) =>
+    call<Moved<WhatComesNextState, (WhatComesNextVerdict & { end: string | null }) | { puzzle: WhatComesNextServed } | { end: 'time' }> | Refused>(
+      'what_comes_next.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: WhatComesNextPuzzle, state: WhatComesNextState) =>
+    call<{ rounds: number; right: number; log: WhatComesNextState['log']; end: string | null }>('what_comes_next.result', { puzzle, state }),
+  reveal: (puzzle: WhatComesNextPuzzle, state: WhatComesNextState) =>
+    call<{ puzzles: Record<string, unknown>[] }>('what_comes_next.reveal', { puzzle, state }),
+}
+
+export interface NerdlePuzzle {
+  equation: string
+  length: number
+  max_tries: number
+  fallback: boolean
+  hard_mode: boolean
+  commutative: boolean
+  time_limit_s: number
+}
+
+export interface NerdleState {
+  guesses: string[]
+  marks: Mark[][]
+  solved: boolean
+  finished: boolean
+}
+
+export const nerdle = {
+  make: (seed: number, settings: { time_limit_s?: number; length?: number; guesses?: number; ops?: '+-' | '+-*' | '+-*/'; commutative?: boolean; hard_mode?: boolean } = {}) =>
+    call<NerdlePuzzle>('nerdle.make', { seed, settings }),
+  start: (puzzle: NerdlePuzzle) => call<NerdleState>('nerdle.start', { puzzle }),
+  view: (puzzle: NerdlePuzzle, state: NerdleState) =>
+    call<{ length: number; max_tries: number; guesses: string[]; marks: Mark[][]; tries_left: number; solved: boolean; finished: boolean; locks: (string | null)[] | null; given_rows: 0 }>(
+      'nerdle.view', { puzzle, state }),
+  move: (puzzle: NerdlePuzzle, state: NerdleState, move: { guess: string }, elapsedMs: number) =>
+    call<Moved<NerdleState, { marks: Mark[]; tries_left: number; solved: boolean; rearranged: boolean; finished: boolean }> | Refused>(
+      'nerdle.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: NerdlePuzzle, state: NerdleState) => call<{ solved: boolean; tries: number; greens: number }>('nerdle.result', { puzzle, state }),
+  reveal: (puzzle: NerdlePuzzle, state: NerdleState) => call<{ equation: string }>('nerdle.reveal', { puzzle, state }),
+}
+
+export interface EquationRow {
+  length: 6 | 8
+  starter: boolean
+  show_eq: boolean
+}
+
+export interface EquationPuzzle {
+  length: number
+  max_tries: number
+  ops: string[]
+  show_eq: boolean
+  equation: string
+  promo: number | null
+  message: string | null
+  starter: string | null
+  accept_swapped: boolean
+  keep_green: boolean
+  show_yellow: boolean
+}
+
+export interface EquationState {
+  guesses: string[]
+  marks: Mark[][]
+  hints_seen: number[]
+  given: number
+  solved: boolean
+  finished: boolean
+  hints: { key: string; hint: Record<string, unknown> }[]
+}
+
+export const equation = {
+  /** `content` (all optional): the weekday's `row`, the day's `equation`, a first guess (`starter`), equations to `avoid`, the `promo` year and a `message`. */
+  make: (
+    seed: number,
+    content: { row?: EquationRow; equation?: string; starter?: string; avoid?: string[]; promo?: number; message?: string } = {},
+    settings: { tries?: number; ops_allowed?: string[]; accept_swapped?: boolean; starter_mode?: 'given' | 'none'; keep_green?: boolean; show_yellow?: boolean; promo_message?: string } = {},
+  ) => call<EquationPuzzle>('equation.make', { seed, settings, content }),
+  start: (puzzle: EquationPuzzle) => call<EquationState>('equation.start', { puzzle }),
+  view: (puzzle: EquationPuzzle, state: EquationState) =>
+    call<{ length: number; max_tries: number; ops: string[]; guesses: string[]; marks: Mark[][]; given_rows: number; tries_left: number; locks: (string | null)[]; not_placed: string[]; solved: boolean; finished: boolean }>(
+      'equation.view', { puzzle, state }),
+  /** `guess` as the player types it (`9 × 3 = 27`). */
+  move: (puzzle: EquationPuzzle, state: EquationState, move: { guess: string }, elapsedMs = 0) =>
+    call<Moved<EquationState, { marks: Mark[]; tries_left: number; locks: (string | null)[]; not_placed: string[]; solved: boolean; finished: boolean }> | Refused>(
+      'equation.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** `eq_spot`, `operation`, `result` or `place_char`; what each costs, and when, is the caller's. */
+  hint: (puzzle: EquationPuzzle, state: EquationState, key: 'eq_spot' | 'operation' | 'result' | 'place_char') =>
+    call<{ state: EquationState; hint: Record<string, unknown> } | Refused>('equation.hint', { puzzle, state, key }),
+  result: (puzzle: EquationPuzzle, state: EquationState) =>
+    call<{ solved: boolean; tries: number; given: number; hints: string[]; greens: number; yellows: number }>('equation.result', { puzzle, state }),
+  reveal: (puzzle: EquationPuzzle, state: EquationState) => call<{ equation: string; message?: string }>('equation.reveal', { puzzle, state }),
+}
+
+export interface HoneycombPuzzle {
+  center: string
+  outer: string[]
+  answers: string[]
+  pangrams: string[]
+  max_points: number
+  min_len: number
+  /** Words of the valid list the letters spell that aren't answers. */
+  others: string[]
+  time_limit_s: number
+  show_count: boolean
+  reveal: boolean
+}
+
+export interface HoneycombState {
+  found: string[]
+  finished: boolean
+  end: 'all' | 'time' | null
+}
+
+export const honeycomb = {
+  /** `content`: the word lists, lower case a-z: `common` (everyday words) and `valid` (every word a try may be). */
+  make: (
+    seed: number,
+    content: { common: string[]; valid: string[] },
+    settings: { time_limit_s?: number; min_len?: number; answer_list?: 'common' | 'all'; target_min?: number; target_max?: number; show_count?: boolean; reveal?: boolean } = {},
+  ) => call<HoneycombPuzzle>('honeycomb.make', { seed, settings, content }),
+  start: (puzzle: HoneycombPuzzle) => call<HoneycombState>('honeycomb.start', { puzzle }),
+  view: (puzzle: HoneycombPuzzle, state: HoneycombState) =>
+    call<{ center: string; outer: string[]; min_len: number; found: string[]; words: number | null; pangrams: number | null; finished: boolean }>('honeycomb.view', { puzzle, state }),
+  move: (puzzle: HoneycombPuzzle, state: HoneycombState, move: { word: string }, elapsedMs: number) =>
+    call<Moved<HoneycombState, { word?: string; result?: 'found' | 'already' | 'not_in_list' | 'not_a_word'; pangram?: boolean; found?: number; end: string | null; time_up?: boolean }> | Refused>(
+      'honeycomb.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: HoneycombPuzzle, state: HoneycombState) =>
+    call<{ found: string[]; words: number; pangrams: number; pangrams_found: number; end: string | null }>('honeycomb.result', { puzzle, state }),
+  reveal: (puzzle: HoneycombPuzzle, state: HoneycombState) => call<Record<string, unknown>>('honeycomb.reveal', { puzzle, state }),
+}
+
+export interface LetterCrossSlot {
+  word: string
+  row: number
+  col: number
+  dir: 'across' | 'down'
+}
+
+export interface LetterCrossPuzzle {
+  base: string
+  letters: string[]
+  width: number
+  height: number
+  slots: LetterCrossSlot[]
+  extra: string[]
+  time_limit_s: number
+}
+
+export interface LetterCrossState {
+  found: number[]
+  bonus: string[]
+  misses: number
+  finished: boolean
+  end: 'solved' | 'finish' | 'time' | null
+}
+
+export const letterCross = {
+  /** `content.words`: the list's words of 3 to 6 letters, lower case. */
+  make: (
+    seed: number,
+    content: { words: string[] },
+    settings: { time_limit_s?: number; min_words?: number; max_words?: number; max_side?: number; points_bonus?: number; bonus_max?: number } = {},
+  ) => call<LetterCrossPuzzle>('letter_cross.make', { seed, settings, content }),
+  start: (puzzle: LetterCrossPuzzle) => call<LetterCrossState>('letter_cross.start', { puzzle }),
+  view: (puzzle: LetterCrossPuzzle, state: LetterCrossState) => call<Record<string, unknown>>('letter_cross.view', { puzzle, state }),
+  /** `{word}`, or `{type: 'finish'}` to end the game. */
+  move: (puzzle: LetterCrossPuzzle, state: LetterCrossState, move: { word: string } | { type: 'finish' }, elapsedMs: number) =>
+    call<Moved<LetterCrossState, { word?: string; result?: 'found' | 'bonus' | 'already' | 'not_a_word'; slot?: number; found?: number; bonus?: number; end: string | null }> | Refused>(
+      'letter_cross.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: LetterCrossPuzzle, state: LetterCrossState) =>
+    call<{ found: number; slots: number; bonus: number; misses: number; end: string | null }>('letter_cross.result', { puzzle, state }),
+  reveal: (puzzle: LetterCrossPuzzle, state: LetterCrossState) => call<Record<string, unknown>>('letter_cross.reveal', { puzzle, state }),
+}
+
+export interface WafflePuzzle {
+  n: 5 | 7
+  rows: string[]
+  cols: string[]
+  /** The tiles when solved, row by row. */
+  solution: string[]
+  start: string[]
+  optimal: number
+  plan: [number, number][]
+  extra_swaps: number
+  show_yellow: boolean
+  lock_greens: boolean
+}
+
+export interface WaffleState {
+  letters: string[]
+  used: number
+  finished: boolean
+  solved: boolean
+  ended_ms?: number | null
+}
+
+export const waffle = {
+  /** `content.words`: the list's words (the size's letters are used). */
+  make: (
+    seed: number,
+    content: { words: string[] },
+    settings: { size?: 5 | 7; strength?: 'light' | 'medium' | 'full'; extra_swaps?: number; show_yellow?: boolean; lock_greens?: boolean } = {},
+  ) => call<WafflePuzzle>('waffle.make', { seed, settings, content }),
+  start: (puzzle: WafflePuzzle) => call<WaffleState>('waffle.start', { puzzle }),
+  view: (puzzle: WafflePuzzle, state: WaffleState) =>
+    call<{ n: number; letters: string[]; marks: string; used: number; budget: number; optimal: number; finished: boolean }>('waffle.view', { puzzle, state }),
+  /** `{swap: [i, j]}`, or `{type: 'give_up'}`. */
+  move: (puzzle: WafflePuzzle, state: WaffleState, move: { swap: [number, number] } | { type: 'give_up' }, elapsedMs: number) =>
+    call<Moved<WaffleState, { result: 'swapped' | 'solved' | 'out_of_swaps' | 'gave_up'; letters: string[]; marks: string; used: number; budget: number }> | Refused>(
+      'waffle.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** A shortest list of swaps from the scramble to the solution. */
+  solve: (puzzle: WafflePuzzle) => call<{ moves: number; plan: [number, number][] }>('waffle.solve', { puzzle }),
+  result: (puzzle: WafflePuzzle, state: WaffleState) =>
+    call<{ solved: boolean; finished: boolean; used: number; budget: number; optimal: number; wrong_at_start: number; wrong_now: number; ended_ms: number | null }>('waffle.result', { puzzle, state }),
+  reveal: (puzzle: WafflePuzzle, state: WaffleState) => call<{ rows: string[]; cols: string[]; solution: string[] }>('waffle.reveal', { puzzle, state }),
+}
+
+export interface WordSearchPuzzle {
+  size: number
+  /** The letters, row by row. */
+  grid: string
+  placed: { word: string; a: number; b: number; bonus: boolean }[]
+  theme: string
+  count: number
+  hide_list: boolean
+  time_limit_s: number
+}
+
+export interface WordSearchState {
+  found: { word: string; a: number; b: number; bonus: boolean; ms: number }[]
+  last_ms: number
+  done_ms: number | null
+  finished: boolean
+  end: 'all' | 'time' | null
+}
+
+export const wordSearch = {
+  /** `content.themes`: `{name, words}` each, the words upper case A-Z. */
+  make: (
+    seed: number,
+    content: { themes: { name: string; words: string[] }[] },
+    settings: { time_limit_s?: number; size?: number; count?: number; dirs?: 'straight' | 'diagonal' | 'all'; bonus_words?: number; theme_fill?: boolean; hide_list?: boolean } = {},
+  ) => call<WordSearchPuzzle>('word_search.make', { seed, settings, content }),
+  start: (puzzle: WordSearchPuzzle) => call<WordSearchState>('word_search.start', { puzzle }),
+  view: (puzzle: WordSearchPuzzle, state: WordSearchState) =>
+    call<{ size: number; grid: string[]; theme: string; count: number; words: string[] | null; bonus_total: number; found: { word: string; a: number; b: number; bonus: boolean }[]; finished: boolean }>(
+      'word_search.view', { puzzle, state }),
+  /** The line between the cells `a` and `b`. */
+  move: (puzzle: WordSearchPuzzle, state: WordSearchState, move: { a: number; b: number }, elapsedMs: number) =>
+    call<Moved<WordSearchState, { a?: number; b?: number; result: 'found' | 'already' | 'miss' | 'time_up'; word?: string; bonus?: boolean; found?: number; bonus_found?: number; end: string | null }> | Refused>(
+      'word_search.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: WordSearchPuzzle, state: WordSearchState) =>
+    call<{ listed: number; found: number; bonus_found: number; words: { word: string; bonus: boolean; ms: number }[]; done_ms: number | null; end: string | null }>('word_search.result', { puzzle, state }),
+  reveal: (puzzle: WordSearchPuzzle, state: WordSearchState) =>
+    call<{ theme: string; words: { word: string; a: number; b: number; bonus: boolean; found: boolean }[] }>('word_search.reveal', { puzzle, state }),
+}
