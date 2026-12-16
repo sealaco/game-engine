@@ -1,20 +1,34 @@
 """Writes the parity fixtures: the server's Python rules run on many boards, so the Rust tests can
 check the engine gives the same answers. Needs a La Promo checkout: run it from La Promo's
 apps/api with its venv, giving the path to this file:
-    PYTHONPATH=. python /path/to/game-engine/tests/make_fixtures.py
+    PYTHONPATH=. uv run python /path/to/game-engine/tests/make_fixtures.py [game ...]
+Games named on the command line are the only ones written (all of them otherwise).
 """
 
 import json
 import random
+import sys
 from pathlib import Path
 
+from app.games.base import MoveError
+from app.games.flip_arrows.game import DIRS as ARROW_DIRS, FlipArrows, expected as arrow_expected
+from app.games.flip_arrows.settings import Settings as FlipSettings
+from app.games.lone_tile.game import LoneTile
+from app.games.lone_tile.settings import Settings as LoneSettings
+from app.games.number_chain.game import NumberChain
+from app.games.number_chain.settings import Settings as ChainSettings
+from app.games.one_to_25.game import OneTo25, replay as grid_replay, solution_taps as grid_solution
+from app.games.one_to_25.settings import Settings as GridSettings
+from app.games.triples.game import Triples, find_triples
+from app.games.triples.settings import Settings as TripleSettings
 from app.games.beirut_traffic import game as traffic
 from app.games.code_breaker.game import clue as code_clue, code_space, make_secret
 from app.games.make_24 import solver as m24
 from app.games.mini_golf import course as golf
 from app.games.sprint_2048 import game as g2048
 from app.games.waterworks import game as water
-from app.games.bridges.game import build_edges, count_solutions as bridge_count, is_solved as bridges_solved, make_board as bridge_board
+from app.games.bridges.settings import Settings as BridgesSettings
+from app.games.bridges.game import Bridges, _complete as bridges_complete, _legal as bridges_legal, build_edges, count_solutions as bridge_count, is_solved as bridges_solved, make_board as bridge_board
 from app.games.cage_maths.game import _cut, _latin, _op, _tuples, is_solved as cages_solved, make_puzzle as cage_puzzle, solve as cage_solve
 from app.games.crowns.game import breaks_rule as cedar_breaks, is_solved as cedars_solved, make_puzzle as cedars_puzzle, solutions as cedar_solutions, thinness
 from app.games.crowns.settings import CedarsDay
@@ -210,6 +224,271 @@ def bridges() -> list[dict]:
             "pairs": b["crosses"],
             "tries": [{"bridges": t, "solved": bridges_solved(b, t)} for t in (sol, broken, [0] * len(sol))],
         })
+    return cases
+
+
+def bridges_play() -> list[dict]:
+    """The contract's calls on Bridges: the view and reveal Python sends, and for many answers (good,
+    broken and malformed) whether the server reads them as a board and what it counts."""
+    cases = []
+    for seed in range(30):
+        rng = random.Random(100 + seed)
+        size, max_b = 6 + seed % 5, 1 + seed % 2
+        game = Bridges(BridgesSettings(max_bridges=max_b))
+        b = bridge_board(rng, size, 8 + seed % 12, max_b)
+        links = len(b["edges"])
+        sol = list(b["solution"])
+        answers = [sol, [0] * links, sol[1:], [*sol, 0], [k + 1 for k in sol], [-1] + sol[1:], "bridges", None,
+                   [True] + sol[1:], [str(k) for k in sol], [float(k) for k in sol], {"0": 1}, [1.5] + sol[1:]]
+        for _ in range(10):
+            answers.append([rng.randrange(max_b + 1) for _ in range(links)])
+        for _ in range(6):  # the solution with a link or two changed
+            changed = list(sol)
+            for e in rng.sample(range(links), min(links, rng.randint(1, 2))):
+                changed[e] = (changed[e] + 1) % (max_b + 1)
+            answers.append(changed)
+        for x, y in b["crosses"][:3]:  # two crossing links both built
+            both = [0] * links
+            both[x] = both[y] = 1
+            answers.append(both)
+        marked = []
+        for a in answers:
+            got = game._bridges(b, a)
+            row = {"answers": a, "valid": got is not None}
+            if got is not None:
+                row.update(legal=bridges_legal(b, got), done=bridges_complete(b, got), solved=bridges_solved(b, got),
+                           built=sum(got))
+            marked.append(row)
+        taps, answers_now, after = [], [0] * links, []
+        for _ in range(60):  # taps: each link's bridges go 0, 1, .. max, 0; a link a built bridge crosses stays
+            e = rng.randrange(links) if rng.random() < 0.8 else rng.choice([x for p in b["crosses"] for x in p] or [0])
+            blocked = any((x == e and answers_now[y]) or (y == e and answers_now[x]) for x, y in b["crosses"])
+            if not blocked or answers_now[e]:
+                answers_now[e] = (answers_now[e] + 1) % (max_b + 1)
+            taps.append(e)
+            after.append({"answers": list(answers_now), "legal": bridges_legal(b, answers_now),
+                          "done": bridges_complete(b, answers_now), "solved": bridges_solved(b, answers_now)})
+            if after[-1]["solved"]:
+                break
+        needs = [n for _, _, n in b["islands"]]
+        pts = [(r, c) for r, c, _ in b["islands"]]
+        edges, crosses = build_edges(size, size, pts)
+        cases.append({"puzzle": {**b, "max_bridges": max_b}, "view": game.public_view(b, game.new_state(b, None, None)),
+                      "reveal": game.reveal(b, {}), "marked": marked, "taps": taps, "after": after,
+                      "solve": list(bridge_count(needs, edges, crosses, max_b, 2))})
+    return cases
+
+
+def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", "score")):
+    """Plays a step game through Python's own `move`: `choose(state, n)` gives each move and the
+    clock it comes at. Each step records the move, Python's answer (or the code it refused with),
+    whether the game finished, the pause taken off the clock and the view after it; two more
+    moves are tried once the game is over."""
+    state = game.new_state(content, None, None)
+    first = game.public_view(content, state)
+    out, over = [], 0
+    for n in range(steps):
+        mv, ms = choose(state, n)
+        rec = {"move": mv, "ms": ms}
+        try:
+            res = game.move(content, state, mv, ms, None)
+        except MoveError as e:
+            rec["error"] = e.code
+            out.append(rec)
+            over += state.get("finished", False)
+            if over > 2:
+                break
+            continue
+        state, response, finished = res[0], res[1], res[2]
+        view = game.public_view(content, state)
+        rec.update(
+            response={k: v for k, v in response.items() if k not in drop_response},
+            finished=finished, pause=res[3] if len(res) > 3 else 0, reshuffles=state.get("reshuffles", 0),
+            deck=state.get("deck"), table=state.get("table"),
+            view={k: v for k, v in view.items() if k not in ("score", *drop_view)},
+        )
+        out.append(rec)
+        over += finished
+        if over > 2:
+            break
+    return {"view": {k: v for k, v in first.items() if k != "score"}, "steps": out}, state
+
+
+def one_to_25_play() -> list[dict]:
+    cases = []
+    for seed in range(30):
+        rng = random.Random(500 + seed)
+        size = 3 + seed % 5
+        game = OneTo25(GridSettings(size=size, shuffle_on_tap=seed % 2 == 1, colors=seed % 3 == 0))
+        content = game.generate(seed * 7919 + 1, None, None)
+        sol, cells = grid_solution(content), size * size
+        noisy = []
+        for cell in sol:  # a wrong tap now and then before each right one
+            while rng.random() < 0.3:
+                noisy.append(rng.randrange(cells))
+            noisy.append(cell)
+        answers = [sol, sol[:-1], sol[: cells // 2], [], [*sol, 0, 1], noisy, [*noisy, 3, 3],
+                   [rng.randrange(cells) for _ in range(40)], [rng.randrange(cells) for _ in range(1000)],
+                   [cells], [-1], [0.0], [True], ["1"], None, "abc", {"a": 1}, [0] * 1001, [0, None, 1]]
+        marked = []
+        for a in answers:
+            taps = game._taps(content, a)
+            found, mistakes = grid_replay(content, taps)
+            marks, f = [], 0  # each tap's mark, walking the grid as the server does
+            for cell in taps:
+                if f == cells:
+                    marks.append("left_out")
+                elif content["layouts"][min(f, len(content["layouts"]) - 1)][cell] == f + 1:
+                    marks.append("right")
+                    f += 1
+                else:
+                    marks.append("wrong")
+            marked.append({"answers": a, "found": found, "mistakes": mistakes, "marks": marks,
+                           "valid": isinstance(a, list) and game._taps(content, a) == a})
+        cases.append({"puzzle": content, "view": game.public_view(content, {}), "solution": sol, "marked": marked})
+    return cases
+
+
+def flip_arrows_play() -> list[dict]:
+    cases = []
+    for seed in range(24):
+        rng = random.Random(900 + seed)
+        limit, yellow = (20, 40, 60, 120)[seed % 4], (0, 35, 60, 80)[seed % 4]
+        perfect = seed % 8 == 0  # points that never reach 1,000: the arrows run out
+        pts = dict(points_right=1, streak_max=0, points_wrong=0) if perfect else {}
+        game = FlipArrows(FlipSettings(time_limit_s=limit, yellow_pct=yellow, **pts))
+        content = game.generate(seed * 31 + 5, None, None)
+        arrows, clock = content["arrows"], [0]
+
+        def choose(state, n):
+            at = state["at"]
+            clock[0] += rng.randint(100, 900) if not perfect else 150
+            if not perfect and rng.random() < 0.02:
+                clock[0] += rng.choice([2000, 20000, limit * 1000 - clock[0] + rng.randint(-200, 1800)])
+            now = arrows[min(at, len(arrows) - 1)]
+            r = rng.random()
+            if perfect or r < 0.7:
+                return {"index": at, "answer": arrow_expected(now)}, clock[0]
+            if r < 0.85:
+                return {"index": at, "answer": rng.choice([d for d in ARROW_DIRS if d != arrow_expected(now)])}, clock[0]
+            if r < 0.91:
+                return {"index": at + rng.choice([-1, 1, 5]), "answer": "up"}, clock[0]
+            if r < 0.95:
+                return {"index": at, "answer": rng.choice(["sideways", 5, None, "UP"])}, clock[0]
+            return rng.choice([{"index": -1, "answer": "up"}, {"index": "x"}, {"index": True, "answer": "up"}, {}, None]), clock[0]
+
+        played, final = _drive(game, content, choose, 260 if perfect else 150, drop_view=("arrows",))
+        cases.append({"puzzle": {**content, "time_limit_s": limit}, "end": final.get("end"),
+                      "reveal": game.reveal(content, final), **played})
+    return cases
+
+
+def lone_tile_play() -> list[dict]:
+    cases = []
+    for seed in range(20):
+        rng = random.Random(1200 + seed)
+        game = LoneTile(LoneSettings(rounds=3 + seed % 6, first_pairs=2 + seed % 5))
+        content = game.generate(seed * 17 + 3, None, None)
+        clock = [0]
+
+        def choose(state, n):
+            at = state["at"]
+            board = content["rounds"][min(at, len(content["rounds"]) - 1)]
+            clock[0] += rng.randint(200, 4000)
+            r = rng.random()
+            if r < 0.4:
+                return {"round": at, "tile": board["lone"]}, clock[0]
+            if r < 0.8:
+                return {"round": at, "tile": rng.choice([k for k in range(len(board["tiles"])) if k != board["lone"]])}, clock[0]
+            if r < 0.87:
+                return {"round": at + rng.choice([-1, 1]), "tile": 0}, clock[0]
+            if r < 0.94:
+                return {"round": at, "tile": rng.choice([-1, len(board["tiles"]), "x", True, None])}, clock[0]
+            return rng.choice([{}, None, {"round": "0", "tile": 0}]), clock[0]
+
+        played, final = _drive(game, content, choose, 120)
+        taps = [{k: t[k] for k in ("round", "tile", "right", "ms")} for t in final["taps"]]
+        reveal = {"rounds": [{k: v for k, v in r.items() if k != "points"} for r in game.reveal(content, final)["rounds"]]}
+        cases.append({"puzzle": content, "taps": taps, "reveal": reveal, **played})
+    return cases
+
+
+def number_chain_play() -> list[dict]:
+    cases = []
+    for seed in range(24):
+        rng = random.Random(1500 + seed)
+        game = NumberChain(ChainSettings(
+            rounds=2 + seed % 5, steps=2 + seed % 4, grow=seed % 3 != 0, max_number=(20, 60, 100, 500)[seed % 4],
+            ops=("+-", "+-*", "+-*/")[seed % 3], step_ms=(500, 1200, 2200, 4000)[seed % 4],
+            show_chain=seed % 4 != 3, time_limit_s=(30, 90, 180, 900)[seed % 4]))
+        content = game.generate(seed * 13 + 1, None, None)
+        clock, flash = [0], [0]
+
+        def choose(state, n):
+            r = rng.random()
+            clock[0] += rng.randint(300, 20000 if r < 0.1 else 3000)
+            if not state["showing"]:
+                if r < 0.9:
+                    flash[0] = game._flash_ms(content, len(content["chains"][min(state["at"], len(content["chains"]) - 1)]["steps"]))
+                    return {"type": "next"}, clock[0]
+                return {"chain": state["at"], "answer": "5"}, clock[0]  # no chain on screen
+            chain = content["chains"][state["at"]]
+            if r < 0.8:  # about when the flash is over: a little before, on time, or late
+                clock[0] = max(clock[0], state["shown_ms"] + flash[0] + rng.choice([-2500, -1200, -900, 0, 500, 3000, 5000]))
+            right = chain["answer"]
+            wrong = right + rng.choice([-3, -1, 1, 7])
+            answers = [right, str(right), f" {right} ", wrong, str(wrong), "abc", "1234567", -1, 5.5, True, None, "", "12 3"]
+            weights = [8, 6, 2, 4, 2, 1, 1, 1, 1, 1, 1, 1, 1]
+            return rng.choice([
+                {"chain": state["at"], "answer": rng.choices(answers, weights)[0]},
+                {"chain": state["at"], "answer": right},
+                {"chain": state["at"] + 1, "answer": right},
+                {"type": "next"}, {"chain": "x"}, {},
+            ]), clock[0]
+
+        played, final = _drive(game, content, choose, 140)
+        reveal = game.reveal(content, final)
+        reveal.pop("score")
+        log = [{k: e[k] for k in ("chain", "given", "right", "value", "ms")} for e in final["log"]]
+        cases.append({"puzzle": {**content, "time_limit_s": game.settings.time_limit_s}, "log": log,
+                      "end": final["end"], "reveal": reveal, **played})
+    return cases
+
+
+def triples_play() -> list[dict]:
+    cases = []
+    for seed in range(24):
+        rng = random.Random(1800 + seed)
+        s = TripleSettings(time_limit_s=(30, 120, 300)[seed % 3], features=3 + seed % 2, table=(9, 12, 15)[seed % 3],
+                           hint_button=seed % 5 != 4, show_count=seed % 2 == 0)
+        game = Triples(s)
+        content = game.generate(seed * 101 + 9, None, None)
+        nf, clock = s.features, [0]
+
+        def choose(state, n):
+            clock[0] += rng.randint(300, 4000)
+            if rng.random() < 0.015:
+                clock[0] += rng.choice([s.time_limit_s * 1000 - clock[0] + rng.randint(-100, 1900), 30000])
+            table, r = state["table"], rng.random()
+            if r < 0.5:
+                return {"type": "pick", "slots": list(rng.choice(find_triples(table, nf)))}, clock[0]
+            if r < 0.7:
+                return {"type": "pick", "slots": rng.sample(range(len(table)), 3)}, clock[0]
+            if r < 0.8:
+                return {"type": "hint"}, clock[0]
+            if r < 0.9:
+                return rng.choice([
+                    {"type": "pick", "slots": [0, 0, 1]}, {"type": "pick", "slots": [0, 1]},
+                    {"type": "pick", "slots": [0, 1, len(table)]}, {"type": "pick", "slots": ["0", 1, 2]},
+                    {"type": "pick", "slots": [[0], 1, 2]}, {"type": "pick"}, {"type": "pick", "slots": [True, 1, 2]},
+                ]), clock[0]
+            return rng.choice([{"type": "deal"}, {}, None, {"type": 5}]), clock[0]
+
+        played, final = _drive(game, content, choose, 130)
+        cases.append({"puzzle": {**content, "hint_button": s.hint_button, "show_count": s.show_count,
+                                 "time_limit_s": s.time_limit_s},
+                      "reveal": game.reveal(content, final), "found": final["found"], "wrong": final["wrong"],
+                      "hints": final["hints"], "at_ms": final["at_ms"], "end": final["end"], **played})
     return cases
 
 
@@ -417,19 +696,30 @@ def mini_golf() -> list[dict]:
 
 
 OUT.mkdir(exist_ok=True)
-(OUT / "tube_sort.json").write_text(json.dumps(tube_sort()))
-(OUT / "light_up.json").write_text(json.dumps(light_up()))
-(OUT / "half_half.json").write_text(json.dumps(half_half()))
-(OUT / "seeds.json").write_text(json.dumps(seeds()))
-(OUT / "pipe_pairs.json").write_text(json.dumps(pipe_pairs()))
-(OUT / "trail.json").write_text(json.dumps(trail()))
-(OUT / "nonogram.json").write_text(json.dumps(nonogram()))
-(OUT / "bridges.json").write_text(json.dumps(bridges()))
-(OUT / "cage_maths.json").write_text(json.dumps(cage_maths()))
-(OUT / "safe_sweep.json").write_text(json.dumps(safe_sweep()))
-(OUT / "unjam.json").write_text(json.dumps(unjam()))
-(OUT / "waterworks.json").write_text(json.dumps(waterworks()))
-(OUT / "sprint_2048.json").write_text(json.dumps(sprint_2048()))
-(OUT / "make_24.json").write_text(json.dumps(make_24()))
-(OUT / "code_breaker.json").write_text(json.dumps(code_breaker()))
-(OUT / "mini_golf.json").write_text(json.dumps(mini_golf()))
+WRITERS = {
+    "tube_sort": tube_sort,
+    "light_up": light_up,
+    "half_half": half_half,
+    "seeds": seeds,
+    "pipe_pairs": pipe_pairs,
+    "trail": trail,
+    "nonogram": nonogram,
+    "bridges": bridges,
+    "bridges_play": bridges_play,
+    "one_to_25_play": one_to_25_play,
+    "flip_arrows_play": flip_arrows_play,
+    "lone_tile_play": lone_tile_play,
+    "number_chain_play": number_chain_play,
+    "triples_play": triples_play,
+    "cage_maths": cage_maths,
+    "safe_sweep": safe_sweep,
+    "unjam": unjam,
+    "waterworks": waterworks,
+    "sprint_2048": sprint_2048,
+    "make_24": make_24,
+    "code_breaker": code_breaker,
+    "mini_golf": mini_golf,
+}
+for name, write in WRITERS.items():
+    if not sys.argv[1:] or name in sys.argv[1:]:
+        (OUT / f"{name}.json").write_text(json.dumps(write()))

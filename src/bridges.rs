@@ -1,10 +1,17 @@
 //! Bridges (Hashi): join the islands with straight bridges (across or down, one or two between a
 //! pair) so each island has as many as its number, no two bridges cross, and every island is linked
 //! to all the others. The same rules as the server's `apps/api/app/games/bridges/game.py`
-//! (tests/parity.rs checks them against it).
+//! (tests/parity.rs and tests/contract/bridges.rs check them against it).
+//!
+//! The pattern for a game's calls (CONTRACT.md): `Settings` (La Promo's field names), `Board` the
+//! puzzle, `State`, and `impl Game for Bridges` with the contract's calls; `call` serves them.
+//! La Promo plays Bridges as a *submit* game (the app sends the bridges on each link: `check`,
+//! `result`); Mossgrid plays it tap by tap (`move`): the state is the same either way, `answers`.
 
+use crate::game::{Game, Moved, Refused, Step, arg, int_list, playing, refuse, serve};
 use crate::rng::Rng;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 const ATTEMPTS: usize = 40;
 const MAX_NODES: usize = 20_000;
@@ -302,14 +309,26 @@ fn attempt(
 /// A board: islands (row, col, number), the links that can be built, the pairs of links that
 /// cross, and the solution (bridges per link); `unique` is false when no network tried had one
 /// solution (the one with the most islands is kept).
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Board {
     pub size: usize,
     pub islands: Vec<[usize; 3]>,
     pub edges: Vec<[usize; 2]>,
     pub crosses: Vec<[usize; 2]>,
     pub solution: Vec<usize>,
+    #[serde(default = "yes")]
     pub unique: bool,
+    /// Bridges a pair may share (La Promo's content leaves it out: the settings had it).
+    #[serde(default = "two")]
+    pub max_bridges: usize,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn two() -> usize {
+    2
 }
 
 pub fn make_board(rng: &mut Rng, size: usize, islands: usize, max_b: usize) -> Board {
@@ -357,6 +376,7 @@ pub fn make_board(rng: &mut Rng, size: usize, islands: usize, max_b: usize) -> B
         crosses: pairs,
         solution: count,
         unique,
+        max_bridges: max_b,
     }
 }
 
@@ -480,4 +500,220 @@ pub fn daily(day: u32, like: u32) -> (Board, u32) {
         make_board(&mut Rng::for_level("bridges.daily", day), size, islands, 2),
         par,
     )
+}
+
+// ---------------------------------------------------------------- the contract's calls
+
+/// La Promo's settings that make a board.
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub size: usize,
+    pub islands: usize,
+    pub max_bridges: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            size: 8,
+            islands: 14,
+            max_bridges: 2,
+        }
+    }
+}
+
+/// The play: the bridges on each link (the answers a submit sends) and the taps made.
+#[derive(Serialize, Deserialize)]
+pub struct State {
+    pub answers: Vec<usize>,
+    pub moves: usize,
+}
+
+pub struct Bridges;
+
+/// The links' bridges as a well-formed answer: one per link, none above what a pair may share
+/// (what the server's `_bridges` accepts).
+fn well_formed(b: &Board, answers: &Value) -> Option<Vec<usize>> {
+    let list = int_list(answers, 0, b.max_bridges as i64, b.edges.len())?;
+    (list.len() == b.edges.len()).then(|| list.iter().map(|&k| k as usize).collect())
+}
+
+fn marks(b: &Board, built: &[usize]) -> Value {
+    json!(check(&b.islands, &b.edges, &b.crosses, built))
+}
+
+impl Game for Bridges {
+    type Settings = Settings;
+    type Puzzle = Board;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Board, String> {
+        if !(4..=12).contains(&s.size)
+            || !(1..=40).contains(&s.islands)
+            || !(1..=2).contains(&s.max_bridges)
+        {
+            return Err("size 4 to 12, islands 1 to 40, max_bridges 1 or 2".into());
+        }
+        Ok(make_board(
+            &mut Rng::new(seed),
+            s.size,
+            s.islands,
+            s.max_bridges,
+        ))
+    }
+
+    fn fits(b: &Board, state: Option<&State>) -> bool {
+        let (n, m) = (b.islands.len(), b.edges.len());
+        n > 0
+            && (1..=2).contains(&b.max_bridges)
+            && b.edges.iter().flatten().all(|&i| i < n)
+            && b.crosses.iter().flatten().all(|&e| e < m)
+            && state.is_none_or(|s| {
+                s.answers.len() == m && s.answers.iter().all(|&k| k <= b.max_bridges)
+            })
+    }
+
+    fn start(b: &Board) -> State {
+        State {
+            answers: vec![0; b.edges.len()],
+            moves: 0,
+        }
+    }
+
+    /// What Python's `public_view` sends, and the bridges built.
+    fn view(b: &Board, s: &State) -> Value {
+        json!({"size": b.size, "islands": b.islands, "edges": b.edges, "crosses": b.crosses,
+               "answers": s.answers})
+    }
+
+    /// A tap on link `{link}`: its bridges go 0 → 1 → … → `max_bridges` → 0. A link a built bridge
+    /// crosses can't take its first. The answer is `check`'s: the islands done and over, whether
+    /// no bridges cross, whether solved.
+    fn step(
+        b: &Board,
+        s: &State,
+        mv: &Value,
+        _elapsed_ms: i64,
+        _args: &Value,
+    ) -> Option<Moved<State>> {
+        Some(tap(b, s, mv))
+    }
+
+    /// Python's `score` inputs: whether the answers are a board of this puzzle's links, and the
+    /// marks (`check`'s) with the islands' numbers.
+    fn check(b: &Board, answers: &Value, _args: &Value) -> Option<Value> {
+        Some(match well_formed(b, answers) {
+            Some(built) => {
+                let mut out = marks(b, &built);
+                out["valid"] = json!(true);
+                out
+            }
+            None => {
+                json!({"valid": false, "done": [], "over": [], "legal": false, "solved": false})
+            }
+        })
+    }
+
+    /// `valid` (a board of the puzzle's links), `built` (bridges in all), `legal`, `solved`,
+    /// `islands` and the `islands_done` with exactly their number, and the `moves` tapped.
+    fn result(b: &Board, s: &State) -> Value {
+        let marks = marks(b, &s.answers);
+        json!({"valid": true, "built": s.answers.iter().sum::<usize>(), "legal": marks["legal"],
+               "solved": marks["solved"], "islands": b.islands.len(),
+               "islands_done": marks["done"].as_array().map_or(0, Vec::len), "moves": s.moves})
+    }
+
+    fn reveal(b: &Board, _s: &State) -> Value {
+        json!({"solution": b.solution})
+    }
+
+    /// A solution found from the islands' numbers alone, the taps it takes (the par: one a
+    /// bridge) and whether it is the only one (a search that ran out says no).
+    fn solve(b: &Board) -> Option<Value> {
+        let needs: Vec<usize> = b.islands.iter().map(|i| i[2]).collect();
+        let edges: Vec<Edge> = b.edges.iter().map(|&[x, y]| (x, y)).collect();
+        let mut crosses = vec![vec![]; edges.len()];
+        for &[x, y] in &b.crosses {
+            crosses[x].push(y);
+            crosses[y].push(x);
+        }
+        let (found, complete, first) = count_solutions(&needs, &edges, &crosses, b.max_bridges, 2);
+        let moves = first.as_ref().map(|s| s.iter().sum::<usize>());
+        Some(json!({"solution": first, "moves": moves, "unique": complete && found == 1}))
+    }
+}
+
+fn tap(b: &Board, s: &State, mv: &Value) -> Moved<State> {
+    playing(is_solved(&b.islands, &b.edges, &b.crosses, &s.answers))?;
+    let link = mv
+        .get("link")
+        .and_then(Value::as_u64)
+        .map(|k| k as usize)
+        .filter(|&k| k < b.edges.len())
+        .ok_or_else(|| refuse("invalid_move", "Tap one of the links."))?;
+    let answers = toggle(&b.crosses, &s.answers, link, b.max_bridges);
+    if answers == s.answers {
+        return Err(blocked());
+    }
+    let solved = is_solved(&b.islands, &b.edges, &b.crosses, &answers);
+    Ok(Step {
+        answer: marks(b, &answers),
+        state: State {
+            answers,
+            moves: s.moves + 1,
+        },
+        finished: solved,
+        pause_ms: 0,
+    })
+}
+
+fn blocked() -> Refused {
+    refuse("blocked", "A bridge already crosses that link.")
+}
+
+/// Every `bridges.*` call: the contract's, and the older ones Mossgrid's screens use (`level`,
+/// `daily`, `toggle`, and the flat forms of `make` and `check`).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    Some(match name {
+        "level" => crate::level_arg(args).map(|n| board_json(level(n))),
+        "daily" => arg(args, "day").and_then(|day| Ok(board_json(daily(day, arg(args, "like")?)))),
+        "make" if args.get("settings").is_none() => {
+            return serve::<Bridges>("make", &json!({"seed": args.get("seed"), "settings": args}));
+        }
+        "toggle" => toggle_call(args),
+        "check" if args.get("puzzle").is_none() => flat_check(args),
+        _ => return serve::<Bridges>(name, args),
+    })
+}
+
+fn board_json((b, par_s): (Board, u32)) -> Value {
+    json!({"size": b.size, "islands": b.islands, "edges": b.edges, "crosses": b.crosses,
+           "solution": b.solution, "par_s": par_s})
+}
+
+fn toggle_call(args: &Value) -> Result<Value, String> {
+    let crosses: Vec<[usize; 2]> = arg(args, "crosses")?;
+    let built: Vec<usize> = arg(args, "bridges")?;
+    let link: usize = arg(args, "link")?;
+    if link >= built.len() || crosses.iter().flatten().any(|&e| e >= built.len()) {
+        return Err("no such link".into());
+    }
+    Ok(json!(toggle(&crosses, &built, link, 2)))
+}
+
+/// `check` with the islands, links and crosses beside the bridges, not wrapped in a puzzle.
+fn flat_check(args: &Value) -> Result<Value, String> {
+    let islands: Vec<[usize; 3]> = arg(args, "islands")?;
+    let edges: Vec<[usize; 2]> = arg(args, "edges")?;
+    let crosses: Vec<[usize; 2]> = arg(args, "crosses")?;
+    let built: Vec<usize> = arg(args, "bridges")?;
+    if built.len() != edges.len()
+        || edges.iter().flatten().any(|&i| i >= islands.len())
+        || crosses.iter().flatten().any(|&e| e >= built.len())
+        || islands.is_empty()
+    {
+        return Err("one count per link".into());
+    }
+    Ok(json!(check(&islands, &edges, &crosses, &built)))
 }

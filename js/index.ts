@@ -17,6 +17,20 @@ function call<T>(fn: string, args: object = {}): T {
   return answer.ok as T
 }
 
+/** What an accepted move gives back (CONTRACT.md). */
+export interface Moved<State, Answer> {
+  state: State
+  answer: Answer
+  finished: boolean
+  /** Milliseconds to take off the game's clock (an answer showing off the clock). */
+  pause_ms: number
+}
+
+/** A move the rules refuse: the call worked, the move didn't. */
+export interface Refused {
+  error: { code: string; message: string }
+}
+
 /** A tube lists its layers (colours 0..6) from the bottom. */
 export type Tubes = number[][]
 export type Stars = 1 | 2 | 3
@@ -180,6 +194,36 @@ export interface BridgesLevel {
   par_s: number
 }
 
+/** La Promo's field names; what is left out takes La Promo's default. */
+export interface BridgesSettings {
+  size?: number
+  islands?: number
+  max_bridges?: number
+}
+
+export interface BridgesPuzzle extends Omit<BridgesLevel, 'par_s'> {
+  /** The board has one solution (false: the best of the networks tried). */
+  unique: boolean
+  /** Bridges a pair of islands may share. */
+  max_bridges: number
+}
+
+/** The bridges on each link (the answers a submit sends) and the taps made. */
+export interface BridgesState {
+  answers: number[]
+  moves: number
+}
+
+export interface BridgesMarks {
+  /** Islands with exactly their number. */
+  done: number[]
+  /** Islands over it. */
+  over: number[]
+  /** No two built bridges cross. */
+  legal: boolean
+  solved: boolean
+}
+
 export const bridges = {
   level: (level: number) => call<BridgesLevel>('bridges.level', { level }),
   /** The board for a day (days since 1970), as big as level `like`'s. */
@@ -189,7 +233,25 @@ export const bridges = {
     call<number[]>('bridges.toggle', { crosses: b.crosses, bridges: built, link }),
   /** Islands with exactly their number, islands over it, and whether solved. */
   check: (b: Pick<BridgesLevel, 'islands' | 'edges' | 'crosses'>, built: number[]) =>
-    call<{ done: number[]; over: number[]; legal: boolean; solved: boolean }>('bridges.check', { islands: b.islands, edges: b.edges, crosses: b.crosses, bridges: built }),
+    call<BridgesMarks>('bridges.check', { islands: b.islands, edges: b.edges, crosses: b.crosses, bridges: built }),
+  // The contract's calls (CONTRACT.md): the same puzzle for the server and every app.
+  make: (seed: number, settings: BridgesSettings = {}) => call<BridgesPuzzle>('bridges.make', { seed, settings }),
+  start: (puzzle: BridgesPuzzle) => call<BridgesState>('bridges.start', { puzzle }),
+  view: (puzzle: BridgesPuzzle, state: BridgesState) =>
+    call<Pick<BridgesPuzzle, 'size' | 'islands' | 'edges' | 'crosses'> & { answers: number[] }>('bridges.view', { puzzle, state }),
+  /** A tap on link `link`: refused (`invalid_move`, `blocked`, `game_finished`) or the new state with its marks. */
+  move: (puzzle: BridgesPuzzle, state: BridgesState, link: number) =>
+    call<Moved<BridgesState, BridgesMarks>>('bridges.move', { puzzle, state, move: { link } }),
+  /** Whether the answers are a board of the puzzle's links (`valid`) and what they make. */
+  checkAnswers: (puzzle: BridgesPuzzle, answers: number[]) =>
+    call<BridgesMarks & { valid: boolean }>('bridges.check', { puzzle, answers }),
+  result: (puzzle: BridgesPuzzle, state: BridgesState) =>
+    call<{ valid: boolean; built: number; legal: boolean; solved: boolean; islands: number; islands_done: number; moves: number }>(
+      'bridges.result', { puzzle, state }),
+  reveal: (puzzle: BridgesPuzzle, state: BridgesState) => call<{ solution: number[] }>('bridges.reveal', { puzzle, state }),
+  /** A solution found from the numbers, the taps it takes (the par) and whether it is the only one. */
+  solve: (puzzle: BridgesPuzzle) =>
+    call<{ solution: number[] | null; moves: number | null; unique: boolean }>('bridges.solve', { puzzle }),
 }
 
 export interface Cage {
@@ -982,4 +1044,220 @@ export const brickJam = {
   slide: (b: JamBoard, bricks: JamBrick[], out: number, move: JamMove) =>
     call<JamSlid | null>('brick_jam.slide', { ...jamBoard(b), bricks, out, move }),
   stars: (par: number, moves: number) => call<Stars>('brick_jam.stars', { par, moves }),
+}
+
+// ---------------------------------------------------------------- games with the contract's calls (CONTRACT.md)
+
+/** 1 to 25 (a submit game): La Promo's content as it is. */
+export interface OneTo25Puzzle {
+  size: number
+  shuffle: boolean
+  /** `layouts[k][cell]` is the number on that cell once `k` numbers are found. */
+  layouts: number[][]
+  tints: number[] | null
+}
+
+export interface OneTo25Marks {
+  /** The answers are a list of the grid's cells (else they count as no taps). */
+  valid: boolean
+  /** Each tap: found the next number, didn't, or came after the last number. */
+  taps: ('right' | 'wrong' | 'left_out')[]
+  numbers: number
+  found: number
+  mistakes: number
+  solved: boolean
+}
+
+export const oneTo25 = {
+  make: (seed: number, settings: { size?: number; shuffle_on_tap?: boolean; colors?: boolean } = {}) =>
+    call<OneTo25Puzzle>('one_to_25.make', { seed, settings }),
+  start: (puzzle: OneTo25Puzzle) => call<{ answers: number[] }>('one_to_25.start', { puzzle }),
+  view: (puzzle: OneTo25Puzzle, state: { answers: unknown }) => call<OneTo25Puzzle>('one_to_25.view', { puzzle, state }),
+  /** The cells tapped, in order, marked one by one. */
+  check: (puzzle: OneTo25Puzzle, answers: number[]) => call<OneTo25Marks>('one_to_25.check', { puzzle, answers }),
+  result: (puzzle: OneTo25Puzzle, state: { answers: unknown }) =>
+    call<Omit<OneTo25Marks, 'valid' | 'taps'>>('one_to_25.result', { puzzle, state }),
+  /** The cells that solve the grid, in order. */
+  solve: (puzzle: OneTo25Puzzle) => call<{ solution: number[]; moves: number }>('one_to_25.solve', { puzzle }),
+}
+
+export type FlipDir = 'up' | 'right' | 'down' | 'left'
+
+export interface FlipArrowsPuzzle {
+  arrows: { dir: FlipDir; yellow: boolean }[]
+  time_limit_s: number
+}
+
+export interface FlipArrowsState {
+  at: number
+  streak: number
+  best_streak: number
+  right: number
+  wrong: number
+  /** Each answer: [the clock, 1 right | 0 wrong]. */
+  log: [number, number][]
+  finished: boolean
+  end: 'arrows' | 'time' | null
+}
+
+export const flipArrows = {
+  make: (seed: number, settings: { time_limit_s?: number; yellow_pct?: number } = {}) =>
+    call<FlipArrowsPuzzle>('flip_arrows.make', { seed, settings }),
+  start: (puzzle: FlipArrowsPuzzle) => call<FlipArrowsState>('flip_arrows.start', { puzzle }),
+  view: (puzzle: FlipArrowsPuzzle, state: FlipArrowsState) =>
+    call<Omit<FlipArrowsState, 'best_streak' | 'log'> & Pick<FlipArrowsPuzzle, 'arrows'>>('flip_arrows.view', { puzzle, state }),
+  /** Answer the arrow `index`. A game the points end at 1,000 is over though `finished` says no. */
+  move: (puzzle: FlipArrowsPuzzle, state: FlipArrowsState, move: { index: number; answer: FlipDir }, elapsedMs: number) =>
+    call<Moved<FlipArrowsState, { index: number; result?: 'right' | 'wrong'; streak?: number; time_up?: true; end?: string }> | Refused>(
+      'flip_arrows.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: FlipArrowsPuzzle, state: FlipArrowsState) =>
+    call<{ right: number; wrong: number; answers: number; best_streak: number; end: string | null; log: [number, number][] }>(
+      'flip_arrows.result', { puzzle, state }),
+  reveal: (puzzle: FlipArrowsPuzzle, state: FlipArrowsState) =>
+    call<{ right: number; wrong: number; best_streak: number }>('flip_arrows.reveal', { puzzle, state }),
+}
+
+export interface LoneTile {
+  shape: string
+  color: string
+  /** Degrees. */
+  turn: number
+  /** % of its cell. */
+  size: number
+}
+
+export interface LoneTilePuzzle {
+  rounds: { tiles: LoneTile[]; lone: number }[]
+}
+
+export interface LoneTileTap {
+  round: number
+  tile: number
+  right: boolean
+  /** Milliseconds since its round was served. */
+  ms: number
+}
+
+export interface LoneTileState {
+  at: number
+  shown_ms: number
+  taps: LoneTileTap[]
+  finished: boolean
+}
+
+export interface LoneTileRound {
+  index: number
+  tiles: LoneTile[]
+  /** The wrong taps so far on this board. */
+  wrong: number[]
+  shown_ms: number
+}
+
+export const loneTile = {
+  make: (seed: number, settings: { rounds?: number; first_pairs?: number } = {}) =>
+    call<LoneTilePuzzle>('lone_tile.make', { seed, settings }),
+  start: (puzzle: LoneTilePuzzle) => call<LoneTileState>('lone_tile.start', { puzzle }),
+  view: (puzzle: LoneTilePuzzle, state: LoneTileState) =>
+    call<{ count: number; position: number; round: LoneTileRound | null; misses: number; finished: boolean }>(
+      'lone_tile.view', { puzzle, state }),
+  /** A tap on tile `tile` of round `round`; a right one pauses the clock `pause_ms` while it flashes. */
+  move: (puzzle: LoneTilePuzzle, state: LoneTileState, move: { round: number; tile: number }, elapsedMs: number) =>
+    call<Moved<LoneTileState, LoneTileTap & { lone: number | null; finished: boolean; reveal_ms: number; next: LoneTileRound | null }> | Refused>(
+      'lone_tile.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: LoneTilePuzzle, state: LoneTileState) =>
+    call<{ rounds: number; found: number; misses: number; taps: LoneTileTap[] }>('lone_tile.result', { puzzle, state }),
+  reveal: (puzzle: LoneTilePuzzle, state: LoneTileState) =>
+    call<{ rounds: { index: number; tiles: number; lone: { shape: string; color: string }; found: boolean; misses: number }[] }>(
+      'lone_tile.reveal', { puzzle, state }),
+}
+
+export interface ChainStep {
+  /** `+`, `−`, `×` or `÷`. */
+  op: string
+  k: number
+  /** The running total after it. */
+  value: number
+}
+
+export interface NumberChainPuzzle {
+  chains: { start: number; steps: ChainStep[]; answer: number }[]
+  step_ms: number
+  show_chain: boolean
+  time_limit_s: number
+}
+
+export interface ChainAnswered {
+  chain: number
+  given: number
+  right: boolean
+  value: number
+  ms: number
+}
+
+export interface NumberChainState {
+  at: number
+  showing: boolean
+  shown_ms: number | null
+  answered_ms: number | null
+  log: ChainAnswered[]
+  finished: boolean
+  end: 'done' | 'time' | null
+}
+
+export const numberChain = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; rounds?: number; steps?: number; grow?: boolean; max_number?: number; ops?: string; step_ms?: number; show_chain?: boolean } = {},
+  ) => call<NumberChainPuzzle>('number_chain.make', { seed, settings }),
+  start: (puzzle: NumberChainPuzzle) => call<NumberChainState>('number_chain.start', { puzzle }),
+  view: (puzzle: NumberChainPuzzle, state: NumberChainState) =>
+    call<{ chains: number[]; at: number; chain: { index: number; steps: number } | null; answers: Omit<ChainAnswered, 'ms'>[]; step_ms: number; finished: boolean; end: string | null }>(
+      'number_chain.view', { puzzle, state }),
+  /** `{type: 'next'}` serves the next chain (its steps in the answer); `{chain, answer}` answers it. */
+  move: (puzzle: NumberChainPuzzle, state: NumberChainState, move: { type: 'next' } | { chain: number; answer: string | number }, elapsedMs: number) =>
+    call<Moved<NumberChainState, Record<string, unknown>> | Refused>('number_chain.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: NumberChainPuzzle, state: NumberChainState) =>
+    call<{ chains: number; lengths: number[]; right: number; answers: ChainAnswered[]; end: string | null }>('number_chain.result', { puzzle, state }),
+  reveal: (puzzle: NumberChainPuzzle, state: NumberChainState) => call<{ chains: Record<string, unknown>[] }>('number_chain.reveal', { puzzle, state }),
+}
+
+export interface TriplesPuzzle {
+  /** The seed as text: a 64-bit number loses digits in a browser. */
+  seed: string
+  features: 3 | 4
+  base: number
+  deck: number[]
+  hint_button: boolean
+  show_count: boolean
+  time_limit_s: number
+}
+
+export interface TriplesState {
+  table: number[]
+  deck: number[]
+  reshuffles: number
+  found: number
+  wrong: number
+  hints: number
+  hint_level: number
+  at_ms: number[]
+  finished: boolean
+  end: 'time' | null
+}
+
+export const triples = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; features?: 3 | 4; table?: 9 | 12 | 15; hint_button?: boolean; show_count?: boolean } = {},
+  ) => call<TriplesPuzzle>('triples.make', { seed, settings }),
+  start: (puzzle: TriplesPuzzle) => call<TriplesState>('triples.start', { puzzle }),
+  view: (puzzle: TriplesPuzzle, state: TriplesState) =>
+    call<{ features: number; base: number; table: number[]; deck_left: number; found: number; wrong: number; hints: number; lit: number[]; count: number | null; finished: boolean }>(
+      'triples.view', { puzzle, state }),
+  move: (puzzle: TriplesPuzzle, state: TriplesState, move: { type: 'pick'; slots: [number, number, number] } | { type: 'hint' }, elapsedMs: number) =>
+    call<Moved<TriplesState, Record<string, unknown>> | Refused>('triples.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: TriplesPuzzle, state: TriplesState) =>
+    call<{ found: number; wrong: number; hints: number; picks: number; at_ms: number[]; end: string | null }>('triples.result', { puzzle, state }),
+  reveal: (puzzle: TriplesPuzzle, state: TriplesState) =>
+    call<{ found: number; wrong: number; hints: number; fastest_ms: number | null; average_ms: number | null }>('triples.reveal', { puzzle, state }),
 }

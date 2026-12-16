@@ -9,18 +9,23 @@ pub mod bridges;
 pub mod cage_maths;
 pub mod code_breaker;
 pub mod dominoes;
+pub mod flip_arrows;
 pub mod futoshiki;
+pub mod game;
 pub mod half_half;
 pub mod hitori;
 pub mod kakuro;
 pub mod light_toggle;
 pub mod light_up;
+pub mod lone_tile;
 pub mod make_24;
 pub mod mini_golf;
 pub mod mirrors;
 pub mod mosaic;
 pub mod nonogram;
+pub mod number_chain;
 pub mod nut_sort;
+pub mod one_to_25;
 pub mod pipe_pairs;
 #[cfg(feature = "python")]
 mod python;
@@ -34,6 +39,7 @@ pub mod sprint_2048;
 pub mod sudoku;
 pub mod tents;
 pub mod trail;
+pub mod triples;
 pub mod tube_sort;
 pub mod unjam;
 pub mod waterworks;
@@ -58,7 +64,7 @@ fn arg<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T, Str
         .map_err(|e| format!("bad `{key}`: {e}"))
 }
 
-fn level_arg(args: &Value) -> Result<u32, String> {
+pub(crate) fn level_arg(args: &Value) -> Result<u32, String> {
     let level: u32 = arg(args, "level")?;
     if (1..=LEVELS).contains(&level) {
         Ok(level)
@@ -390,7 +396,25 @@ fn jam_board(args: &Value) -> Result<(brick_jam::Board, Vec<brick_jam::Brick>, u
     }
 }
 
+/// The games that follow CONTRACT.md: each one's calls, by the game's name.
+fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, String>> {
+    match game {
+        "bridges" => bridges::call(call, args),
+        "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
+        "lone_tile" => game::serve::<lone_tile::LoneTile>(call, args),
+        "number_chain" => game::serve::<number_chain::NumberChain>(call, args),
+        "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),
+        "triples" => game::serve::<triples::Triples>(call, args),
+        _ => None,
+    }
+}
+
 fn run(name: &str, args: &Value) -> Result<Value, String> {
+    if let Some((game, call)) = name.split_once('.') {
+        if let Some(answer) = contract_call(game, call, args) {
+            return answer;
+        }
+    }
     Ok(match name {
         "levels" => json!(LEVELS),
         "tube_sort.level" => {
@@ -591,57 +615,6 @@ fn run(name: &str, args: &Value) -> Result<Value, String> {
                 return Err("grid must be rows × columns".into());
             }
             json!(nonogram::check(&rows, &cols, &grid))
-        }
-        "bridges.level" => {
-            let (b, par_s) = bridges::level(level_arg(args)?);
-            json!({"size": b.size, "islands": b.islands, "edges": b.edges, "crosses": b.crosses, "solution": b.solution, "par_s": par_s})
-        }
-        "bridges.daily" => {
-            let (b, par_s) = bridges::daily(arg(args, "day")?, arg(args, "like")?);
-            json!({"size": b.size, "islands": b.islands, "edges": b.edges, "crosses": b.crosses, "solution": b.solution, "par_s": par_s})
-        }
-        "bridges.make" => {
-            // A board from a seed, as the server's `generate` draws it.
-            let (size, islands, max_b): (usize, usize, usize) = (
-                arg(args, "size")?,
-                arg(args, "islands")?,
-                arg(args, "max_bridges")?,
-            );
-            if !(4..=12).contains(&size)
-                || !(1..=40).contains(&islands)
-                || !(1..=2).contains(&max_b)
-            {
-                return Err("size 4 to 12, islands 1 to 40, max_bridges 1 or 2".into());
-            }
-            json!(bridges::make_board(
-                &mut Rng::new(arg(args, "seed")?),
-                size,
-                islands,
-                max_b
-            ))
-        }
-        "bridges.toggle" => {
-            let crosses: Vec<[usize; 2]> = arg(args, "crosses")?;
-            let built: Vec<usize> = arg(args, "bridges")?;
-            let link: usize = arg(args, "link")?;
-            if link >= built.len() || crosses.iter().flatten().any(|&e| e >= built.len()) {
-                return Err("no such link".into());
-            }
-            json!(bridges::toggle(&crosses, &built, link, 2))
-        }
-        "bridges.check" => {
-            let islands: Vec<[usize; 3]> = arg(args, "islands")?;
-            let edges: Vec<[usize; 2]> = arg(args, "edges")?;
-            let crosses: Vec<[usize; 2]> = arg(args, "crosses")?;
-            let built: Vec<usize> = arg(args, "bridges")?;
-            if built.len() != edges.len()
-                || edges.iter().flatten().any(|&i| i >= islands.len())
-                || crosses.iter().flatten().any(|&e| e >= built.len())
-                || islands.is_empty()
-            {
-                return Err("one count per link".into());
-            }
-            json!(bridges::check(&islands, &edges, &crosses, &built))
         }
         "cage_maths.level" => {
             let (p, par_s) = cage_maths::level(level_arg(args)?);

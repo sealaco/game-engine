@@ -1,0 +1,221 @@
+//! The contract (CONTRACT.md) in code. A game implements `Game`; `serve::<G>` answers its calls
+//! (`make`, `start`, `view`, `move`, `check`, `result`, `reveal`, `solve`, `hint`) from JSON, so
+//! the parsing, the state checks and the answer shapes are written once. `src/bridges.rs` is the
+//! pattern to copy.
+
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+
+/// A move the rules refuse: a code the caller can act on and a sentence for the player. It comes
+/// back as `{error: {code, message}}` inside the answer: the call itself worked.
+#[derive(Debug)]
+pub struct Refused {
+    pub code: &'static str,
+    pub message: String,
+}
+
+pub fn refuse(code: &'static str, message: impl Into<String>) -> Refused {
+    Refused {
+        code,
+        message: message.into(),
+    }
+}
+
+/// The state's gate: no move once the game is over.
+pub fn playing(finished: bool) -> Result<(), Refused> {
+    if finished {
+        Err(refuse("game_finished", "This game is over."))
+    } else {
+        Ok(())
+    }
+}
+
+/// What an accepted move gives back.
+pub struct Step<S> {
+    pub state: S,
+    /// What the screen needs to answer the move (never a secret the move didn't earn).
+    pub answer: Value,
+    pub finished: bool,
+    /// Milliseconds the caller takes off the game's clock (an answer showing off the clock).
+    pub pause_ms: i64,
+}
+
+pub type Moved<S> = Result<Step<S>, Refused>;
+
+pub trait Game {
+    /// La Promo's settings, by its field names; what a field leaves out takes La Promo's default.
+    /// Only the fields the rules use: points, clocks of the whole game and the CRM's words stay
+    /// with the caller.
+    type Settings: DeserializeOwned + Default;
+    /// The puzzle with its secrets: everything the rules need from `make` on, settings included.
+    type Puzzle: Serialize + DeserializeOwned;
+    type State: Serialize + DeserializeOwned;
+
+    /// The puzzle from a seed, the settings and the caller's `content` (a word list, a bank of
+    /// sets: whatever the engine can't hold). Same seed, same puzzle.
+    fn make(seed: u64, settings: &Self::Settings, content: &Value) -> Result<Self::Puzzle, String>;
+    fn start(puzzle: &Self::Puzzle) -> Self::State;
+    /// What the player may see: no secrets.
+    fn view(puzzle: &Self::Puzzle, state: &Self::State) -> Value;
+    /// Raw facts for the caller's scoring: never points.
+    fn result(puzzle: &Self::Puzzle, state: &Self::State) -> Value;
+    /// The end card's data (the answers).
+    fn reveal(puzzle: &Self::Puzzle, state: &Self::State) -> Value;
+
+    /// Whether the puzzle (and state) a caller sent are well formed: indices in range, lists as
+    /// long as the puzzle says. Checked before any call uses them.
+    fn fits(_puzzle: &Self::Puzzle, _state: Option<&Self::State>) -> bool {
+        true
+    }
+
+    /// A step game's move. `args` is the whole call, for what a game takes beside the move.
+    /// None: the game has no step moves.
+    fn step(
+        _puzzle: &Self::Puzzle,
+        _state: &Self::State,
+        _mv: &Value,
+        _elapsed_ms: i64,
+        _args: &Value,
+    ) -> Option<Moved<Self::State>> {
+        None
+    }
+
+    /// A submit game's answers, marked item by item. None: the game has no such call.
+    fn check(_puzzle: &Self::Puzzle, _answers: &Value, _args: &Value) -> Option<Value> {
+        None
+    }
+
+    /// A solution and its fewest moves, where the game has a solver. None: no solver.
+    fn solve(_puzzle: &Self::Puzzle) -> Option<Value> {
+        None
+    }
+
+    /// A hint's content: the state with it recorded, and what to show. What a hint costs, when it
+    /// unlocks and how many are allowed are the caller's. None: the game has no hints.
+    fn hint(
+        _puzzle: &Self::Puzzle,
+        _state: &Self::State,
+        _key: &str,
+        _args: &Value,
+    ) -> Option<Result<(Self::State, Value), Refused>> {
+        None
+    }
+}
+
+/// A call's argument, parsed.
+pub fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
+    serde_json::from_value(args.get(key).cloned().unwrap_or(Value::Null))
+        .map_err(|e| format!("bad `{key}`: {e}"))
+}
+
+fn puzzle_arg<G: Game>(args: &Value) -> Result<G::Puzzle, String> {
+    let puzzle: G::Puzzle = arg(args, "puzzle")?;
+    if G::fits(&puzzle, None) {
+        Ok(puzzle)
+    } else {
+        Err("bad `puzzle`: it doesn't hold together".into())
+    }
+}
+
+fn both_args<G: Game>(args: &Value) -> Result<(G::Puzzle, G::State), String> {
+    let puzzle: G::Puzzle = arg(args, "puzzle")?;
+    let state: G::State = arg(args, "state")?;
+    if G::fits(&puzzle, Some(&state)) {
+        Ok((puzzle, state))
+    } else {
+        Err("bad `state`: it doesn't fit the puzzle".into())
+    }
+}
+
+/// The game's call `name` (`make`, `view`…) on `args`; None when the game doesn't offer it.
+pub fn serve<G: Game>(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    match name {
+        "make" => Some(make::<G>(args)),
+        "start" => Some(puzzle_arg::<G>(args).map(|p| json!(G::start(&p)))),
+        "view" => Some(both_args::<G>(args).map(|(p, s)| G::view(&p, &s))),
+        "result" => Some(both_args::<G>(args).map(|(p, s)| G::result(&p, &s))),
+        "reveal" => Some(both_args::<G>(args).map(|(p, s)| G::reveal(&p, &s))),
+        "move" => step::<G>(args),
+        "check" => match puzzle_arg::<G>(args) {
+            Ok(p) => G::check(&p, args.get("answers").unwrap_or(&Value::Null), args).map(Ok),
+            Err(e) => Some(Err(e)),
+        },
+        "solve" => match puzzle_arg::<G>(args) {
+            Ok(p) => G::solve(&p).map(Ok),
+            Err(e) => Some(Err(e)),
+        },
+        "hint" => hint::<G>(args),
+        _ => None,
+    }
+}
+
+fn make<G: Game>(args: &Value) -> Result<Value, String> {
+    let seed: u64 = arg(args, "seed")?;
+    let settings: G::Settings = match args.get("settings") {
+        None | Some(Value::Null) => G::Settings::default(),
+        Some(s) => serde_json::from_value(s.clone()).map_err(|e| format!("bad `settings`: {e}"))?,
+    };
+    let content = args.get("content").unwrap_or(&Value::Null);
+    G::make(seed, &settings, content).map(|p| json!(p))
+}
+
+fn step<G: Game>(args: &Value) -> Option<Result<Value, String>> {
+    let (puzzle, state) = match both_args::<G>(args) {
+        Ok(both) => both,
+        Err(e) => return Some(Err(e)),
+    };
+    let elapsed_ms = match args.get("elapsed_ms") {
+        None | Some(Value::Null) => 0,
+        Some(v) => match v.as_i64() {
+            Some(ms) => ms,
+            None => {
+                return Some(Err(
+                    "bad `elapsed_ms`: a whole number of milliseconds".into()
+                ));
+            }
+        },
+    };
+    let mv = args.get("move").unwrap_or(&Value::Null);
+    let moved = G::step(&puzzle, &state, mv, elapsed_ms, args)?;
+    Some(Ok(match moved {
+        Ok(s) => {
+            json!({"state": s.state, "answer": s.answer, "finished": s.finished, "pause_ms": s.pause_ms})
+        }
+        Err(r) => json!({"error": {"code": r.code, "message": r.message}}),
+    }))
+}
+
+fn hint<G: Game>(args: &Value) -> Option<Result<Value, String>> {
+    let (puzzle, state) = match both_args::<G>(args) {
+        Ok(both) => both,
+        Err(e) => return Some(Err(e)),
+    };
+    let key: String = match arg(args, "key") {
+        Ok(k) => k,
+        Err(e) => return Some(Err(e)),
+    };
+    let given = G::hint(&puzzle, &state, &key, args)?;
+    Some(Ok(match given {
+        Ok((state, hint)) => json!({"state": state, "hint": hint}),
+        Err(r) => json!({"error": {"code": r.code, "message": r.message}}),
+    }))
+}
+
+// ---------------------------------------------------------------- reading a move like La Promo's kit
+
+/// `value` as a list of whole numbers in `lo..=hi`, at most `max_len` of them; None when it isn't
+/// one (La Promo's `kit.int_list`: a number that isn't whole, a bool or a text is not a number).
+pub fn int_list(value: &Value, lo: i64, hi: i64, max_len: usize) -> Option<Vec<i64>> {
+    let list = value.as_array()?;
+    if list.len() > max_len {
+        return None;
+    }
+    list.iter()
+        .map(|v| v.as_i64().filter(|n| (lo..=hi).contains(n)))
+        .collect()
+}
+
+/// `value` as a whole number in `lo..=hi` (`kit.is_int`).
+pub fn whole(value: Option<&Value>, lo: i64, hi: i64) -> Option<i64> {
+    value?.as_i64().filter(|n| (lo..=hi).contains(n))
+}
