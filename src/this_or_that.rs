@@ -251,6 +251,7 @@ impl Game for ThisOrThat {
             && state.is_none_or(|s| {
                 ["choose", "quiz", "reveal", "done"].contains(&s.phase.as_str())
                     && (s.finished || s.at < p.pairs.len())
+                    && (s.phase != "reveal" || s.at + 1 < p.pairs.len())
                     && s.at <= p.pairs.len()
                     && s.answers.len() <= p.pairs.len()
                     && s.answers

@@ -238,7 +238,7 @@ impl Game for Ballpark {
         !p.numbers.is_empty()
             && p.clock_s > 0
             && p.zero_at > 1.0
-            && p.zero_at.is_finite()
+            && p.zero_at <= 1000.0
             && p.numbers.iter().all(|i| parse_text(&i.answer).is_some())
             && state.is_none_or(|s| {
                 s.fits(p.numbers.len()) && s.answers.iter().all(|e| e.index < p.numbers.len())

@@ -143,3 +143,27 @@ fn days_are_checked_against_the_cards_as_they_are_now() {
         "{seen:?}"
     );
 }
+
+#[test]
+fn a_state_that_does_not_fit_the_puzzle_is_a_malformed_call() {
+    let p = fixture("this_or_that_play")["plays"][0]["puzzle"].clone();
+    let n = p["pairs"].as_array().unwrap().len();
+    let start = ok("this_or_that.start", json!({"puzzle": p}));
+    for change in [
+        json!({"at": n}),
+        json!({"phase": "reveal"}),
+        json!({"phase": "quiz"}),
+        json!({"phase": "later"}),
+        json!({"phase": "reveal", "at": n - 1, "answers": [{"pos": n - 1, "left": "a", "right": "b", "side": 0, "card": "a", "type": "R",
+                "choose_ms": 1, "result": "right", "answer": true, "quiz_ms": 1}]}),
+    ] {
+        let mut state = start.clone();
+        for (k, v) in change.as_object().unwrap() {
+            state[k] = v.clone();
+        }
+        assert!(
+            fails("this_or_that.view", json!({"puzzle": p, "state": state})),
+            "{change}"
+        );
+    }
+}

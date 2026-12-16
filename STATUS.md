@@ -6,11 +6,11 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 
 | Game | Kind | La Promo | Mossgrid | Rules | Server calls | Matches La Promo |
 | --- | --- | --- | --- | --- | --- | --- |
-| a_day_as | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| a_day_as | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | anagram_rush | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | arrow_escape | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
 | bac_sprint | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| ballpark | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| ballpark | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | beirut_traffic (`unjam.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | block_fill | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | brick_jam | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
@@ -20,25 +20,25 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | code_breaker | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | color_clash | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | crowns (`seeds.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
-| daily_quiz | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| daily_quiz | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | dominoes | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| emoji_says | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| emoji_says | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | equation | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | flip_arrows | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | futoshiki | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| globle | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| globle | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | go_no_go | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| groups | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| guess_major | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| guess_place | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| guess_the_year | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| higher_lower | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| groups | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| guess_major | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| guess_place | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| guess_the_year | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| higher_lower | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | hitori | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | honeycomb | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | in_order | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | kakuro | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | keep_track | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| lebanon_guessr | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| lebanon_guessr | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | letter_cross | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | liftoff | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | light_toggle | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
@@ -58,7 +58,7 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | nut_sort | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | odd_one_out | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | one_to_25 | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| pin_it | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| pin_it | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | pipe_pairs | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | pixel_art (`nonogram.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | rectangles | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
@@ -66,22 +66,22 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
 | signal | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | skyscrapers | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| sound_guess | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
-| spot_difference | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| sound_guess | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| spot_difference | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | sprint_2048 | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | sudoku | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | sun_moon (`half_half.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | tents | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| this_or_that | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| this_or_that | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | trace | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | trail | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | triples | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | tube_sort | puzzle/word | ✓ | ✓ | ✓ | part | ✓ |
-| two_truths | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| two_truths | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | waffle | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | waterworks | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
 | what_comes_next | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| word_of_the_day | quiz/content | ✓ | – | ✗ | ✗ | ✗ |
+| word_of_the_day | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | word_search | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 
 ## The games on the contract
@@ -122,6 +122,23 @@ numbers). **Stays with the caller**: what La Promo's Python does that is not the
 | n_back | step | – | `n`, `trials`, `interval`, `show_ms` (how long a stimulus stays: La Promo's `shown_ms()`), `stimuli`, `feedback`, `time_limit_s` | points (per channel the share of matches caught less the share of false alarms), `fast_play` | `n_back_play`: 18 games, 704 moves (La Promo's N-Back has none of the beyond-play hooks) |
 | number_recall | step, `timing` | optional `{first, last, roles}`: the names and trades the contacts are made of | `show_ms` with each card, `time_limit_s` | points (a card's, shared by its digits), `fast_play` | `number_recall_play`: 20 games, 300 moves, 10 flagged by `timing` |
 | signal | step, `waits`, `timing` | – (`settings.level`: the level the day plays) | `time_limit_s` | which level each weekday plays, points (a round's, shared by its digits), `fast_play` | `signal_play`: 18 games, 201 moves, `waits` before each, 6 flagged by `timing` |
+| emoji_says | step, `hint` (`fifty`), `hints`, `copy`, `issues` | the day: `{puzzles: [{id, emoji, category, difficulty, choices, answer, fifty}], relaxed}` | `clock_s` | which puzzles play on which day (weekday row, no-repeat window, pins, the choices' and the hint's seeded order), points (a right pick's and its speed bonus, a wrong one's cost), the hints' cost and most | `emoji_says_play`: 24 days, 392 moves, 37 hints, `hints` at every step, 30 days checked by `issues` |
+| two_truths | step, `hint` (`one_truth`), `hints`, `copy`, `issues` | the day: `{rounds: [{id, category, difficulty, statements, lie, truth_hint, why, source}], relaxed}` | `clock_s` | as Emoji Says | `two_truths_play`: 24 days, 336 moves, 22 hints, `hints` at every step, 30 days checked by `issues` |
+| ballpark | step, `copy`, `issues` | the day: `{numbers: [{id, question, answer, unit, fact, category, difficulty}], relaxed}` (answers as text, 2 decimals at most) | `clock_s`, `zero_at` | which numbers play on which day, points (closeness's and the speed bonus); the share of the points a guess earns (`share`, percent, La Promo's `zero_at` curve) and how many times off (`times`) are the engine's | `ballpark_play`: 24 days, 363 moves, 647 guesses against answers for `times`, `share` and the rounding, 30 days checked by `issues` |
+| guess_the_year | step, `issues` | the day: `{lo, hi, events: [{id, category, year, text, fun, difficulty}], relaxed}` | `clock_s` (0: no clock an event), `full_years` | which events play on which day, points (the curve by the years off, flat or by the event's age: `off` and `full` are the facts) | `guess_the_year_play`: 24 days, 421 moves, 30 days checked by `issues` |
+| sound_guess | step (`play`, `next`), `copy`, `issues` | the day `{sounds: [{key, clip, url, choices, answer}]}`, or the game's sounds `{bank: [{key, answer, clip, url}]}` (the engine picks `settings.sounds` by the seed) | `listens` | a sound's address (`url`), points (+ the first-listen bonus), the game's clock | `sound_guess_play`: 24 days, 752 moves, the sounds to make days from, 8 days checked by `issues` |
+| a_day_as | step (`begin`, `next`), `hint` (`colleague`, `tip`), `hints`, `issues` | the day: `{story, situations, tomorrow, rule, source, linked, ready, picked}` | `seconds`, `show_real_life`, `intro_screen`, `end_numbers`, `end_majors`, `end_teaser`; `situations`, `options`, `ready_explanations`, `link_major` for `issues` | which story plays on which day, points (the tiers', the speed bonus, the perfect day's), the hints' cost; `result.perfect` | `a_day_as_play`: 16 days, 264 moves, 35 hints, `hints` at every step, 30 days checked by `issues` against a stories bank |
+| guess_place | step (`shown`, `next`), `hint` (`region`, `fifty`, `reveal`), `hints`, `copy`, `issues` | the day: `{answer: choice or map, photos: [{photo_id, place, path, host, lat, lng, choices, answer, fifty, …}], relaxed}` | `clock` (per photo or the whole game's), `clock_s`, `show_fact`, `reveal`, `photos`; `points_right`, `speed_bonus_max`, `speed_full_s`, `map_full_km`, `map_zero_km` (read only to tell a `close` tap from a `far` one) | a photo's address (`addressed`), which photos play on which day, points | `guess_place_play`: 30 days (choice and map days), 500 moves, 39 hints, `hints` at every step, 30 days checked by `issues` |
+| lebanon_guessr | step (`shown`, `next`), `copy`, `issues` | the day: `{photos: [{photo_id, place, path, host, lat, lng, …}], relaxed}` | `clock_s`, `points_photo`, `full_km`, `zero_km` (the last two and the points: a pin that earns nothing is `far`) | a photo's address, which photos play on which day, points | `lebanon_guessr_play`: 24 days, 395 moves, 24 days checked by `issues` |
+| pin_it | step (`next`), `hint` (`region`), `hints`, `issues` | the day: `{places: [{place_id, place, governorate, lat, lng, fact, checked}], relaxed}` | `clock_s`, `full_km`, `zero_km`, `distance_points`, `speed_bonus_max`, `speed_full_s` (read to tell `close` from `far`) | which places play on which day, points | `pin_it_play`: 24 days, 349 moves, 28 hints, `hints` at every step, 24 days checked by `issues` |
+| daily_quiz (Quick-Fire) | step, `copy`, `timing`, `issues` | the day: `{assignment, count, questions: [{id, category, prompt, choices, correct_index, difficulty, keep_order}], relaxed}`; a player plays their `copy` (`orig`, `perm` in each question) | `clock_mode`, `time_s`, `question_count`, `difficulty_mix`, `max_per_category` | which questions play on which day, points, `profile_id`-seeded order (the caller passes a seed to `copy`) | `daily_quiz_play`: 30 days played as a student's copy (their order and choices as Python's state gave them), 356 moves, 6 flagged by `timing`, 30 days checked by `issues` |
+| this_or_that | step (`pick`, `answer`, `next`), `issues` | the day: `{theme, theme_name, question, types, pairs: [{left, right}], …}`, each card `{id, emoji, activity, type, major, themes, fact, answer, explanation}` | `choose_s`, `quiz_on`, `quiz_s`, `show_explanation`, `no_same_type` | which cards pair on which day, the pairs within the no-repeat window (`issues` doesn't read them), points | `this_or_that_play`: 20 days, 346 moves, 40 days checked by `issues` against a cards bank |
+| higher_lower | step | the themes and things `{categories, items}` (the engine makes the pairs), or the day `{categories, pairs}` | `category`, `rounds`, `lives`, `time_per`, `show_numbers`, `closeness` | the theme of distances from Beirut (the caller works the numbers out), points | `higher_lower_play`: 26 games, 232 moves, 411 numbers as `shown` writes them, the themes' things to make pairs from |
+| globle | step, `waits`, `issues` (always none) | the world's countries `{countries: [{name, capital, lat, lon, continent, mena, familiar, aka}]}` (the engine picks the mystery ones), or the day `{region, targets, countries}` | `region`, `familiar_only`, `rounds`, `max_guesses`, `arrow`, `distance`, `hint_after`, `hint_type`, `time_limit_s` | points (a country's share less each guess) | `globle_play`: 30 games, 326 moves with `waits` before each, the countries |
+| spot_difference | step, `timing`, `issues` | none (the engine makes the grids from the seed), or the day's grids | `time_limit_s`, `size`, `diffs`, `missing`, `rotated`, `recoloured`, `hard` | points (700 by the share found, 300 by speed, wrong taps) | `spot_difference_play`: 20 games, 204 moves, 4 flagged by `timing`, 12 grids checked by `issues` |
+| groups (Study Groups) | step, `hint` (`topic`, `word`, `herring`), `hints`, `issues` | the day: `{puzzle_id, groups: [{name, level, words, tiles, fact, kind}], tiles, red_herrings, theme, theme2, wanted_theme}` (without `tiles` the engine shuffles the words by the seed) | `mistakes_allowed`, `one_away`, `repeat_free`, `level_colours`, `show_facts` | which puzzle plays on which day (tags, themes by track, pins, the edition), when hints unlock (`hints_after_s`), points | `groups_play`: 30 games, 353 moves, 60 hints, `hints` at every step, 40 days checked by `issues` |
+| guess_major | step, `hint` (`day`, `famous`, `job`, `letter`), `hints`, `issues` | the day: `{mystery, majors: [{slug, name, faculty, years, math, main_place, other_places, creativity, people}], rule, theme, ready, fits, picked}` | `tries`, `clue_*` (which boxes show and how close is orange), `disc_subjects`, `disc_jobs`, `hints` (the keys on, for `issues`) | which major plays on which day, from which try hints unlock (`try` says which), points (`result.rows` has each row's greens and oranges) | `guess_major_play`: 20 games, 136 moves, 18 hints, `hints` at every step, 40 days checked by `issues` |
+| word_of_the_day (Mystery Word) | step, `hint` (`topic`, `emoji`, `riddle`, `place_letter`, `clear_keyboard`, in order), `hints`, `issues` | the day `{word, length, max_tries, topic, emoji, riddle, ready, picked}` plus `valid` (the dictionary of that length) and `extra` (the bank's words), both kept in the puzzle | `keep_green`, `show_yellow` | which word plays on which day, from which try hints unlock, points | `word_of_the_day_play`: 40 games, 279 moves, 61 hints, `hints` at every step (in order), 40 days checked by `issues`, the dictionaries |
 
 Not ported, on purpose: anything that needs a database, a date or the days around it, and points. Liftoff folds accents the way
 NFKD does for Latin letters (Latin-1, Extended-A/B/Additional, ligatures, full-width forms); other compatibility characters
@@ -143,3 +160,15 @@ Notes on the ten speed and memory games:
 - **Beyond play** (`CONTRACT.md`): `timing` carries La Promo's `fast_play` (and `min_time_ms`, 0 for all ten: none has a floor), read from a finished game's state with La Promo's own wording; `hints` (Anagram Rush, Memory Lane) lists each hint's `available`/`used`/`locked` and why, with the caller's most as `max`; `copy` is Bac Sprint's per-player order of options; `issues` is Memory Lane's check of a day against the words now and Math Sprint's repeated questions. Where La Promo's game has no such hook the call isn't offered (N-Back has none).
 - **What La Promo's weekdays decide stays with the caller:** Memory Lane's mode (`content.mode`) and Signal's level (`settings.level`); the settings La Promo keeps for points (pace, penalties, hint costs, points a card) are not read (an unknown setting is ignored).
 - **Differences from La Promo's Python.** The state keeps no points, so `log` entries and views have none; the answers say the same without `points`/`score`/`bonus` (Math Sprint's `bonus` is `result.seconds_left`). Go / No-Go's streak points are the caller's from `runs` and its own "pays from the nth". Bac Sprint's `index` must be a whole number (Python's `True` or `1.0` would pass as 1). `make` refuses the numbers La Promo's settings page refuses (a range, a Signal round of more than 12 digits).
+
+Notes on the seventeen quiz and content games:
+- **`content` is the day as La Promo's `generate` builds it** (`{puzzles}`, `{photos}`, `{questions}`…, the choices already in the day's order, the right one's place, the hint's order), not a bank: picking a day's content (the weekday's rows, the no-repeat windows, pins and the CRM's picks, the least recently played, the decoys) stays with the caller, as `lock_content` and the days' building do. Four games make their day from a list and a seed instead, with the engine's own random numbers (the rules on a day, not the day, are Python's): Sound Guess (the game's sounds), Globle (the world's countries: `settings.region`, `familiar_only`, `rounds`), Higher or Lower (the themes and their things: the distances from Beirut are the caller's to work out) and Spot the Difference (no content: the emoji are the game's); Study Groups shuffles a day's words by the seed when `tiles` is left out.
+- **Points never.** Views, answers and `reveal` have no `points`, `bonus`, `score` or `parts`; `result` has the facts the points are made of (each answer's result and `ms`, the guesses, the finds, the lives left). Facts that look like points but aren't: Ballpark's `times` off (two decimals) and `share` (percent, from `zero_at`: `limit_denominator` and the rounding are Python's), Guess the Year's `off` and `full` (within `full_years`), a tap's `km` (to a tenth) and `result`. Dropped with the points: Sound Guess's `first` (heard once and the bonus on), Guess the Major's best guess (`result.rows` has every row's greens and oranges: the caller picks by its points).
+- **Maps.** A tap is `{lat, lng}` (numbers in range; anything else is `invalid_tap`). Its distance is Guess the Place's haversine in km (Earth 6371.0088) read to a tenth *exactly* (`quiz::tenths` reads the float's bits: no float arithmetic on the rounding). A tap within the full distance is `right`; **`close` and `far` are Python's "earns points or not"**: Guess the Place, Lebanon Guessr and Pin It read `points_right` / `points_photo` / `distance_points`, `speed_bonus_max`, `speed_full_s` and the zero distance to tell them (`far` is also a tap near the place that earns 0 because the points are 0).
+- **Time.** The same windows as the speed games: an item's time plus 1.5 s is still counted, a time out (`null`) is refused (`time_left`) until 1 s before its time is up, a late answer's wait (up to 30 s) is `pause_ms`, `next` takes the reveal's wait off the clock. Guess the Place's and Lebanon Guessr's `shown` takes the load (5 s at most) off the clock. Higher or Lower's next pair is served at the clock of the answer (Python: `shown_ms` is `elapsed_ms`, the reveal's 1.1 s or 1.9 s is `pause_ms`). Globle's `waits` is the answer's reading (30 s at most).
+- **Hints** are recorded as `{key, hint}` in the state (their cost and `hints_after_s` / `hints_from_try` stay the caller's; `hints.try` is the try being played). A hint La Promo hides (`hidden`: a tip a situation doesn't have, a herring none is left of, `fifty` on a map day) isn't listed by `hints`. Mystery Word's come in order: `hints` locks the later ones (`in_order`) while one before is still to be taken (`HintKinds.in_order`, `game.rs`). Python's Study Groups gives a *herring* hint for a key that isn't a hint; the engine refuses it (`no_hint`).
+- **A player's copy** (`copy {puzzle, seed}`) is the engine's own shuffle (the same seed, the same copy; Python's `random.shuffle` order is not reproduced): the items in an order of their own and each item's options, the right answer and the hints' targets moved with them (Ballpark's, Sound Guess's, Guess the Place's, Lebanon Guessr's, Emoji Says' and Two Truths' `play_copy`). **Quick-Fire** has its order made in `new_state` in Python (by `seed_for(salt, day, profile)`); here `copy` makes it, and `assignment: own` draws the player's `count` questions by the game's mix and the most of one category, as `draw` does; each question carries `orig` and `perm` so a pick can be written back in the day's order. The fixtures play Python's own student orders as the puzzle.
+- **`issues`** takes the bank as it is now beside the puzzle (`content`, the row says what) and answers what Python's `content_issues` finds in it: the day's things removed or edited (`bad`), what the build gave up (`relaxed`, `warn`). **Not read:** anything that needs the days around the day (the no-repeat window's repeats, a pair played lately, a story or word played on another day: Mystery Word takes the words other days play as `content.used`), a weekday's tag or pins (Study Groups' `pinned_puzzle`, `not_lebanese`, the tag warnings), and the CRM's settings checks.
+- **Mystery Word keeps the dictionary in its puzzle** (`valid`, about 8,500 words of 5 letters or 15,000 of 6, and `extra`, the bank's words), since a guess is judged on it and `clear_keyboard` reads its letters. A call sends it each time (about 55 KB): the caller may prefer to keep its own `make` result.
+- **`timing`** is `fast_play` only (no `min_time_ms` floor in these games): Quick-Fire's right answers under 500 ms, Spot the Difference's three finds under 150 ms after the last.
+- **Not offered:** `addressed` (a photo's or a sound's address is the caller's; the views carry `path`, `host` and `url` as the content has them), `day_summary`, `public_settings`, `day_rules`, `preview`.

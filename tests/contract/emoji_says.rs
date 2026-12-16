@@ -164,3 +164,35 @@ fn a_hint_is_for_the_puzzle_on_screen_and_taken_once() {
     );
     let _ = with(&puzzle, "x", json!(1));
 }
+
+#[test]
+fn a_state_that_does_not_fit_the_puzzle_is_a_malformed_call() {
+    let puzzle = fixture("emoji_says_play")["plays"][0]["puzzle"].clone();
+    let n = puzzle["puzzles"].as_array().unwrap().len();
+    let start = ok("emoji_says.start", json!({"puzzle": puzzle}));
+    for change in [
+        json!({"at": n}),
+        json!({"at": n + 1, "finished": true}),
+        json!({"revealing": true, "at": n - 1}),
+        json!({"answers": [{"index": n, "result": "right", "choice": 0, "ms": 1}]}),
+        json!({"answers": [{"index": 0, "result": "right", "choice": 9, "ms": 1}]}),
+    ] {
+        let mut state = start.clone();
+        for (k, v) in change.as_object().unwrap() {
+            state[k] = v.clone();
+        }
+        for call in ["view", "result", "reveal", "hints"] {
+            assert!(
+                fails(
+                    &format!("emoji_says.{call}"),
+                    json!({"puzzle": puzzle, "state": state})
+                ),
+                "{call} {change}"
+            );
+        }
+        assert!(fails(
+            "emoji_says.move",
+            json!({"puzzle": puzzle, "state": state, "move": {"type": "next"}, "elapsed_ms": 1})
+        ));
+    }
+}

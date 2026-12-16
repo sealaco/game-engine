@@ -83,9 +83,12 @@ impl<E: Clone> Run<E> {
     }
 
     /// Whether the run can be read against `count` items: the item on screen exists (or the game
-    /// is over) and no more answers than items.
+    /// is over), a reveal has an item after it and there are no more answers than items.
     pub fn fits(&self, count: usize) -> bool {
-        self.at <= count && (self.finished || self.at < count) && self.answers.len() <= count
+        self.at <= count
+            && (self.finished || self.at < count)
+            && (!self.revealing || self.at + 1 < count)
+            && self.answers.len() <= count
     }
 
     /// The hint `key` given for item `index` (the hint records the item under `item`).
