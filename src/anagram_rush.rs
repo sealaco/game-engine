@@ -200,6 +200,7 @@ impl Game for AnagramRush {
             current_try: 1,
             lock: None,
             given: s.hints.len(),
+            in_order: false,
             keys: vec![HintKind {
                 key: "first_letter",
                 unavailable,

@@ -246,6 +246,7 @@ impl Game for MemoryLane {
             current_try: 1,
             lock: hint_lock(p, s, elapsed_ms),
             given: s.hints.len(),
+            in_order: false,
             keys: ["peek", "next_tile"]
                 .map(|key| HintKind {
                     key,

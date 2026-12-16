@@ -2537,3 +2537,472 @@ export const signal = {
   reveal: (puzzle: SignalPuzzle, state: SignalState) =>
     call<{ rounds: { rule: string; colour: string | null; backwards: boolean; answer: string; typed: string | null; right: number }[] }>('signal.reveal', { puzzle, state }),
 }
+
+// ---------------------------------------------------------------- the quiz and content games
+
+/** The state of a game that serves one item at a time and shows its answer off the clock until `next` (Emoji Says, Two Truths and a Lie, Ballpark, Guess the Year, Sound Guess, A Day As…, Guess the Place, Lebanon Guessr, Pin It, Quick-Fire). */
+export interface RunState<Entry> {
+  /** The item on screen (those before it are answered). */
+  at: number
+  shown_ms: number
+  revealing: boolean
+  answered_ms: number | null
+  answers: Entry[]
+  finished: boolean
+  /** The hints given, `{key, hint}` each. */
+  hints?: { key: string; hint: Record<string, unknown> }[]
+  /** Sound Guess's listens of the sound on screen. */
+  plays?: number
+  /** Guess the Place's and Lebanon Guessr's: the photo is on screen. */
+  loaded?: boolean
+  /** A Day As…'s intro is showing. */
+  intro?: boolean
+}
+
+type Rec = Record<string, unknown>
+
+/** The calls every quiz game has; `move`'s answer says what the game shows of the move. */
+function quizCalls<Puzzle, State, MoveArg = Rec>(game: string) {
+  return {
+    start: (puzzle: Puzzle) => call<State>(`${game}.start`, { puzzle }),
+    view: (puzzle: Puzzle, state: State) => call<Rec>(`${game}.view`, { puzzle, state }),
+    /** A move, or the code the rules refuse it with; `{type: 'next'}` ends an answer's reveal (its wait is `pause_ms`). */
+    move: (puzzle: Puzzle, state: State, move: MoveArg, elapsedMs: number) =>
+      call<Moved<State, Rec> | Refused>(`${game}.move`, { puzzle, state, move, elapsed_ms: elapsedMs }),
+    /** Raw facts for the caller's points: rights, wrongs, times, `log`. */
+    result: (puzzle: Puzzle, state: State) => call<Rec & { log?: unknown[] }>(`${game}.result`, { puzzle, state }),
+    reveal: (puzzle: Puzzle, state: State) => call<Rec>(`${game}.reveal`, { puzzle, state }),
+  }
+}
+
+/** The hint calls of a game with hints (what a hint costs and how many are allowed are the caller's). */
+function hintCalls<Puzzle, State>(game: string) {
+  return {
+    hint: (puzzle: Puzzle, state: State, key: string, request: Rec = {}, elapsedMs = 0) =>
+      call<{ state: State; hint: Rec } | Refused>(`${game}.hint`, { puzzle, state, key, elapsed_ms: elapsedMs, ...request }),
+    hints: (puzzle: Puzzle, state: State, elapsedMs = 0, max?: number) =>
+      call<HintsNow>(`${game}.hints`, { puzzle, state, elapsed_ms: elapsedMs, max }),
+  }
+}
+
+/** A player's own copy of a day (the items in an order of their own; the same seed, the same copy), for the games that have one. */
+function copyCall<Puzzle>(game: string) {
+  return { copy: (puzzle: Puzzle, seed: number) => call<Puzzle>(`${game}.copy`, { puzzle, seed }) }
+}
+
+/** What is wrong with a day against what its content is made from now (`content`: the bank, as each game's row in STATUS.md says). */
+function issuesCall<Puzzle>(game: string) {
+  return { issues: (puzzle: Puzzle, content?: Rec) => call<Issue[]>(`${game}.issues`, { puzzle, content }) }
+}
+
+function timingCall<Puzzle, State>(game: string) {
+  return { timing: (puzzle: Puzzle, state?: State) => call<Timing>(`${game}.timing`, { puzzle, state }) }
+}
+
+export interface PickEntry {
+  index: number
+  result: string
+  choice: number | null
+  ms: number
+}
+
+export interface EmojiSaysPuzzle {
+  puzzles: { id: string; emoji: string; category: string; difficulty: string; choices: string[]; answer: number; fifty: number[] }[]
+  relaxed: string[]
+  clock_s: number
+}
+export type EmojiSaysState = RunState<PickEntry>
+export const emojiSays = {
+  /** `content`: the day as La Promo builds it, `{puzzles, relaxed}`. */
+  make: (seed: number, content: { puzzles: EmojiSaysPuzzle['puzzles']; relaxed?: string[] }, settings: { clock_s?: number } = {}) =>
+    call<EmojiSaysPuzzle>('emoji_says.make', { seed, settings, content }),
+  ...quizCalls<EmojiSaysPuzzle, EmojiSaysState, { choice: number | null } | { type: 'next' }>('emoji_says'),
+  /** `fifty`, once a puzzle. */
+  ...hintCalls<EmojiSaysPuzzle, EmojiSaysState>('emoji_says'),
+  ...copyCall<EmojiSaysPuzzle>('emoji_says'),
+  /** `content.puzzles`: the bank's puzzles now `{id, emoji, answer, wrong, category}`; without it, only what the build gave up. */
+  ...issuesCall<EmojiSaysPuzzle>('emoji_says'),
+}
+
+export interface TwoTruthsPuzzle {
+  rounds: { id: string; category: string; difficulty: string; statements: string[]; lie: number; truth_hint: number; why: string; source?: string | null }[]
+  relaxed: string[]
+  clock_s: number
+}
+export type TwoTruthsState = RunState<PickEntry>
+export const twoTruths = {
+  make: (seed: number, content: { rounds: TwoTruthsPuzzle['rounds']; relaxed?: string[] }, settings: { clock_s?: number } = {}) =>
+    call<TwoTruthsPuzzle>('two_truths.make', { seed, settings, content }),
+  ...quizCalls<TwoTruthsPuzzle, TwoTruthsState, { choice: number | null } | { type: 'next' }>('two_truths'),
+  /** `one_truth`, once a round. */
+  ...hintCalls<TwoTruthsPuzzle, TwoTruthsState>('two_truths'),
+  ...copyCall<TwoTruthsPuzzle>('two_truths'),
+  /** `content.rounds`: the bank's rounds now `{id, truth_1, truth_2, lie, why, category}`. */
+  ...issuesCall<TwoTruthsPuzzle>('two_truths'),
+}
+
+export interface BallparkPuzzle {
+  numbers: { id: string; question: string; answer: string; unit: string; fact: string; category: string; difficulty: string }[]
+  relaxed: string[]
+  clock_s: number
+  zero_at: number
+}
+export interface BallparkEntry {
+  index: number
+  result: 'spot' | 'close' | 'far' | 'timeout'
+  guess: string | null
+  direction: 'exact' | 'high' | 'low' | null
+  /** How many times off, to two decimals. */
+  times: number | null
+  /** The share of the points the guess earns, in percent (La Promo's `zero_at` curve). */
+  share: number
+  ms: number
+}
+export type BallparkState = RunState<BallparkEntry>
+export const ballpark = {
+  make: (seed: number, content: { numbers: BallparkPuzzle['numbers']; relaxed?: string[] }, settings: { clock_s?: number; zero_at?: number } = {}) =>
+    call<BallparkPuzzle>('ballpark.make', { seed, settings, content }),
+  /** `{guess: '1234.5'}`: a whole number or text above 0 with 2 decimals at most (`invalid_guess` otherwise). */
+  ...quizCalls<BallparkPuzzle, BallparkState, { guess: string | number | null } | { type: 'next' }>('ballpark'),
+  ...copyCall<BallparkPuzzle>('ballpark'),
+  /** `content.numbers`: the bank's numbers now (every field as text). */
+  ...issuesCall<BallparkPuzzle>('ballpark'),
+}
+
+export interface GuessTheYearPuzzle {
+  lo: number
+  hi: number
+  events: { id: string; category: string; year: number; text: string; fun: string; difficulty?: string }[]
+  relaxed: string[]
+  clock_s: number
+  full_years: number
+}
+export interface GuessTheYearEntry {
+  index: number
+  result: 'answered' | 'timeout'
+  year: number | null
+  off: number
+  ms: number
+}
+export type GuessTheYearState = RunState<GuessTheYearEntry>
+export const guessTheYear = {
+  /** `settings.clock_s` 0: no clock an event. */
+  make: (
+    seed: number,
+    content: { lo: number; hi: number; events: GuessTheYearPuzzle['events']; relaxed?: string[] },
+    settings: { clock_s?: number; full_years?: number } = {},
+  ) => call<GuessTheYearPuzzle>('guess_the_year.make', { seed, settings, content }),
+  ...quizCalls<GuessTheYearPuzzle, GuessTheYearState, { index: number; year: number } | { type: 'next' }>('guess_the_year'),
+  /** `content.events`: the bank's events now. */
+  ...issuesCall<GuessTheYearPuzzle>('guess_the_year'),
+}
+
+export interface SoundGuessPuzzle {
+  sounds: { key: string; clip: string; url: string | null; choices: string[]; answer: number }[]
+  listens: number
+}
+export interface SoundGuessEntry {
+  index: number
+  result: 'right' | 'wrong'
+  choice: number
+  plays: number
+  ms: number
+}
+export type SoundGuessState = RunState<SoundGuessEntry>
+export const soundGuess = {
+  /** `content`: the day as La Promo builds it, `{sounds}`, or the game's sounds `{bank: [{key, answer, clip, url}]}` (the engine picks `settings.sounds` of them by the seed). */
+  make: (
+    seed: number,
+    content: { sounds: SoundGuessPuzzle['sounds'] } | { bank: { key: string; answer: string; clip: string; url?: string | null }[] },
+    settings: { sounds?: number; choices?: number; replays?: number } = {},
+  ) => call<SoundGuessPuzzle>('sound_guess.make', { seed, settings, content }),
+  /** `{type: 'play', index}` is a listen; `{index, choice}` the pick. */
+  ...quizCalls<SoundGuessPuzzle, SoundGuessState, { type: 'play'; index: number } | { index: number; choice: number } | { type: 'next' }>('sound_guess'),
+  ...copyCall<SoundGuessPuzzle>('sound_guess'),
+  ...issuesCall<SoundGuessPuzzle>('sound_guess'),
+}
+
+export interface ADayAsPuzzle {
+  story: { slug: string; job: string; emoji: string; field: string; level: string; difficulty: string; interests: string[]; majors: { slug: string; name: string }[]; teaser: string | null; intro: string; years: string | null; where: string | null; skill: string | null; universities: string[] }
+  situations: { time: string; text: string; tip: string | null; options: { text: string; tier: 'best' | 'ok' | 'not_quite'; why: string }[] }[]
+  seconds: number
+  [key: string]: unknown
+}
+export type ADayAsState = RunState<PickEntry>
+export const aDayAs = {
+  /** `content`: the day as La Promo builds it, `{story, situations, tomorrow, rule, source, linked, ready, picked}`. */
+  make: (seed: number, content: Rec, settings: { seconds?: number; show_real_life?: boolean; intro_screen?: boolean; end_numbers?: boolean; end_majors?: boolean; end_teaser?: boolean; situations?: number; options?: number; ready_explanations?: boolean; link_major?: boolean } = {}) =>
+    call<ADayAsPuzzle>('a_day_as.make', { seed, settings, content }),
+  /** `{type: 'begin'}` ends the intro (off the clock), `{choice}` answers, `{type: 'next'}` ends a reveal. */
+  ...quizCalls<ADayAsPuzzle, ADayAsState, { choice: number | null } | { type: 'begin' | 'next' }>('a_day_as'),
+  /** `colleague` (rules out a Not quite option) and `tip`, once a situation each. */
+  ...hintCalls<ADayAsPuzzle, ADayAsState>('a_day_as'),
+  /** `content: {stories, majors: {slug: name}, mystery}`: the bank now. */
+  ...issuesCall<ADayAsPuzzle>('a_day_as'),
+}
+
+export interface PlaceEntry {
+  index: number
+  result: 'right' | 'wrong' | 'close' | 'far' | 'timeout'
+  choice?: number | null
+  tap: [number, number] | null
+  /** The tap's distance to the place, to a tenth. */
+  km: number | null
+  ms: number
+}
+export interface GuessPlacePuzzle {
+  answer: 'choice' | 'map'
+  photos: Rec[]
+  relaxed: string[]
+  [key: string]: unknown
+}
+export type GuessPlaceState = RunState<PlaceEntry>
+export const guessPlace = {
+  /** `content`: the day as La Promo builds it, `{answer: 'choice' | 'map', photos, relaxed}`. A photo's address (`addressed`) is the caller's: the views carry `path` and `host` as the content has them. */
+  make: (seed: number, content: Rec, settings: { clock?: 'per' | 'all'; clock_s?: number; show_fact?: boolean; reveal?: 'full' | 'zoom' | 'blur'; photos?: number; points_right?: number; speed_bonus_max?: number; speed_full_s?: number; map_full_km?: number; map_zero_km?: number } = {}) =>
+    call<GuessPlacePuzzle>('guess_place.make', { seed, settings, content }),
+  /** `{choice}` or `{tap: {lat, lng}}` (null: time ran out), `{type: 'shown', index}` (the photo loaded: its wait is `pause_ms`), `{type: 'next'}`. */
+  ...quizCalls<GuessPlacePuzzle, GuessPlaceState, { choice: number | null } | { tap: { lat: number; lng: number } | null } | { type: 'shown'; index?: number } | { type: 'next' }>('guess_place'),
+  /** `region`, `fifty` and `reveal`, once a photo each. */
+  ...hintCalls<GuessPlacePuzzle, GuessPlaceState>('guess_place'),
+  ...copyCall<GuessPlacePuzzle>('guess_place'),
+  /** `content.photos`: `[{photo_id, place, map_point}]` as the bank has them now. */
+  ...issuesCall<GuessPlacePuzzle>('guess_place'),
+}
+
+export interface LebanonGuessrPuzzle {
+  photos: Rec[]
+  relaxed: string[]
+  clock_s: number
+  [key: string]: unknown
+}
+export type LebanonGuessrState = RunState<PlaceEntry>
+export const lebanonGuessr = {
+  make: (seed: number, content: { photos: Rec[]; relaxed?: string[] }, settings: { clock_s?: number; points_photo?: number; full_km?: number; zero_km?: number } = {}) =>
+    call<LebanonGuessrPuzzle>('lebanon_guessr.make', { seed, settings, content }),
+  ...quizCalls<LebanonGuessrPuzzle, LebanonGuessrState, { tap: { lat: number; lng: number } | null } | { type: 'shown'; index?: number } | { type: 'next' }>('lebanon_guessr'),
+  ...copyCall<LebanonGuessrPuzzle>('lebanon_guessr'),
+  /** `content.photos`: `[{photo_id, place, map_point}]`. */
+  ...issuesCall<LebanonGuessrPuzzle>('lebanon_guessr'),
+}
+
+export interface PinItPuzzle {
+  places: Rec[]
+  relaxed: string[]
+  clock_s: number
+  [key: string]: unknown
+}
+export type PinItState = RunState<Omit<PlaceEntry, 'choice'>>
+export const pinIt = {
+  make: (seed: number, content: { places: Rec[]; relaxed?: string[] }, settings: { clock_s?: number; full_km?: number; zero_km?: number; distance_points?: number; speed_bonus_max?: number; speed_full_s?: number } = {}) =>
+    call<PinItPuzzle>('pin_it.make', { seed, settings, content }),
+  ...quizCalls<PinItPuzzle, PinItState, { tap: { lat: number; lng: number } | null } | { type: 'next' }>('pin_it'),
+  /** `region`, once a place. */
+  ...hintCalls<PinItPuzzle, PinItState>('pin_it'),
+  /** `content.places`: `[{place_id, place, map_point}]`. */
+  ...issuesCall<PinItPuzzle>('pin_it'),
+}
+
+export interface QuickFirePuzzle {
+  assignment: 'same' | 'own'
+  count: number
+  questions: { id: string; category: string; prompt: string; choices: string[]; correct_index: number; difficulty: string; keep_order: boolean; orig?: number; perm?: number[] }[]
+  [key: string]: unknown
+}
+export type QuickFireState = RunState<PickEntry>
+export const dailyQuiz = {
+  /** `content`: the day as La Promo builds it. A player plays their own `copy` of it. */
+  make: (seed: number, content: Rec, settings: { clock_mode?: 'per' | 'total'; time_s?: number; question_count?: number; max_per_category?: number; difficulty_mix?: { easy: number; medium: number; hard: number } } = {}) =>
+    call<QuickFirePuzzle>('daily_quiz.make', { seed, settings, content }),
+  ...quizCalls<QuickFirePuzzle, QuickFireState, { choice: number | null } | { type: 'next' }>('daily_quiz'),
+  /** The player's own copy of the day: their questions (`orig`: the question's place in the day; `perm`: each choice's place in the day's) in an order of their own. */
+  ...copyCall<QuickFirePuzzle>('daily_quiz'),
+  ...timingCall<QuickFirePuzzle, QuickFireState>('daily_quiz'),
+  /** `content.questions`: the bank's questions now. */
+  ...issuesCall<QuickFirePuzzle>('daily_quiz'),
+}
+
+export interface ThisOrThatPuzzle {
+  question: string | null
+  types: { key: string; emoji: string; name: string }[]
+  pairs: { left: Rec; right: Rec }[]
+  [key: string]: unknown
+}
+export interface ThisOrThatState {
+  at: number
+  phase: 'choose' | 'quiz' | 'reveal' | 'done'
+  shown_ms: number
+  quiz_ms: number | null
+  revealed_ms: number | null
+  answers: Rec[]
+  finished: boolean
+}
+export const thisOrThat = {
+  make: (seed: number, content: Rec, settings: { choose_s?: number; quiz_on?: boolean; quiz_s?: number; show_explanation?: boolean; no_same_type?: boolean } = {}) =>
+    call<ThisOrThatPuzzle>('this_or_that.make', { seed, settings, content }),
+  /** `{type: 'pick', side}`, `{type: 'answer', answer}` (null: time ran out), `{type: 'next'}`. */
+  ...quizCalls<ThisOrThatPuzzle, ThisOrThatState, { type: 'pick'; side: 0 | 1 | null } | { type: 'answer'; answer: boolean | null } | { type: 'next' }>('this_or_that'),
+  /** `content: {cards, types}`: the bank now. */
+  ...issuesCall<ThisOrThatPuzzle>('this_or_that'),
+}
+
+export interface HigherLowerPuzzle {
+  pairs: { cat: string; a: [string, number]; b: [string, number] }[]
+  categories: Record<string, Rec>
+  lives: number
+  time_per: number
+  show_numbers: boolean
+}
+export interface HigherLowerState {
+  at: number
+  shown_ms: number
+  lives: number
+  answers: { index: number; up: boolean | null; result: 'right' | 'wrong' | 'timeout'; ms: number }[]
+  finished: boolean
+}
+export const higherLower = {
+  /** `content`: the themes and their things `{categories, items}` (the engine makes the pairs from the seed), or a day `{categories, pairs}`. */
+  make: (seed: number, content: Rec, settings: { category?: string; rounds?: number; lives?: number; time_per?: number; show_numbers?: boolean; closeness?: 'easy' | 'mixed' | 'hard' } = {}) =>
+    call<HigherLowerPuzzle>('higher_lower.make', { seed, settings, content }),
+  ...quizCalls<HigherLowerPuzzle, HigherLowerState, { index: number; up: boolean | null }>('higher_lower'),
+}
+
+export interface GlobleCountry {
+  name: string
+  capital: string
+  lat: number
+  lon: number
+  continent: string
+  mena: boolean
+  familiar: boolean
+  aka: string[]
+}
+export interface GloblePuzzle {
+  region: string
+  targets: string[]
+  countries: GlobleCountry[]
+  max_guesses: number
+  time_limit_s: number
+  [key: string]: unknown
+}
+export interface GlobleState {
+  round: number
+  guesses: string[]
+  over_ms: number | null
+  rounds: { name: string; guesses: number; found: boolean }[]
+  finished: boolean
+}
+export const globle = {
+  /** `content`: the world's countries `{countries}` (the engine picks the mystery ones from the seed), or a day `{region, targets, countries}`. */
+  make: (seed: number, content: Rec, settings: { region?: string; familiar_only?: boolean; rounds?: number; max_guesses?: number; arrow?: boolean; distance?: boolean; hint_after?: number; hint_type?: 'continent' | 'letter' | 'both'; time_limit_s?: number } = {}) =>
+    call<GloblePuzzle>('globle.make', { seed, settings, content }),
+  /** `{round, guess}`, `{round, give_up: true}`, `{type: 'next'}` (the answer's reading is `pause_ms`). */
+  ...quizCalls<GloblePuzzle, GlobleState, { round: number; guess: string } | { round: number; give_up: true } | { type: 'next' }>('globle'),
+  /** How much of the answer on screen's reading has gone by at `elapsedMs`. */
+  waits: (puzzle: GloblePuzzle, state: GlobleState, elapsedMs: number) =>
+    call<{ waiting_ms: number; played_ms: number }>('globle.waits', { puzzle, state, elapsed_ms: elapsedMs }),
+  ...issuesCall<GloblePuzzle>('globle'),
+}
+
+export interface SpotDifferencePuzzle {
+  size: number
+  top: { e: string; rot: number; flip: boolean }[]
+  bottom: { e: string; rot: number; flip: boolean }[]
+  diffs: { at: number; kind: 'swap' | 'missing' | 'rotate' | 'recolour' }[]
+  time_limit_s: number
+}
+export interface SpotDifferenceState {
+  found: number[]
+  wrong: number
+  at_ms: number[]
+  end_ms: number | null
+  finished: boolean
+  end: 'all' | 'time' | null
+}
+export const spotDifference = {
+  /** No `content` needed: the grids are made from the seed (or give a day's `{size, top, bottom, diffs}`). */
+  make: (seed: number, settings: { time_limit_s?: number; size?: number; diffs?: number; missing?: boolean; rotated?: boolean; recoloured?: boolean; hard?: boolean } = {}, content: Rec | null = null) =>
+    call<SpotDifferencePuzzle>('spot_difference.make', { seed, settings, content }),
+  ...quizCalls<SpotDifferencePuzzle, SpotDifferenceState, { tap: number }>('spot_difference'),
+  ...timingCall<SpotDifferencePuzzle, SpotDifferenceState>('spot_difference'),
+  ...issuesCall<SpotDifferencePuzzle>('spot_difference'),
+}
+
+export interface GroupsPuzzle {
+  groups: { name: string; level: number; words: string[]; tiles: number[]; fact: string | null; kind: string | null }[]
+  tiles: string[]
+  red_herrings: { word: string; looks_like: number }[]
+  [key: string]: unknown
+}
+export interface GroupsState {
+  found: number[]
+  guesses: number[][]
+  mistakes: number
+  done_ms: number | null
+  finished: boolean
+  hints: { key: string; hint: Rec }[]
+}
+export const groups = {
+  /** `content`: the day as La Promo builds it (without `tiles` the engine shuffles the words by the seed). */
+  make: (seed: number, content: Rec, settings: { mistakes_allowed?: number; one_away?: boolean; repeat_free?: boolean; level_colours?: boolean; show_facts?: boolean } = {}) =>
+    call<GroupsPuzzle>('groups.make', { seed, settings, content }),
+  /** `{tiles: [four tiles]}`. */
+  ...quizCalls<GroupsPuzzle, GroupsState, { tiles: number[] }>('groups'),
+  /** `topic`, `word` and `herring`, once each; `word` and `herring` take `selected`, the tiles picked. */
+  ...hintCalls<GroupsPuzzle, GroupsState>('groups'),
+  /** `content.puzzle`: the bank's puzzle now (null: gone). */
+  ...issuesCall<GroupsPuzzle>('groups'),
+}
+
+export interface GuessMajorPuzzle {
+  mystery: Rec
+  majors: Rec[]
+  tries: number
+  clues: { key: string; orange: boolean; close_within: number }[]
+  [key: string]: unknown
+}
+export interface GuessMajorState {
+  guesses: string[]
+  found: boolean
+  found_ms: number | null
+  finished: boolean
+  hints: { key: string; hint: Rec }[]
+}
+export const guessMajor = {
+  /** `content`: the day as La Promo builds it, `{mystery, majors, rule, theme, ready, fits, picked}`. */
+  make: (seed: number, content: Rec, settings: Rec = {}) => call<GuessMajorPuzzle>('guess_major.make', { seed, settings, content }),
+  /** `{guess: name or slug}`. */
+  ...quizCalls<GuessMajorPuzzle, GuessMajorState, { guess: string }>('guess_major'),
+  /** `day`, `famous`, `job` and `letter`, once each (`try` says which try is being played). */
+  ...hintCalls<GuessMajorPuzzle, GuessMajorState>('guess_major'),
+  /** `content.majors`: the bank's majors now. */
+  ...issuesCall<GuessMajorPuzzle>('guess_major'),
+}
+
+export interface MysteryWordPuzzle {
+  word: string
+  length: number
+  max_tries: number
+  valid: string[]
+  extra: string[]
+  [key: string]: unknown
+}
+export interface MysteryWordState {
+  guesses: string[]
+  marks: ('right' | 'wrong_spot' | 'absent')[][]
+  solved: boolean
+  finished: boolean
+  found_ms: number | null
+  hints: { key: string; hint: Rec }[]
+}
+export const wordOfTheDay = {
+  /** `content`: the day as La Promo builds it plus `valid`, the dictionary of that length, and `extra`, the bank's words (both are kept in the puzzle). */
+  make: (seed: number, content: Rec, settings: { keep_green?: boolean; show_yellow?: boolean } = {}) =>
+    call<MysteryWordPuzzle>('word_of_the_day.make', { seed, settings, content }),
+  /** `{guess}`. */
+  ...quizCalls<MysteryWordPuzzle, MysteryWordState, { guess: string }>('word_of_the_day'),
+  /** `topic`, `emoji`, `riddle`, `place_letter`, `clear_keyboard`, in order. */
+  ...hintCalls<MysteryWordPuzzle, MysteryWordState>('word_of_the_day'),
+  /** `content: {words, used}`: the bank now and the words other days play within the year (their day as text). */
+  ...issuesCall<MysteryWordPuzzle>('word_of_the_day'),
+}

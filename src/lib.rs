@@ -2,10 +2,12 @@
 //! (the app through WebAssembly, later the server through Python) uses one JSON call:
 //! `{"fn": "tube_sort.level", "args": {...}}` → `{"ok": ...}` or `{"error": "..."}`.
 
+pub mod a_day_as;
 pub mod anagram_rush;
 pub mod arith;
 pub mod arrow_escape;
 pub mod bac_sprint;
+pub mod ballpark;
 pub mod block_fill;
 pub mod brick_jam;
 pub mod bridges;
@@ -13,18 +15,27 @@ pub mod cage_maths;
 pub mod chimp_test;
 pub mod code_breaker;
 pub mod color_clash;
+pub mod daily_quiz;
 pub mod dominoes;
+pub mod emoji_says;
 pub mod equation;
 pub mod flip_arrows;
 pub mod futoshiki;
 pub mod game;
+pub mod globle;
 pub mod go_no_go;
+pub mod groups;
+pub mod guess_major;
+pub mod guess_place;
+pub mod guess_the_year;
 pub mod half_half;
+pub mod higher_lower;
 pub mod hitori;
 pub mod honeycomb;
 pub mod in_order;
 pub mod kakuro;
 pub mod keep_track;
+pub mod lebanon_guessr;
 pub mod letter_cross;
 pub mod liftoff;
 pub mod light_toggle;
@@ -46,9 +57,11 @@ pub mod number_recall;
 pub mod nut_sort;
 pub mod odd_one_out;
 pub mod one_to_25;
+pub mod pin_it;
 pub mod pipe_pairs;
 #[cfg(feature = "python")]
 mod python;
+mod quiz;
 pub mod rectangles;
 mod rng;
 pub mod safe_sweep;
@@ -56,17 +69,22 @@ pub mod seeds;
 pub mod shape_fit;
 pub mod signal;
 pub mod skyscrapers;
+pub mod sound_guess;
+pub mod spot_difference;
 pub mod sprint_2048;
 pub mod sudoku;
 pub mod tents;
+pub mod this_or_that;
 pub mod trace;
 pub mod trail;
 pub mod triples;
 pub mod tube_sort;
+pub mod two_truths;
 pub mod unjam;
 pub mod waffle;
 pub mod waterworks;
 pub mod what_comes_next;
+pub mod word_of_the_day;
 pub mod word_search;
 
 use rng::Rng;
@@ -424,17 +442,28 @@ fn jam_board(args: &Value) -> Result<(brick_jam::Board, Vec<brick_jam::Brick>, u
 /// The games that follow CONTRACT.md: each one's calls, by the game's name.
 fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, String>> {
     match game {
+        "a_day_as" => game::serve::<a_day_as::ADayAs>(call, args),
         "anagram_rush" => game::serve::<anagram_rush::AnagramRush>(call, args),
         "bac_sprint" => game::serve::<bac_sprint::BacSprint>(call, args),
+        "ballpark" => game::serve::<ballpark::Ballpark>(call, args),
         "bridges" => bridges::call(call, args),
         "chimp_test" => game::serve::<chimp_test::MemoryLane>(call, args),
         "color_clash" => game::serve::<color_clash::ColorClash>(call, args),
+        "daily_quiz" => game::serve::<daily_quiz::QuickFire>(call, args),
+        "emoji_says" => game::serve::<emoji_says::EmojiSays>(call, args),
         "equation" => game::serve::<equation::Equation>(call, args),
         "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
+        "globle" => game::serve::<globle::Globle>(call, args),
         "go_no_go" => game::serve::<go_no_go::GoNoGo>(call, args),
+        "groups" => game::serve::<groups::StudyGroups>(call, args),
+        "guess_major" => game::serve::<guess_major::GuessMajor>(call, args),
+        "guess_place" => game::serve::<guess_place::GuessPlace>(call, args),
+        "guess_the_year" => game::serve::<guess_the_year::GuessTheYear>(call, args),
+        "higher_lower" => game::serve::<higher_lower::HigherLower>(call, args),
         "honeycomb" => game::serve::<honeycomb::Honeycomb>(call, args),
         "in_order" => game::serve::<in_order::InOrder>(call, args),
         "keep_track" => game::serve::<keep_track::KeepTrack>(call, args),
+        "lebanon_guessr" => game::serve::<lebanon_guessr::LebanonGuessr>(call, args),
         "letter_cross" => game::serve::<letter_cross::LetterCross>(call, args),
         "liftoff" => liftoff::call(call, args),
         "link_chain" => link_chain::call(call, args),
@@ -447,11 +476,17 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "number_recall" => game::serve::<number_recall::NumberRecall>(call, args),
         "odd_one_out" => game::serve::<odd_one_out::OddOneOut>(call, args),
         "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),
+        "pin_it" => game::serve::<pin_it::PinIt>(call, args),
         "signal" => game::serve::<signal::Signal>(call, args),
+        "sound_guess" => game::serve::<sound_guess::SoundGuess>(call, args),
+        "spot_difference" => game::serve::<spot_difference::SpotDifference>(call, args),
+        "this_or_that" => game::serve::<this_or_that::ThisOrThat>(call, args),
         "trace" => game::serve::<trace::Trace>(call, args),
         "triples" => game::serve::<triples::Triples>(call, args),
+        "two_truths" => game::serve::<two_truths::TwoTruths>(call, args),
         "waffle" => game::serve::<waffle::Waffle>(call, args),
         "what_comes_next" => game::serve::<what_comes_next::WhatComesNext>(call, args),
+        "word_of_the_day" => game::serve::<word_of_the_day::MysteryWord>(call, args),
         "word_search" => game::serve::<word_search::WordSearch>(call, args),
         _ => None,
     }

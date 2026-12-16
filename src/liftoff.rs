@@ -86,7 +86,7 @@ const FOLD: [(&str, &str); 50] = [
     ("źżžẑẓẕｚ", "z"),
 ];
 
-fn fold(c: char) -> &'static str {
+pub(crate) fn fold(c: char) -> &'static str {
     FOLD.iter()
         .find(|(chars, _)| chars.contains(c))
         .map_or("", |&(_, to)| to)

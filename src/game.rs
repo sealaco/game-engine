@@ -153,6 +153,9 @@ pub struct HintKinds {
     pub current_try: i64,
     pub lock: Option<Value>,
     pub given: usize,
+    /// The hints come in order (La Promo's `hints_in_order`): while one is still to be taken, the
+    /// ones after it are locked (`{code: "in_order"}`).
+    pub in_order: bool,
     pub keys: Vec<HintKind>,
 }
 
@@ -258,6 +261,7 @@ fn hints<G: Game>(args: &Value) -> Option<Result<Value, String>> {
     let count = |key: &str| args.get(key).and_then(Value::as_u64).map(|n| n as usize);
     let (used, most) = (count("used").unwrap_or(kinds.given), count("max"));
     let full = most.is_some_and(|m| used >= m);
+    let mut earlier_open = false; // in order: a hint before this one is still to be taken
     let list: Vec<Value> = kinds
         .keys
         .iter()
@@ -267,8 +271,12 @@ fn hints<G: Game>(args: &Value) -> Option<Result<Value, String>> {
                 (Some(why), _) => ("locked", why.clone()),
                 (None, _) if full => ("locked", json!({"code": "max", "max": most})),
                 (None, Some(lock)) => ("locked", lock.clone()),
+                (None, None) if kinds.in_order && earlier_open => {
+                    ("locked", json!({"code": "in_order"}))
+                }
                 (None, None) => ("available", Value::Null),
             };
+            earlier_open |= state != "used";
             json!({"key": k.key, "state": state, "why": why})
         })
         .collect();
