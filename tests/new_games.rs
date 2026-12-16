@@ -1286,7 +1286,7 @@ fn shape_fit_json() {
 
 use arrow_escape::Dir;
 use brick_jam::{Axis, Board, Brick, Gate, Ice, Move};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 const DIRS: [Dir; 4] = [Dir::Up, Dir::Down, Dir::Left, Dir::Right];
 
@@ -1297,6 +1297,14 @@ fn jam_board(l: &brick_jam::Level) -> Board {
         gates: l.gates.clone(),
         ice: l.ice.clone(),
     }
+}
+
+fn jam_to(brick: usize, to: usize) -> Move {
+    Move::To { brick, to }
+}
+
+fn jam_out(brick: usize, out: usize) -> Move {
+    Move::Out { brick, out }
 }
 
 /// The moves played from the start: the board clears on the last one, never before.
@@ -1312,6 +1320,105 @@ fn clears(b: &Board, bricks: &[Brick], moves: &[Move]) -> bool {
         (xs, out) = (s.bricks, s.out);
     }
     xs.iter().all(|x| x.gone)
+}
+
+/// Every move from a board: each place a brick can be dragged to, and each it can leave from.
+fn jam_moves(b: &Board, xs: &[Brick], out: u32) -> Vec<Move> {
+    (0..xs.len())
+        .filter_map(|i| brick_jam::reach(b, xs, out, i).map(|r| (i, r)))
+        .flat_map(|(i, r)| {
+            let to = r.to.into_iter().map(move |k| jam_to(i, k));
+            to.chain(r.out.into_iter().map(move |k| jam_out(i, k)))
+        })
+        .collect()
+}
+
+/// Where brick `i` can go, worked out here cell by cell (not with the engine's bits): the places
+/// it gets to a step at a time and the places it can leave from, as `reach` gives them.
+fn reach_by_cells(b: &Board, xs: &[Brick], out: u32, i: usize) -> (Vec<usize>, Vec<usize>) {
+    let x = &xs[i];
+    let mut wall = vec![false; b.rows * b.cols];
+    for (j, y) in xs.iter().enumerate() {
+        if j != i && !y.gone {
+            for r in y.r..y.r + y.h {
+                for c in y.c..y.c + y.w {
+                    wall[r * b.cols + c] = true;
+                }
+            }
+        }
+    }
+    for ice in b.ice.iter().filter(|ice| ice.melt > out) {
+        for r in ice.r..ice.r + ice.h {
+            for c in ice.c..ice.c + ice.w {
+                wall[r * b.cols + c] = true;
+            }
+        }
+    }
+    let fits = |r: usize, c: usize| {
+        r + x.h <= b.rows
+            && c + x.w <= b.cols
+            && (r..r + x.h).all(|y| (c..c + x.w).all(|z| !wall[y * b.cols + z]))
+    };
+    let ways: &[(isize, isize, Dir)] = &[
+        (-1, 0, Dir::Up),
+        (1, 0, Dir::Down),
+        (0, -1, Dir::Left),
+        (0, 1, Dir::Right),
+    ];
+    let may = |d: Dir| match x.arrow {
+        None => true,
+        Some(Axis::Across) => matches!(d, Dir::Left | Dir::Right),
+        Some(Axis::Down) => matches!(d, Dir::Up | Dir::Down),
+    };
+    let mut seen = HashSet::from([(x.r, x.c)]);
+    let mut queue = VecDeque::from([(x.r, x.c)]);
+    while let Some((r, c)) = queue.pop_front() {
+        for &(dr, dc, d) in ways {
+            let (nr, nc) = (r as isize + dr, c as isize + dc);
+            if may(d)
+                && nr >= 0
+                && nc >= 0
+                && fits(nr as usize, nc as usize)
+                && seen.insert((nr as usize, nc as usize))
+            {
+                queue.push_back((nr as usize, nc as usize));
+            }
+        }
+    }
+    let color = x.top.unwrap_or(x.color);
+    let leaves = |r: usize, c: usize| {
+        DIRS.into_iter().any(|d| {
+            let against = match d {
+                Dir::Up => r == 0,
+                Dir::Down => r + x.h == b.rows,
+                Dir::Left => c == 0,
+                Dir::Right => c + x.w == b.cols,
+            };
+            let (lo, hi) = if matches!(d, Dir::Left | Dir::Right) {
+                (r, r + x.h)
+            } else {
+                (c, c + x.w)
+            };
+            let first = b
+                .gates
+                .iter()
+                .find(|g| g.side == d && g.at <= lo && hi <= g.at + g.len);
+            may(d) && against && first.is_some_and(|g| g.color == color && g.frozen <= out)
+        })
+    };
+    let mut places: Vec<_> = seen.into_iter().collect();
+    places.sort();
+    let to = places
+        .iter()
+        .filter(|&&p| p != (x.r, x.c))
+        .map(|&(r, c)| r * b.cols + c)
+        .collect();
+    let exits = places
+        .iter()
+        .filter(|&&(r, c)| leaves(r, c))
+        .map(|&(r, c)| r * b.cols + c)
+        .collect();
+    (to, exits)
 }
 
 /// The fewest moves by a plain search over every move (no shortcuts), or None: no way, or more
@@ -1336,15 +1443,10 @@ fn fewest_moves(b: &Board, bricks: &[Brick], cap: usize) -> Option<usize> {
         }
         let mut next = vec![];
         for (xs, out) in &now {
-            for brick in 0..xs.len() {
-                for dir in DIRS {
-                    for steps in 1..=9 {
-                        if let Some(s) = brick_jam::slide(b, xs, *out, Move { brick, dir, steps }) {
-                            if seen.insert(key(&s.bricks)) {
-                                next.push((s.bricks, s.out));
-                            }
-                        }
-                    }
+            for mv in jam_moves(b, xs, *out) {
+                let s = brick_jam::slide(b, xs, *out, mv).unwrap();
+                if seen.insert(key(&s.bricks)) {
+                    next.push((s.bricks, s.out));
                 }
             }
         }
@@ -1356,22 +1458,22 @@ fn fewest_moves(b: &Board, bricks: &[Brick], cap: usize) -> Option<usize> {
     None
 }
 
-fn jam_ok(level: u32, l: brick_jam::Level) {
+fn jam_ok(level: u32, l: brick_jam::Level) -> usize {
     let b = jam_board(&l);
     assert!(brick_jam::valid(&b, &l.bricks, 0), "level {level}");
     assert_eq!(l.par, l.solution.len(), "level {level}");
     assert!(clears(&b, &l.bricks, &l.solution), "level {level}");
-    assert!(
-        l.par >= brick_jam::layers(&l.bricks) as usize,
-        "level {level}"
-    );
+    let layers = brick_jam::layers(&l.bricks) as usize;
+    assert!(l.par >= layers, "level {level}");
     // The solver again from the start finds the same fewest.
     let again = brick_jam::solve(&b, &l.bricks, 0, brick_jam::CAP).unwrap();
     assert_eq!(again.len(), l.par, "level {level}");
+    l.par - layers
 }
 
 #[test]
 fn brick_jam_levels_clear_in_par() {
+    let extras = std::sync::Mutex::new(vec![]);
     timed("brick_jam", brick_jam::level, |level, l| {
         let s = brick_jam::level_row(level);
         let count = [
@@ -1386,8 +1488,15 @@ fn brick_jam_levels_clear_in_par() {
         }
         assert_eq!((l.rows, l.cols), (s.rows, s.cols), "level {level}");
         assert!(l.bricks.len() >= s.bricks, "level {level}");
-        jam_ok(level, l);
+        let extra = jam_ok(level, l);
+        // From level 2 on, no board clears by just dragging each brick out.
+        assert!(level == 1 || extra >= 1, "level {level}");
+        extras.lock().unwrap().push(extra);
     });
+    println!(
+        "brick_jam: moves beyond one per layer, levels 1 to 50: {:?}",
+        extras.lock().unwrap()
+    );
     assert_eq!(brick_jam::level(7), brick_jam::level(7));
     assert_ne!(brick_jam::level(7), brick_jam::level(8));
     let (first, last) = (brick_jam::level(1), brick_jam::level(50));
@@ -1413,7 +1522,8 @@ fn brick_jam_dailies_clear_in_par() {
 }
 
 /// The search's fewest moves match a plain search's: on the small levels, and on random small
-/// boards with every kind of thing (where both may also find no way).
+/// boards with every kind of thing (where both may also find no way). Where a brick can go matches
+/// a cell-by-cell walk on those boards too.
 #[test]
 fn brick_jam_par_is_the_fewest() {
     for level in 1..=4 {
@@ -1424,6 +1534,18 @@ fn brick_jam_par_is_the_fewest() {
             "level {level}"
         );
     }
+    // Small dailies, most needing a brick moved aside.
+    let mut aside = 0;
+    for day in 0..30 {
+        let l = brick_jam::daily(day, 1 + day % 3);
+        assert_eq!(
+            fewest_moves(&jam_board(&l), &l.bricks, 3_000_000),
+            Some(l.par),
+            "day {day}"
+        );
+        aside += (l.par > brick_jam::layers(&l.bricks) as usize) as usize;
+    }
+    assert!(aside >= 15, "{aside}");
     let mut seed = 0x2545_f491_4f6c_dd1du64;
     let mut below = |n: usize| {
         seed ^= seed << 13;
@@ -1475,7 +1597,7 @@ fn brick_jam_par_is_the_fewest() {
             }
             ok
         };
-        for _ in 0..2 + below(3) {
+        for _ in 0..2 + below(4) {
             let (h, w) = [(1, 1), (1, 2), (2, 1), (2, 2)][below(4)];
             let (r, c) = (below(rows), below(cols));
             if put(r, c, h, w, &mut taken) {
@@ -1504,7 +1626,7 @@ fn brick_jam_par_is_the_fewest() {
                 });
             }
         }
-        if below(2) == 0 {
+        for _ in 0..below(3) {
             let (r, c) = (below(rows), below(cols));
             if put(r, c, 1, 1, &mut taken) {
                 ice.push(Ice {
@@ -1522,6 +1644,14 @@ fn brick_jam_par_is_the_fewest() {
             gates,
             ice,
         };
+        for (i, out) in (0..bricks.len()).flat_map(|i| [(i, 0), (i, 1)]) {
+            let r = brick_jam::reach(&b, &bricks, out, i).unwrap();
+            assert_eq!(
+                (r.to, r.out),
+                reach_by_cells(&b, &bricks, out, i),
+                "{b:?} {bricks:?} brick {i} out {out}"
+            );
+        }
         let fewest = fewest_moves(&b, &bricks, 2_000_000);
         let found = brick_jam::solve(&b, &bricks, 0, 1_000_000);
         assert_eq!(found.as_ref().map(|m| m.len()), fewest, "{b:?} {bricks:?}");
@@ -1533,7 +1663,7 @@ fn brick_jam_par_is_the_fewest() {
         }
     }
     println!("brick_jam: {solved} random boards solved in the fewest moves, {stuck} with no way");
-    assert!(solved > 150 && stuck > 20);
+    assert!(solved > 120 && stuck > 20);
 }
 
 fn brick(r: usize, c: usize, h: usize, w: usize, color: u8) -> Brick {
@@ -1559,13 +1689,14 @@ fn gate(side: Dir, at: usize, len: usize, color: u8, frozen: u32) -> Gate {
     }
 }
 
-fn mv(brick: usize, dir: Dir, steps: usize) -> Move {
-    Move { brick, dir, steps }
-}
-
 #[test]
 fn brick_jam_rules() {
-    // 4 × 4: a red (0) gate on the right over rows 0..2, a blue (1) gate on top over columns 0..1.
+    // 4 × 4, places row × 4 + column: a red (0) gate on the right over rows 0..2, a blue (1) gate
+    // on top over column 0. Red 0 (1 × 2), blue 1 and blue 2 (2 × 1):
+    //   0 0 . .
+    //   . . 2 .
+    //   1 . 2 .
+    //   1 . . .
     let mut b = Board {
         rows: 4,
         cols: 4,
@@ -1577,61 +1708,60 @@ fn brick_jam_rules() {
         brick(2, 0, 2, 1, 1),
         brick(1, 2, 2, 1, 1),
     ];
-    let reach = brick_jam::reach(&b, &xs, 0, 0).unwrap();
+    let r = brick_jam::reach(&b, &xs, 0, 0).unwrap();
     assert_eq!(
-        (reach.up, reach.down, reach.left, reach.right),
-        (0, 1, 0, 2)
+        (r.to, r.out),
+        (vec![1, 2, 4], vec![2]),
+        "row 3 is cut off; out only where it meets the red gate"
     );
-    assert_eq!(reach.exits, vec![Dir::Right]);
-    // It slides, stops at the frame, or goes on out through its gate; never further.
-    let s = brick_jam::slide(&b, &xs, 0, mv(0, Dir::Right, 2)).unwrap();
+    // One drag goes anywhere it can get to, or out from where it meets its gate; nowhere else.
+    let s = brick_jam::slide(&b, &xs, 0, jam_to(0, 2)).unwrap();
     assert_eq!((s.bricks[0].c, s.exited, s.out), (2, false, 0));
-    let s = brick_jam::slide(&b, &xs, 0, mv(0, Dir::Right, 3)).unwrap();
+    let s = brick_jam::slide(&b, &xs, 0, jam_out(0, 2)).unwrap();
     assert_eq!(
         (s.bricks[0].gone, s.bricks[0].c, s.exited, s.out, s.won),
         (true, 2, true, 1, false)
     );
-    assert!(brick_jam::slide(&b, &xs, 0, mv(0, Dir::Right, 4)).is_none());
-    assert!(brick_jam::slide(&b, &xs, 0, mv(0, Dir::Up, 1)).is_none());
-    assert!(brick_jam::slide(&b, &xs, 0, mv(0, Dir::Right, 0)).is_none());
-    // Blocked by a brick: brick 1 (blue, rows 2..4) up runs into nothing until brick 0's row.
-    assert_eq!(brick_jam::reach(&b, &xs, 0, 1).unwrap().up, 1);
-    // A gate of another colour is a wall; a gate too short for the brick's side is too.
-    let blue = brick_jam::reach(&b, &xs, 0, 2).unwrap();
-    assert_eq!((blue.right, blue.exits.len()), (1, 0));
-    let wide = vec![brick(1, 0, 2, 2, 1)];
-    let r = brick_jam::reach(&b, &wide, 0, 0).unwrap();
-    assert_eq!(
-        (r.up, r.exits.len()),
-        (1, 0),
-        "a 2-wide brick under a 1-wide gate stays"
-    );
-    // Half under the gate is not enough: red at rows 1..3 against the right gate over rows 0..2.
-    let half = vec![brick(1, 0, 2, 1, 0)];
-    assert!(brick_jam::reach(&b, &half, 0, 0).unwrap().exits.is_empty());
-    let up = brick_jam::slide(&b, &half, 0, mv(0, Dir::Up, 1)).unwrap();
-    assert_eq!(
-        brick_jam::reach(&b, &up.bricks, 0, 0).unwrap().exits,
-        vec![Dir::Right]
-    );
+    for no in [
+        jam_to(0, 0),
+        jam_out(0, 0),
+        jam_to(0, 13),
+        jam_out(0, 1),
+        jam_to(0, 3),
+        jam_to(0, 16),
+        jam_to(3, 1),
+    ] {
+        assert!(brick_jam::slide(&b, &xs, 0, no).is_none(), "{no:?}");
+    }
+    // Round a corner in one drag: blue 1 up and across.
+    let r = brick_jam::reach(&b, &xs, 0, 1).unwrap();
+    assert_eq!((r.to, r.out), (vec![4, 5, 9], vec![]));
+    let s = brick_jam::slide(&b, &xs, 0, jam_to(1, 5)).unwrap();
+    assert_eq!((s.bricks[1].r, s.bricks[1].c, s.exited), (1, 1, false));
+    // With red out, blue 2 gets round to the blue gate (up, then left) and out in one drag.
+    let mut later = xs.clone();
+    later[0].gone = true;
+    assert_eq!(brick_jam::reach(&b, &later, 1, 2).unwrap().out, vec![0]);
+    let s = brick_jam::slide(&b, &later, 1, jam_out(2, 0)).unwrap();
+    assert_eq!((s.bricks[2].gone, s.out), (true, 2));
 
     // Arrow bricks move along their arrow only.
+    let mut arrow = later.clone();
+    arrow[2].arrow = Some(Axis::Down);
+    let r = brick_jam::reach(&b, &arrow, 1, 2).unwrap();
+    assert_eq!((r.to, r.out), (vec![2, 10], vec![]));
     let mut arrow = xs.clone();
-    arrow[0].arrow = Some(Axis::Down);
-    assert!(brick_jam::slide(&b, &arrow, 0, mv(0, Dir::Right, 1)).is_none());
-    assert!(brick_jam::slide(&b, &arrow, 0, mv(0, Dir::Down, 1)).is_some());
+    arrow[0].arrow = Some(Axis::Across);
     let r = brick_jam::reach(&b, &arrow, 0, 0).unwrap();
-    assert_eq!((r.left, r.right, r.exits.len()), (0, 0, 0));
+    assert_eq!((r.to, r.out), (vec![1, 2], vec![2]));
+    arrow[0].arrow = Some(Axis::Down);
+    let r = brick_jam::reach(&b, &arrow, 0, 0).unwrap();
+    assert_eq!((r.to, r.out), (vec![4], vec![]));
 
-    // A frozen gate is a wall until its count of bricks is out.
+    // A frozen gate is a wall until its count of layers is out.
     b.gates[0].frozen = 1;
-    assert!(brick_jam::slide(&b, &xs, 0, mv(0, Dir::Right, 3)).is_none());
-    assert_eq!(brick_jam::reach(&b, &xs, 0, 0).unwrap().exits, vec![]);
-    assert!(
-        brick_jam::slide(&b, &xs, 1, mv(0, Dir::Right, 3))
-            .unwrap()
-            .exited
-    );
+    assert!(brick_jam::slide(&b, &xs, 0, jam_out(0, 2)).is_none());
+    assert!(brick_jam::slide(&b, &xs, 1, jam_out(0, 2)).unwrap().exited);
     b.gates[0].frozen = 0;
 
     // Ice blocks until its count is out, then melts.
@@ -1651,53 +1781,66 @@ fn brick_jam_rules() {
         "the ice has melted"
     );
     let r = brick_jam::reach(&b, &xs, 0, 0).unwrap();
-    assert_eq!((r.right, r.exits.len()), (1, 0));
-    assert_eq!(brick_jam::reach(&b, &xs, 1, 0).unwrap().right, 1);
-    assert_eq!(
-        brick_jam::reach(&b, &xs, 2, 0).unwrap().exits,
-        vec![Dir::Right]
-    );
+    assert_eq!((r.to, r.out), (vec![1, 4], vec![]));
+    assert_eq!(brick_jam::reach(&b, &xs, 2, 0).unwrap().out, vec![2]);
     b.ice.clear();
 
-    // A stacked brick: blue on red. It leaves blue through the blue gate; red stays where it
-    // stopped, then needs the red gate.
+    // A stacked brick: blue on red, alone. Its top leaves through the blue gate and the red stays
+    // where it left from; then red needs the red gate.
     let mut stack = vec![brick(2, 0, 1, 1, 0)];
     stack[0].top = Some(1);
     assert!(
-        brick_jam::slide(&b, &stack, 0, mv(0, Dir::Right, 4)).is_none(),
+        brick_jam::slide(&b, &stack, 0, jam_out(0, 3)).is_none(),
         "blue on top: the red gate is shut to it"
     );
-    let s = brick_jam::slide(&b, &stack, 0, mv(0, Dir::Up, 3)).unwrap();
+    let s = brick_jam::slide(&b, &stack, 0, jam_out(0, 0)).unwrap();
+    let x = &s.bricks[0];
     assert_eq!(
-        (
-            s.bricks[0].r,
-            s.bricks[0].top,
-            s.bricks[0].gone,
-            s.out,
-            s.exited,
-            s.won
-        ),
-        (0, None, false, 1, true, false)
+        (x.r, x.c, x.top, x.gone, s.out, s.exited, s.won),
+        (0, 0, None, false, 1, true, false)
     );
     assert!(
-        brick_jam::slide(&b, &s.bricks, s.out, mv(0, Dir::Up, 1)).is_none(),
+        brick_jam::slide(&b, &s.bricks, s.out, jam_out(0, 0)).is_none(),
         "red can't use the blue gate"
     );
-    let s = brick_jam::slide(&b, &s.bricks, s.out, mv(0, Dir::Right, 4)).unwrap();
+    assert_eq!(
+        brick_jam::reach(&b, &s.bricks, s.out, 0).unwrap().out,
+        vec![3, 7]
+    );
+    let s = brick_jam::slide(&b, &s.bricks, s.out, jam_out(0, 7)).unwrap();
     assert_eq!((s.bricks[0].gone, s.out, s.won), (true, 2, true));
     assert_eq!(brick_jam::layers(&stack), 2);
     assert!(
-        brick_jam::slide(&b, &s.bricks, s.out, mv(0, Dir::Left, 1)).is_none(),
+        brick_jam::slide(&b, &s.bricks, s.out, jam_to(0, 1)).is_none(),
         "gone"
     );
 
     // The solver: two moves for the stack's two layers here.
     let way = brick_jam::solve(&b, &stack, 0, 1000).unwrap();
-    assert_eq!(way, vec![mv(0, Dir::Up, 3), mv(0, Dir::Right, 4)]);
+    assert_eq!(way, vec![jam_out(0, 0), jam_out(0, 3)]);
     // No way out: a red brick that may only move up and down.
     let mut stuck = vec![brick(3, 3, 1, 1, 0)];
     stuck[0].arrow = Some(Axis::Down);
     assert_eq!(brick_jam::solve(&b, &stuck, 0, 1000), None);
+    // Blue and red each in the other's way along a lane: blue steps into the side pocket first.
+    //   . B R .    red gate on the left of row 0, blue gate on its right;
+    //   . I I I    ice under the rest (it outlasts the board).
+    let lane = Board {
+        rows: 2,
+        cols: 4,
+        gates: vec![gate(Dir::Left, 0, 1, 0, 0), gate(Dir::Right, 0, 1, 1, 0)],
+        ice: vec![Ice {
+            r: 1,
+            c: 1,
+            h: 1,
+            w: 3,
+            melt: 9,
+        }],
+    };
+    let pair = vec![brick(0, 1, 1, 1, 1), brick(0, 2, 1, 1, 0)];
+    let way = brick_jam::solve(&lane, &pair, 0, 1000).unwrap();
+    assert_eq!(way, vec![jam_to(0, 4), jam_out(1, 0), jam_out(0, 3)]);
+    assert_eq!(fewest_moves(&lane, &pair, 1000), Some(3));
     assert_eq!(brick_jam::stars(10, 10), 3);
     assert_eq!(brick_jam::stars(10, 15), 2);
     assert_eq!(brick_jam::stars(10, 16), 1);
@@ -1707,6 +1850,7 @@ fn brick_jam_rules() {
 fn brick_jam_json() {
     let l = ok("brick_jam.level", json!({"level": 30}));
     assert_eq!(l, serde_json::to_value(brick_jam::level(30)).unwrap());
+    assert!(l["solution"][0].get("brick").is_some());
     let board = json!({"rows": 4, "cols": 4, "gates": [{"side": "right", "at": 0, "len": 2, "color": 0}], "ice": [{"r": 3, "c": 3, "h": 1, "w": 1, "melt": 1}]});
     let with = |extra: Value| {
         let mut a = board.clone();
@@ -1722,32 +1866,48 @@ fn brick_jam_json() {
     );
     assert_eq!(
         reach,
-        json!({"up": 0, "down": 0, "left": 0, "right": 2, "exits": ["right"]})
+        json!({"to": [1, 2, 5, 6, 8, 9, 10, 12, 13], "out": [2, 6]})
     );
     let reach = ok(
         "brick_jam.reach",
         with(json!({"bricks": bricks, "out": 0, "brick": 1})),
     );
-    assert_eq!(
-        reach,
-        json!({"up": 0, "down": 2, "left": 0, "right": 0, "exits": []})
-    );
+    assert_eq!(reach, json!({"to": [8, 12], "out": []}));
     let out = ok(
         "brick_jam.slide",
-        with(json!({"bricks": bricks, "out": 0, "move": {"brick": 0, "dir": "right", "steps": 3}})),
+        with(json!({"bricks": bricks, "out": 0, "move": {"brick": 0, "out": 6}})),
     );
     assert_eq!(out["exited"], true);
     assert_eq!(out["out"], 1);
     assert_eq!(
         out["bricks"][0],
-        json!({"r": 0, "c": 2, "h": 1, "w": 2, "color": 0, "gone": true})
+        json!({"r": 1, "c": 2, "h": 1, "w": 2, "color": 0, "gone": true})
     );
     assert_eq!(out["bricks"][1], bricks[1]);
-    let no = ok(
+    let moved = ok(
         "brick_jam.slide",
-        with(json!({"bricks": bricks, "out": 0, "move": {"brick": 1, "dir": "right", "steps": 1}})),
+        with(json!({"bricks": bricks, "out": 0, "move": {"brick": 0, "to": 13}})),
     );
-    assert_eq!(no, Value::Null);
+    assert_eq!(
+        (
+            &moved["bricks"][0]["r"],
+            &moved["bricks"][0]["c"],
+            &moved["exited"]
+        ),
+        (&json!(3), &json!(1), &json!(false))
+    );
+    for no in [
+        json!({"brick": 1, "to": 1}),
+        json!({"brick": 0, "to": 0}),
+        json!({"brick": 0, "out": 0}),
+        json!({"brick": 0, "to": 14}),
+    ] {
+        let got = ok(
+            "brick_jam.slide",
+            with(json!({"bricks": bricks, "out": 0, "move": no})),
+        );
+        assert_eq!(got, Value::Null, "{no}");
+    }
     assert_eq!(ok("brick_jam.stars", json!({"par": 8, "moves": 12})), 2);
 
     let slide = |bricks: Value, mv: Value| {
@@ -1756,7 +1916,7 @@ fn brick_jam_json() {
             with(json!({"bricks": bricks, "out": 0, "move": mv})),
         )
     };
-    let right = json!({"brick": 0, "dir": "right", "steps": 1});
+    let right = json!({"brick": 0, "to": 1});
     assert!(
         slide(
             json!([{"r": 3, "c": 3, "h": 1, "w": 2, "color": 0}]),
@@ -1789,10 +1949,13 @@ fn brick_jam_json() {
         json!([{"r": 0, "c": 0, "h": 1, "w": 1, "color": 0, "arrow": "sideways"}]),
         right.clone()
     ));
-    assert!(slide(
-        json!([{"r": 0, "c": 0, "h": 1, "w": 1, "color": 0}]),
-        json!({"brick": 0, "dir": "north", "steps": 1})
-    ));
+    assert!(
+        slide(
+            json!([{"r": 0, "c": 0, "h": 1, "w": 1, "color": 0}]),
+            json!({"brick": 0, "dir": "right", "steps": 1})
+        ),
+        "a move the old way"
+    );
     assert!(
         slide(
             json!([{"r": 0, "c": 0, "h": 0, "w": 1, "color": 0}]),
@@ -1821,10 +1984,11 @@ fn brick_jam_json() {
     );
 }
 
-/// La Promo's Brick Jam (the reference, games-lab af6686e9) and this one agree on every drag of
-/// its cases file (`brickJam.cases.json` there): ways 0 up, 1 right, 2 down, 3 left; a brick's
-/// place its top-left cell (row × cols + column), -1 once out; `layers` 2 for a stacked brick; a
-/// brick's `color` its top's, `under` the bottom's (-1: none); `axis` 0 any, 1 ↕, 2 ↔.
+/// La Promo's Brick Jam (the reference) and this one agree on every case of its cases file
+/// (`brickJam.cases.json` there): where a brick can go, and every move. Ways 0 up, 1 right, 2 down,
+/// 3 left; a brick's place its top-left cell (row × cols + column), -1 once out; `layers` 2 for a
+/// stacked brick; a brick's `color` its top's, `under` the bottom's (-1: none); `axis` 0 any, 1 ↕,
+/// 2 ↔. A refused move is null here, or an error when it isn't a move at all.
 #[test]
 fn brick_jam_agrees_with_la_promo() {
     let cases: Value = serde_json::from_str(include_str!("fixtures/brick_jam_cases.json")).unwrap();
@@ -1851,7 +2015,7 @@ fn brick_jam_agrees_with_la_promo() {
         .iter()
         .map(|b| 1 + (b["under"].as_i64() != Some(-1)) as usize)
         .sum();
-    // Their board (places and layers) as this engine's bricks and count out.
+    // Their board (places and layers) as this engine's call, with the bricks and count out.
     let ours = |at: &Value, layers: &Value| -> (Vec<Value>, usize) {
         let mut left = 0;
         let list = bricks
@@ -1877,22 +2041,43 @@ fn brick_jam_agrees_with_la_promo() {
             .collect();
         (list, total - left)
     };
-    let drags = cases["drags"].as_array().unwrap();
-    assert_eq!(drags.len(), 20);
-    for d in drags {
+    let args = |d: &Value, extra: Value| {
         let (list, out) = ours(&d["at"], &d["layers"]);
-        let m = &d["move"];
-        let mv = json!({"brick": m[0], "dir": way(&m[1]), "steps": m[2]});
-        let got = ok(
-            "brick_jam.slide",
-            json!({"rows": p["rows"], "cols": cols, "gates": gates, "ice": ice, "bricks": list, "out": out, "move": mv}),
-        );
+        let mut a = json!({"rows": p["rows"], "cols": cols, "gates": gates, "ice": ice, "bricks": list, "out": out});
+        a.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        a
+    };
+    let places = cases["places"].as_array().unwrap();
+    for d in places {
         let about = d["about"].as_str().unwrap();
+        let reach = ok("brick_jam.reach", args(d, json!({"brick": d["brick"]})));
+        let here = n(&d["at"][n(&d["brick"])]);
+        let mut all: Vec<usize> = reach["to"].as_array().unwrap().iter().map(n).collect();
+        all.push(here);
+        all.sort();
+        assert_eq!(json!(all), d["places"], "{about}");
+        assert_eq!(reach["out"], d["exits"], "{about}");
+    }
+    let moves = cases["moves"].as_array().unwrap();
+    assert!(places.len() >= 3 && moves.len() >= 20);
+    for d in moves {
+        let about = d["about"].as_str().unwrap();
+        let answer: Value = serde_json::from_str(&call(
+            &json!({"fn": "brick_jam.slide", "args": args(d, json!({"move": d["move"]}))})
+                .to_string(),
+        ))
+        .unwrap();
         let want = &d["after"];
         if want.is_null() {
-            assert_eq!(got, Value::Null, "{about}");
+            assert!(
+                answer.get("error").is_some() || answer["ok"].is_null(),
+                "{about}: {answer}"
+            );
             continue;
         }
+        let got = &answer["ok"];
         let (expect, out) = ours(&want["at"], &want["layers"]);
         assert_eq!(got["out"], json!(out), "{about}");
         for (i, (x, e)) in got["bricks"]

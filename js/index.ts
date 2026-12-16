@@ -922,11 +922,11 @@ export interface JamGate {
   at: number
   len: number
   color: number
-  /** Shut until this many bricks are out. */
+  /** Shut until this many layers are out. */
   frozen?: number
 }
 
-/** An ice block: a wall inside the board until `melt` bricks are out. */
+/** An ice block: a wall inside the board until `melt` layers are out. */
 export interface JamIce {
   r: number
   c: number
@@ -935,12 +935,12 @@ export interface JamIce {
   melt: number
 }
 
-/** A brick dragged `steps` cells toward `dir`; one step past its free cells takes it out through its gate. */
-export interface JamMove {
-  brick: number
-  dir: Arrow['dir']
-  steps: number
-}
+/**
+ * One drag: brick `brick` to the place `to`, anywhere it can get to a cell at a time over free cells
+ * (an arrow brick along its arrow only), or out of the board from the place `out` through the gate
+ * it meets there. A place is a top-left cell: row × cols + column.
+ */
+export type JamMove = { brick: number; to: number } | { brick: number; out: number }
 
 export interface JamLevel {
   rows: number
@@ -953,18 +953,15 @@ export interface JamLevel {
   solution: JamMove[]
 }
 
-/** Free cells each way, and the sides a brick can leave by now. */
+/** Where a brick can go in one drag: the places it can get to (not its own) and those it can leave from. */
 export interface JamReach {
-  up: number
-  down: number
-  left: number
-  right: number
-  exits: Arrow['dir'][]
+  to: number[]
+  out: number[]
 }
 
 export interface JamSlid {
   bricks: JamBrick[]
-  /** Bricks (and top layers) out so far. */
+  /** Layers out so far. */
   out: number
   /** This move took the brick (or its top layer) out. */
   exited: boolean
@@ -978,7 +975,7 @@ export const brickJam = {
   level: (level: number) => call<JamLevel>('brick_jam.level', { level }),
   /** The board for a day (days since 1970), as hard as level `like`. */
   daily: (day: number, like: number) => call<JamLevel>('brick_jam.daily', { day, like }),
-  /** Where brick `brick` can go with `out` bricks out. */
+  /** Where brick `brick` can go with `out` layers out. */
   reach: (b: JamBoard, bricks: JamBrick[], out: number, brick: number) =>
     call<JamReach>('brick_jam.reach', { ...jamBoard(b), bricks, out, brick }),
   /** The board after a move, or null when it isn't allowed. */

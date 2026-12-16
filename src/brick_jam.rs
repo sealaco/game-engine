@@ -1,11 +1,11 @@
-//! Brick Jam: coloured bricks in a framed board. A move drags one brick up, down, left or right
-//! as far as you like over free cells; it stops at another brick, ice or the frame. A brick that
-//! reaches a gate of its colour spanning its whole side may slide on, out through the gate. Arrow
-//! bricks move along their arrow only; a frozen gate stays shut, and an ice block stays put, until
-//! its number of bricks are out; a stacked brick leaves its top layer through the top colour's
-//! gate and stays where it was as the brick below. Clear every brick.
+//! Brick Jam: coloured bricks in a framed board. One drag is one move: the brick follows the
+//! finger anywhere it can go, cell by cell up, down, left or right over free cells, never over
+//! another brick, ice or the frame (an arrow brick only along its arrow). Against the frame where
+//! the first gate on that side spanning it is open and of its colour, it may go on out. A frozen
+//! gate stays shut, and an ice block stays put, until its number of layers are out; a stacked
+//! brick leaves its top layer and stays where it left it as the brick below. Clear every layer.
 //!
-//! Boards are built backwards from the empty board (bricks come in through the gates, then slide
+//! Boards are built backwards from the empty board (bricks come in through the gates, then move
 //! about), so a way out always exists; a search over moves finds the fewest.
 
 use crate::arrow_escape::Dir;
@@ -24,6 +24,8 @@ pub const COLORS: u8 = 8;
 pub const CAP: usize = 60_000;
 
 const DIRS: [Dir; 4] = [Dir::Up, Dir::Down, Dir::Left, Dir::Right];
+/// The first column's cells: a cell (and a place, a brick's top-left cell) is bit r × 8 + c.
+const COL0: u64 = 0x0101_0101_0101_0101;
 
 /// The way an arrow brick moves: along its row (↔) or its column (↕).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,12 +65,12 @@ pub struct Gate {
     pub at: usize,
     pub len: usize,
     pub color: u8,
-    /// Shut (a wall) until this many bricks are out; 0 is open from the start.
+    /// Shut (a wall) until this many layers are out; 0 is open from the start.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub frozen: u32,
 }
 
-/// An ice block: a wall inside the board until `melt` bricks are out.
+/// An ice block: a wall inside the board until `melt` layers are out.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ice {
     pub r: usize,
@@ -87,13 +89,37 @@ pub struct Board {
     pub ice: Vec<Ice>,
 }
 
-/// One move: brick `brick` dragged `steps` cells toward `dir`. One step more than the free
-/// cells before the frame takes it out through a gate of its colour.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Move {
-    pub brick: usize,
-    pub dir: Dir,
-    pub steps: usize,
+/// One move, one drag: brick `brick` to the place `to`, or on out of the board from the place
+/// `out`. A place is where the brick's top-left cell is: row × cols + column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, try_from = "Drop")]
+pub enum Move {
+    To { brick: usize, to: usize },
+    Out { brick: usize, out: usize },
+}
+
+/// A move as it comes in: one of `to` and `out`, nothing else.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Drop {
+    brick: usize,
+    to: Option<usize>,
+    out: Option<usize>,
+}
+
+impl TryFrom<Drop> for Move {
+    type Error = &'static str;
+
+    fn try_from(d: Drop) -> Result<Move, Self::Error> {
+        match (d.to, d.out) {
+            (Some(to), None) => Ok(Move::To { brick: d.brick, to }),
+            (None, Some(out)) => Ok(Move::Out {
+                brick: d.brick,
+                out,
+            }),
+            _ => Err("a move is {brick, to: place} or {brick, out: place}"),
+        }
+    }
 }
 
 fn is_false(v: &bool) -> bool {
@@ -110,24 +136,6 @@ fn across(d: Dir) -> bool {
     matches!(d, Dir::Left | Dir::Right)
 }
 
-fn opposite(d: Dir) -> Dir {
-    match d {
-        Dir::Up => Dir::Down,
-        Dir::Down => Dir::Up,
-        Dir::Left => Dir::Right,
-        Dir::Right => Dir::Left,
-    }
-}
-
-fn index(d: Dir) -> usize {
-    match d {
-        Dir::Up => 0,
-        Dir::Down => 1,
-        Dir::Left => 2,
-        Dir::Right => 3,
-    }
-}
-
 fn may_move(arrow: Option<Axis>, d: Dir) -> bool {
     match arrow {
         None => true,
@@ -136,7 +144,7 @@ fn may_move(arrow: Option<Axis>, d: Dir) -> bool {
     }
 }
 
-/// The cells of a rectangle as bits, cell (r, c) at bit r × 8 + c.
+/// The cells of a rectangle as bits.
 fn rect(r: usize, c: usize, h: usize, w: usize) -> u64 {
     let row = ((1u64 << w) - 1) << c;
     (r..r + h).fold(0, |m, y| m | row << (y * 8))
@@ -147,21 +155,34 @@ fn span(d: Dir, r: usize, c: usize, h: usize, w: usize) -> (usize, usize) {
     if across(d) { (r, r + h) } else { (c, c + w) }
 }
 
-/// The fewest bricks out at which a gate of `color` on side `d` lets the span through
-/// (u32::MAX: none). The gate is the first on that side spanning it, as La Promo's rules have it;
-/// a gate of another colour there is a wall.
-fn gate_at(b: &Board, d: Dir, (lo, hi): (usize, usize), color: u8) -> u32 {
-    match b
-        .gates
+/// Whether a brick at (r, c) is against the frame on side `d`.
+fn flush(b: &Board, d: Dir, r: usize, c: usize, h: usize, w: usize) -> bool {
+    match d {
+        Dir::Up => r == 0,
+        Dir::Down => r + h == b.rows,
+        Dir::Left => c == 0,
+        Dir::Right => c + w == b.cols,
+    }
+}
+
+/// The gate a brick showing side `d` the cells `lo..hi` meets: the first on that side spanning
+/// them all, as La Promo's rules have it.
+fn gate_on(b: &Board, d: Dir, (lo, hi): (usize, usize)) -> Option<usize> {
+    b.gates
         .iter()
-        .find(|g| g.side == d && g.at <= lo && hi <= g.at + g.len)
-    {
+        .position(|g| g.side == d && g.at <= lo && hi <= g.at + g.len)
+}
+
+/// The fewest layers out at which that gate lets a layer of `color` through (u32::MAX: never; a
+/// gate of another colour is a wall).
+fn gate_at(b: &Board, d: Dir, span: (usize, usize), color: u8) -> u32 {
+    match gate_on(b, d, span).map(|g| &b.gates[g]) {
         Some(g) if g.color == color => g.frozen,
         _ => u32::MAX,
     }
 }
 
-/// The ice still standing with `out` bricks out.
+/// The ice still standing with `out` layers out.
 fn ice_mask(b: &Board, out: u32) -> u64 {
     b.ice
         .iter()
@@ -178,72 +199,170 @@ fn taken(b: &Board, bricks: &[Brick], out: u32, skip: usize) -> u64 {
         .fold(ice_mask(b, out), |m, (_, x)| m | rect(x.r, x.c, x.h, x.w))
 }
 
-/// A brick's top-left after `k` steps toward `d`, when still on the board.
-fn step(b: &Board, x: &Brick, d: Dir, k: usize) -> Option<(usize, usize)> {
-    match d {
-        Dir::Up => x.r.checked_sub(k).map(|r| (r, x.c)),
-        Dir::Down => (x.r + k + x.h <= b.rows).then_some((x.r + k, x.c)),
-        Dir::Left => x.c.checked_sub(k).map(|c| (x.r, c)),
-        Dir::Right => (x.c + k + x.w <= b.cols).then_some((x.r, x.c + k)),
-    }
-}
-
-/// The free cells from a brick toward `d`, and whether the frame is what stops it.
-fn free(b: &Board, taken: u64, x: &Brick, d: Dir) -> (usize, bool) {
-    let mut k = 0;
-    loop {
-        match step(b, x, d, k + 1) {
-            None => return (k, true),
-            Some((r, c)) if rect(r, c, x.h, x.w) & taken != 0 => return (k, false),
-            _ => k += 1,
-        }
-    }
-}
-
 fn color_now(x: &Brick) -> u8 {
     x.top.unwrap_or(x.color)
 }
 
-/// Whether brick `x`, against the frame on side `d`, may leave there now.
-fn leaves(b: &Board, x: &Brick, d: Dir, out: u32) -> bool {
-    gate_at(b, d, span(d, x.r, x.c, x.h, x.w), color_now(x)) <= out
+/// No place: a bit that is never set.
+const NOWHERE: u8 = 0xFF;
+/// Moves for a brick that can never leave.
+const NEVER: u32 = 1000;
+
+/// A brick's fixed facts at every place it fits.
+struct Piece {
+    h: usize,
+    w: usize,
+    arrow: Option<Axis>,
+    /// The places it fits inside the board, and its cells at each.
+    places: u64,
+    cells: [u64; 64],
+    /// Its own layer (0) and its top layer (1): the places it can leave from, by the fewest layers
+    /// out that open the way.
+    doors: [Vec<(u32, u64)>; 2],
+    /// The fewest moves it needs, at least: one per layer when each has a way out it can get to
+    /// on an empty board (an arrow brick along its line only), else NEVER.
+    cost: [[u32; 64]; 2],
 }
 
-/// What a brick can do: the free cells each way (none the way an arrow forbids), and the sides
-/// it can leave by now, one step past its free cells.
+impl Piece {
+    fn new(b: &Board, x: &Brick) -> Box<Piece> {
+        let mut p = Box::new(Piece {
+            h: x.h,
+            w: x.w,
+            arrow: x.arrow,
+            places: 0,
+            cells: [0; 64],
+            doors: [vec![], vec![]],
+            cost: [[NEVER; 64]; 2],
+        });
+        let colors = [Some(x.color), x.top];
+        for r in 0..=b.rows - x.h {
+            for c in 0..=b.cols - x.w {
+                let k = r * 8 + c;
+                p.places |= 1 << k;
+                p.cells[k] = rect(r, c, x.h, x.w);
+                for (layer, color) in colors.iter().enumerate() {
+                    let Some(color) = *color else { continue };
+                    let open = DIRS
+                        .into_iter()
+                        .filter(|&d| may_move(x.arrow, d) && flush(b, d, r, c, x.h, x.w))
+                        .map(|d| gate_at(b, d, span(d, r, c, x.h, x.w), color))
+                        .min()
+                        .unwrap_or(u32::MAX);
+                    if open == u32::MAX {
+                        continue;
+                    }
+                    let doors = &mut p.doors[layer];
+                    match doors.iter_mut().find(|e| e.0 == open) {
+                        Some(e) => e.1 |= 1 << k,
+                        None => doors.push((open, 1 << k)),
+                    }
+                }
+            }
+        }
+        let has =
+            |p: &Piece, layer: usize, line: u64| p.doors[layer].iter().any(|e| e.1 & line != 0);
+        for k in (0..64).filter(|&k| p.places >> k & 1 == 1) {
+            let line = p.line(k);
+            if has(&p, 0, line) {
+                p.cost[0][k] = 1;
+                if x.top.is_some() && has(&p, 1, line) {
+                    p.cost[1][k] = 2;
+                }
+            }
+        }
+        p
+    }
+
+    /// The places an arrow brick at place `k` can ever be at (its row or column); any other
+    /// brick's: every place.
+    fn line(&self, k: usize) -> u64 {
+        self.places
+            & match self.arrow {
+                None => u64::MAX,
+                Some(Axis::Across) => 0xFF << (k / 8 * 8),
+                Some(Axis::Down) => COL0 << (k % 8),
+            }
+    }
+
+    /// The places one step from the places `m`, each way it may move, on the board.
+    fn grow(&self, m: u64) -> u64 {
+        let mut g = 0;
+        if self.arrow != Some(Axis::Down) {
+            g |= (m << 1 & !COL0) | (m >> 1 & !(COL0 << 7));
+        }
+        if self.arrow != Some(Axis::Across) {
+            g |= m << 8 | m >> 8;
+        }
+        g & self.places
+    }
+
+    /// The places where it covers none of the cells `other`.
+    fn free(&self, other: u64) -> u64 {
+        let row = (0..self.w).fold(0, |m, dx| m | other >> dx);
+        let blocked = (0..self.h).fold(0, |m, dy| m | row >> (8 * dy));
+        self.places & !blocked
+    }
+
+    /// The places it can get to from place `k`, cell by cell, with the cells `other` taken.
+    fn reach(&self, k: usize, other: u64) -> u64 {
+        let free = self.free(other);
+        let mut seen = 1u64 << k;
+        loop {
+            let next = (seen | self.grow(seen)) & free;
+            if next == seen {
+                return seen;
+            }
+            seen = next;
+        }
+    }
+
+    /// The places a layer (0 its own, 1 its top) can leave from with `out` layers out.
+    fn exits(&self, layer: usize, out: u32) -> u64 {
+        self.doors[layer]
+            .iter()
+            .filter(|e| e.0 <= out)
+            .fold(0, |m, e| m | e.1)
+    }
+}
+
+/// A place as the board numbers it (row × cols + column), from the search's r × 8 + c.
+fn place(b: &Board, k: usize) -> usize {
+    k / 8 * b.cols + k % 8
+}
+
+fn places(b: &Board, mut m: u64) -> Vec<usize> {
+    let mut list = vec![];
+    while m != 0 {
+        list.push(place(b, m.trailing_zeros() as usize));
+        m &= m - 1;
+    }
+    list
+}
+
+/// Where a brick can go in one move.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Reach {
-    pub up: usize,
-    pub down: usize,
-    pub left: usize,
-    pub right: usize,
-    pub exits: Vec<Dir>,
+    /// The places it can be dragged to (not its own).
+    pub to: Vec<usize>,
+    /// The places it can leave from (its own too), the top layer when stacked.
+    pub out: Vec<usize>,
 }
 
 /// None when there is no such brick on the board.
 pub fn reach(b: &Board, bricks: &[Brick], out: u32, i: usize) -> Option<Reach> {
     let x = bricks.get(i).filter(|x| !x.gone)?;
-    let t = taken(b, bricks, out, i);
-    let mut ways = [0; 4];
-    let mut exits = vec![];
-    for d in DIRS.into_iter().filter(|&d| may_move(x.arrow, d)) {
-        let (k, frame) = free(b, t, x, d);
-        ways[index(d)] = k;
-        if frame && leaves(b, x, d, out) {
-            exits.push(d);
-        }
-    }
+    let p = Piece::new(b, x);
+    let here = x.r * 8 + x.c;
+    let all = p.reach(here, taken(b, bricks, out, i));
     Some(Reach {
-        up: ways[0],
-        down: ways[1],
-        left: ways[2],
-        right: ways[3],
-        exits,
+        to: places(b, all & !(1 << here)),
+        out: places(b, all & p.exits(x.top.is_some() as usize, out)),
     })
 }
 
-/// The board after a move: every brick, how many are out, whether this one just left (its top
-/// layer, when stacked) and whether the board is clear.
+/// The board after a move: every brick, how many layers are out, whether this one just left (its
+/// top layer, when stacked) and whether the board is clear.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Slid {
     pub bricks: Vec<Brick>,
@@ -252,23 +371,33 @@ pub struct Slid {
     pub won: bool,
 }
 
-/// A move, or None when it isn't allowed. A brick that leaves keeps the place it left from
-/// (against the frame); a stacked brick loses its top layer there and stays.
+/// A move, or None when it isn't allowed. A brick that leaves keeps the place it left from; a
+/// stacked brick loses its top layer there and stays.
 pub fn slide(b: &Board, bricks: &[Brick], out: u32, mv: Move) -> Option<Slid> {
-    let x = bricks.get(mv.brick).filter(|x| !x.gone)?;
-    if mv.steps == 0 || !may_move(x.arrow, mv.dir) {
+    let (i, to, exits) = match mv {
+        Move::To { brick, to } => (brick, to, false),
+        Move::Out { brick, out } => (brick, out, true),
+    };
+    let x = bricks.get(i).filter(|x| !x.gone)?;
+    let (r, c) = (to / b.cols, to % b.cols);
+    if r >= b.rows {
         return None;
     }
-    let (k, frame) = free(b, taken(b, bricks, out, mv.brick), x, mv.dir);
-    let exited = mv.steps == k + 1 && frame && leaves(b, x, mv.dir, out);
-    if mv.steps > k && !exited {
+    let p = Piece::new(b, x);
+    let (k, here) = (r * 8 + c, x.r * 8 + x.c);
+    let mut can = p.reach(here, taken(b, bricks, out, i));
+    if exits {
+        can &= p.exits(x.top.is_some() as usize, out);
+    } else {
+        can &= !(1 << here);
+    }
+    if can >> k & 1 == 0 {
         return None;
     }
-    let (r, c) = step(b, x, mv.dir, mv.steps.min(k))?;
     let mut next = bricks.to_vec();
-    let y = &mut next[mv.brick];
+    let y = &mut next[i];
     (y.r, y.c) = (r, c);
-    if exited {
+    if exits {
         if y.top.is_some() {
             y.top = None;
         } else {
@@ -278,8 +407,8 @@ pub fn slide(b: &Board, bricks: &[Brick], out: u32, mv: Move) -> Option<Slid> {
     let won = next.iter().all(|x| x.gone);
     Some(Slid {
         bricks: next,
-        out: out + exited as u32,
-        exited,
+        out: out + exits as u32,
+        exited: exits,
         won,
     })
 }
@@ -290,7 +419,6 @@ pub fn valid(b: &Board, bricks: &[Brick], out: u32) -> bool {
     let inside = |r: usize, c: usize, h: usize, w: usize| {
         r < b.rows && c < b.cols && (1..=b.rows - r).contains(&h) && (1..=b.cols - c).contains(&w)
     };
-    let mut seen = ice_mask(b, out);
     let fits = (2..=MAX_SIDE).contains(&b.rows)
         && (2..=MAX_SIDE).contains(&b.cols)
         && bricks.len() <= MAX_BRICKS
@@ -305,7 +433,11 @@ pub fn valid(b: &Board, bricks: &[Brick], out: u32) -> bool {
         && bricks.iter().all(|x| {
             inside(x.r, x.c, x.h, x.w) && x.color < COLORS && x.top.is_none_or(|t| t < COLORS)
         });
-    fits && bricks.iter().filter(|x| !x.gone).all(|x| {
+    if !fits {
+        return false;
+    }
+    let mut seen = ice_mask(b, out);
+    bricks.iter().filter(|x| !x.gone).all(|x| {
         let cells = rect(x.r, x.c, x.h, x.w);
         let clear = seen & cells == 0;
         seen |= cells;
@@ -327,120 +459,6 @@ pub fn layers(bricks: &[Brick]) -> u32 {
 const GONE: u8 = 0xFF;
 const TOPPED: u8 = 0x40;
 const PLACE: u8 = 0x3F;
-/// Moves for a brick that can never leave.
-const NEVER: u32 = 1000;
-
-/// A brick's fixed facts, worked out for every place it can be (a place is r × 8 + c).
-struct Piece {
-    h: usize,
-    w: usize,
-    arrow: Option<Axis>,
-    /// Its cells.
-    cells: [u64; 64],
-    /// The cells between it and the frame, each way.
-    lane: [[u64; 4]; 64],
-    /// The fewest bricks out at which its own layer (0) and its top layer (1) may leave each way.
-    gate: [[[u32; 4]; 64]; 2],
-    /// The fewest moves it needs from there, at least. Alone (0): 1 lined up with a gate of its
-    /// colour, 2 when a move across can line it up. Stacked (1): its top's moves, then the
-    /// bottom's from where the top leaves it. NEVER when it can't leave.
-    cost: [[u32; 64]; 2],
-}
-
-impl Piece {
-    fn new(b: &Board, x: &Brick) -> Box<Piece> {
-        let mut p = Box::new(Piece {
-            h: x.h,
-            w: x.w,
-            arrow: x.arrow,
-            cells: [0; 64],
-            lane: [[0; 4]; 64],
-            gate: [[[u32::MAX; 4]; 64]; 2],
-            cost: [[NEVER; 64]; 2],
-        });
-        // A colour has a gate the brick fits through, somewhere along its side.
-        let fits = |color: u8| {
-            b.gates
-                .iter()
-                .any(|g| g.color == color && g.len >= if across(g.side) { x.h } else { x.w })
-        };
-        let places = || (0..=b.rows - x.h).flat_map(|r| (0..=b.cols - x.w).map(move |c| (r, c)));
-        for (r, c) in places() {
-            let k = r * 8 + c;
-            p.cells[k] = rect(r, c, x.h, x.w);
-            let at = Brick { r, c, ..x.clone() };
-            for d in DIRS {
-                let mut lane = 0;
-                let mut n = 1;
-                while let Some((r, c)) = step(b, &at, d, n) {
-                    lane |= rect(r, c, x.h, x.w);
-                    n += 1;
-                }
-                p.lane[k][index(d)] = lane & !p.cells[k];
-                if may_move(x.arrow, d) {
-                    let span = span(d, r, c, x.h, x.w);
-                    p.gate[0][k][index(d)] = gate_at(b, d, span, x.color);
-                    if let Some(top) = x.top {
-                        p.gate[1][k][index(d)] = gate_at(b, d, span, top);
-                    }
-                }
-            }
-            p.cost[0][k] = if p.gate[0][k].iter().any(|&g| g != u32::MAX) {
-                1
-            } else if x.arrow.is_none() && fits(x.color) {
-                2
-            } else {
-                NEVER
-            };
-        }
-        if let Some(top) = x.top {
-            for (r, c) in places() {
-                let k = r * 8 + c;
-                let mut best = if x.arrow.is_none() && fits(top) {
-                    3
-                } else {
-                    NEVER
-                };
-                for d in DIRS
-                    .into_iter()
-                    .filter(|&d| p.gate[1][k][index(d)] != u32::MAX)
-                {
-                    let edge = match d {
-                        Dir::Up => c,
-                        Dir::Down => (b.rows - x.h) * 8 + c,
-                        Dir::Left => r * 8,
-                        Dir::Right => r * 8 + b.cols - x.w,
-                    };
-                    best = best.min(1 + p.cost[0][edge]);
-                }
-                p.cost[1][k] = best;
-            }
-        }
-        p
-    }
-
-    /// The place after one step toward `d`, when still on the board.
-    fn next(&self, rows: usize, cols: usize, k: usize, d: Dir) -> Option<usize> {
-        let (r, c) = (k / 8, k % 8);
-        match d {
-            Dir::Up => (r > 0).then(|| k - 8),
-            Dir::Down => (r + self.h < rows).then(|| k + 8),
-            Dir::Left => (c > 0).then(|| k - 1),
-            Dir::Right => (c + self.w < cols).then(|| k + 1),
-        }
-    }
-
-    /// Free cells between place `k` and the frame toward `d`.
-    fn to_frame(&self, rows: usize, cols: usize, k: usize, d: Dir) -> usize {
-        let (r, c) = (k / 8, k % 8);
-        match d {
-            Dir::Up => r,
-            Dir::Down => rows - r - self.h,
-            Dir::Left => c,
-            Dir::Right => cols - c - self.w,
-        }
-    }
-}
 
 type Key = [u8; MAX_BRICKS];
 
@@ -463,27 +481,32 @@ impl Hasher for KeyHash {
     }
 }
 
+/// A move in the search's terms: a brick, the place (r × 8 + c) it goes to or leaves from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Step {
+    brick: u8,
+    at: u8,
+    out: bool,
+}
+
 struct Node {
     key: Key,
     g: u32,
     h: u32,
     parent: u32,
-    mv: Move,
-    /// The brick and line (brick × 2, +1 across) of the move here, when no brick left after it:
-    /// the same brick along the same line next would be one move with it.
-    last: u32,
+    step: Step,
+    /// The brick dragged here, when nothing left after it: dragging it again next is never
+    /// needed (it could have gone there at once).
+    last: u8,
     shut: bool,
 }
 
-const NO_LAST: u32 = u32::MAX;
-
-struct Search<'a> {
-    b: &'a Board,
+struct Search {
     n: usize,
     pieces: Vec<Box<Piece>>,
-    /// The ice standing, by bricks out.
+    /// The ice standing, by layers out.
     ice: Vec<u64>,
-    /// Bricks out once every layer is.
+    /// Layers out once every layer is.
     total: u32,
     nodes: Vec<Node>,
     seen: HashMap<Key, u32, BuildHasherDefault<KeyHash>>,
@@ -492,7 +515,7 @@ struct Search<'a> {
     cap: usize,
 }
 
-impl Search<'_> {
+impl Search {
     fn out(&self, key: &Key) -> u32 {
         let left: u32 = key[..self.n]
             .iter()
@@ -513,75 +536,67 @@ impl Search<'_> {
     }
 
     /// Every single-layer brick that can leave, leaves: that never costs a way out (its cells
-    /// only free up, the count only grows) and it is one move however late. Returns how many
-    /// left, each logged as a move.
-    fn settle(&self, key: &mut Key, mut log: Option<&mut Vec<Move>>) -> u32 {
+    /// only free up, the count of layers out only grows) and it is one move however late. Returns
+    /// how many left, each logged as a move, and whether a stacked brick can leave its top now.
+    fn settle(&self, key: &mut Key, mut log: Option<&mut Vec<Step>>) -> (u32, bool) {
         let mut out = self.out(key);
         let mut bricks = self.occupied(key);
         let mut left = 0;
         loop {
-            let mut any = false;
+            let (mut any, mut top) = (false, false);
+            let ice = self.ice(out);
             for i in 0..self.n {
                 let v = key[i];
-                if v == GONE || v & TOPPED != 0 {
+                if v == GONE {
                     continue;
                 }
-                let (p, k) = (&self.pieces[i], v as usize);
-                let other = (bricks ^ p.cells[k]) | self.ice(out);
-                let Some(d) = DIRS
-                    .into_iter()
-                    .find(|&d| p.gate[0][k][index(d)] <= out && p.lane[k][index(d)] & other == 0)
-                else {
+                let (p, k, topped) = (&self.pieces[i], (v & PLACE) as usize, v & TOPPED != 0);
+                let doors = p.exits(topped as usize, out);
+                if doors == 0 {
                     continue;
-                };
+                }
+                let can = p.reach(k, (bricks ^ p.cells[k]) | ice) & doors;
+                if can == 0 {
+                    continue;
+                }
+                if topped {
+                    top = true;
+                    continue;
+                }
                 key[i] = GONE;
                 bricks ^= p.cells[k];
                 out += 1;
                 left += 1;
                 any = true;
                 if let Some(log) = log.as_deref_mut() {
-                    let steps = p.to_frame(self.b.rows, self.b.cols, k, d) + 1;
-                    log.push(Move {
-                        brick: i,
-                        dir: d,
-                        steps,
+                    log.push(Step {
+                        brick: i as u8,
+                        at: can.trailing_zeros() as u8,
+                        out: true,
                     });
                 }
             }
             if !any {
-                return left;
+                return (left, top);
             }
         }
     }
 
-    fn cost(&self, i: usize, v: u8) -> u32 {
-        self.pieces[i].cost[(v & TOPPED != 0) as usize][(v & PLACE) as usize]
-    }
-
-    /// The fewest moves the bricks left need, at least (NEVER or more: some never can leave).
-    fn bound(&self, key: &Key) -> u32 {
-        (0..self.n)
-            .filter(|&i| key[i] != GONE)
-            .map(|i| self.cost(i, key[i]))
-            .sum()
-    }
-
-    /// A move on a key (the search's own moves: a step past the frame takes the top layer).
-    fn apply(&self, key: &mut Key, mv: Move) {
-        let p = &self.pieces[mv.brick];
-        let mut k = (key[mv.brick] & PLACE) as usize;
-        let mut flag = key[mv.brick] & TOPPED;
-        for _ in 0..mv.steps {
-            match p.next(self.b.rows, self.b.cols, k, mv.dir) {
-                Some(j) => k = j,
-                None => flag = 0,
-            }
-        }
-        key[mv.brick] = k as u8 | flag;
+    /// The fewest moves the layers left need, at least (NEVER or more: some never can leave): one
+    /// each, and one more when none can leave now.
+    fn bound(&self, key: &Key, top: bool) -> u32 {
+        let on = (0..self.n).filter(|&i| key[i] != GONE);
+        let h: u32 = on
+            .clone()
+            .map(|i| {
+                self.pieces[i].cost[(key[i] & TOPPED != 0) as usize][(key[i] & PLACE) as usize]
+            })
+            .sum();
+        h + (on.count() > 0 && !top) as u32
     }
 
     /// A state reached by a move from `parent`: settled and bounded (`quick` is its bound when
-    /// the move can't have let a brick out), and kept when new or reached in fewer moves. False
+    /// the move can't have let a layer out), and kept when new or reached in fewer moves. False
     /// once the search outgrows its cap.
     fn visit(
         &mut self,
@@ -589,18 +604,15 @@ impl Search<'_> {
         g: u32,
         quick: Option<u32>,
         parent: usize,
-        mv: Move,
-        last: u32,
+        step: Step,
+        last: u8,
     ) -> bool {
         let (g, h, last) = match quick {
             Some(h) => (g, h, last),
             None => {
-                let left = self.settle(&mut key, None);
-                (
-                    g + left,
-                    self.bound(&key),
-                    if left > 0 { NO_LAST } else { last },
-                )
+                let (left, top) = self.settle(&mut key, None);
+                let last = if left > 0 { NOWHERE } else { last };
+                (g + left, self.bound(&key, top), last)
             }
         };
         if h >= NEVER {
@@ -610,8 +622,8 @@ impl Search<'_> {
             Some(&j) if self.nodes[j as usize].g <= g => return true,
             Some(&j) => {
                 let node = &mut self.nodes[j as usize];
-                (node.g, node.parent, node.mv, node.last, node.shut) =
-                    (g, parent as u32, mv, last, false);
+                (node.g, node.parent, node.step, node.last, node.shut) =
+                    (g, parent as u32, step, last, false);
                 j
             }
             None => {
@@ -624,7 +636,7 @@ impl Search<'_> {
                     g,
                     h,
                     parent: parent as u32,
-                    mv,
+                    step,
                     last,
                     shut: false,
                 });
@@ -646,78 +658,78 @@ impl Search<'_> {
             let node = &self.nodes[j];
             (node.key, node.g, node.h, node.last)
         };
-        let (rows, cols) = (self.b.rows, self.b.cols);
         let out = self.out(&key);
-        let all = self.occupied(&key) | self.ice(out);
-        // The lanes of single bricks lined up with an open gate: a slide that clears one may let
-        // that brick out; any other slide lets none out but maybe the brick moved.
-        let mut lanes = 0;
-        for i in 0..self.n {
-            let v = key[i];
-            if v != GONE && v & TOPPED == 0 {
-                let (p, k) = (&self.pieces[i], v as usize);
-                for d in 0..4 {
-                    if p.gate[0][k][d] <= out {
-                        lanes |= p.lane[k][d];
-                    }
-                }
+        let ice = self.ice(out);
+        let all = self.occupied(&key) | ice;
+        // Where each brick can go, and the cells of the places just past (`near`): a move that
+        // frees none of a brick's lets it no further. The bound without the one for "none can
+        // leave", which a stacked brick that can leave its top takes away.
+        let mut reach = [0u64; MAX_BRICKS];
+        let mut near = [0u64; MAX_BRICKS];
+        let mut base = 0;
+        for i in (0..self.n).filter(|&i| key[i] != GONE) {
+            let (p, k) = (&self.pieces[i], (key[i] & PLACE) as usize);
+            reach[i] = p.reach(k, all ^ p.cells[k]);
+            let mut edge = p.grow(reach[i]) & !reach[i];
+            while edge != 0 {
+                near[i] |= p.cells[edge.trailing_zeros() as usize];
+                edge &= edge - 1;
             }
+            base += p.cost[(key[i] & TOPPED != 0) as usize][k];
         }
-        for i in 0..self.n {
-            let v = key[i];
-            if v == GONE {
-                continue;
-            }
-            let (k0, topped) = ((v & PLACE) as usize, v & TOPPED);
-            let (arrow, cells0) = (self.pieces[i].arrow, self.pieces[i].cells[k0]);
-            let other = all ^ cells0;
-            let h0 = h - self.cost(i, v);
-            for d in DIRS {
-                let line = i as u32 * 2 + across(d) as u32;
-                if !may_move(arrow, d) || line == last {
-                    continue;
-                }
-                let mut k = k0;
-                let mut steps = 0;
-                let frame = loop {
-                    let p = &self.pieces[i];
-                    let Some(nk) = p.next(rows, cols, k, d) else {
-                        break true;
-                    };
-                    if p.cells[nk] & other != 0 {
-                        break false;
+        for i in (0..self.n).filter(|&i| key[i] != GONE) {
+            let (k0, topped) = ((key[i] & PLACE) as usize, key[i] & TOPPED);
+            let cells0 = self.pieces[i].cells[k0];
+            if last != i as u8 {
+                let mut to = reach[i] & !(1 << k0);
+                while to != 0 {
+                    let k = to.trailing_zeros() as usize;
+                    to &= to - 1;
+                    // Only the bricks it frees cells for may leave now: when none of them is a
+                    // single brick, nothing leaves and the bound needs no settling.
+                    let freed = cells0 & !self.pieces[i].cells[k];
+                    let after = (all & !cells0) | self.pieces[i].cells[k];
+                    let mut quick = Some(h);
+                    for o in (0..self.n).filter(|&o| o != i && near[o] & freed != 0) {
+                        let (p, ko, top) = (
+                            &self.pieces[o],
+                            (key[o] & PLACE) as usize,
+                            key[o] & TOPPED != 0,
+                        );
+                        let doors = p.exits(top as usize, out);
+                        if doors != 0 && p.reach(ko, after ^ p.cells[ko]) & doors != 0 {
+                            if !top {
+                                quick = None;
+                                break;
+                            }
+                            quick = Some(base);
+                        }
                     }
-                    (k, steps) = (nk, steps + 1);
-                    let free = topped == 0
-                        && (0..4).any(|e| p.gate[0][nk][e] <= out && p.lane[nk][e] & other == 0);
-                    let quick = (cells0 & !p.cells[nk] & lanes == 0 && !free)
-                        .then(|| h0 + p.cost[(topped != 0) as usize][nk]);
                     let mut child = key;
-                    child[i] = nk as u8 | topped;
-                    if !self.visit(
-                        child,
-                        g + 1,
-                        quick,
-                        j,
-                        Move {
-                            brick: i,
-                            dir: d,
-                            steps,
-                        },
-                        line,
-                    ) {
+                    child[i] = k as u8 | topped;
+                    let step = Step {
+                        brick: i as u8,
+                        at: k as u8,
+                        out: false,
+                    };
+                    if !self.visit(child, g + 1, quick, j, step, i as u8) {
                         return false;
                     }
-                };
-                if frame && topped != 0 && self.pieces[i].gate[1][k0][index(d)] <= out {
+                }
+            }
+            if topped != 0 {
+                let mut doors = reach[i] & self.pieces[i].exits(1, out);
+                while doors != 0 {
+                    let k = doors.trailing_zeros() as usize;
+                    doors &= doors - 1;
                     let mut child = key;
                     child[i] = k as u8;
-                    let mv = Move {
-                        brick: i,
-                        dir: d,
-                        steps: steps + 1,
+                    let step = Step {
+                        brick: i as u8,
+                        at: k as u8,
+                        out: true,
                     };
-                    if !self.visit(child, g + 1, None, j, mv, NO_LAST) {
+                    if !self.visit(child, g + 1, None, j, step, NOWHERE) {
                         return false;
                     }
                 }
@@ -728,8 +740,8 @@ impl Search<'_> {
 }
 
 /// The fewest moves that clear the board, or None: no way out, or more than `cap` states to
-/// search. A* over the bricks' places: every brick that can leave leaves at once, and the bound
-/// counts a move per layer and one more for each not lined up with a gate.
+/// search. A* over the bricks' places: every single brick that can leave leaves at once, and the
+/// bound counts a move per layer and one more while none can leave.
 pub fn solve(b: &Board, bricks: &[Brick], out: u32, cap: usize) -> Option<Vec<Move>> {
     search(b, bricks, out, cap).0
 }
@@ -742,7 +754,6 @@ fn search(b: &Board, bricks: &[Brick], out: u32, cap: usize) -> (Option<Vec<Move
     }
     let total = out + layers(bricks);
     let mut s = Search {
-        b,
         n,
         pieces: bricks.iter().map(|x| Piece::new(b, x)).collect(),
         ice: (0..=total).map(|o| ice_mask(b, o)).collect(),
@@ -758,12 +769,12 @@ fn search(b: &Board, bricks: &[Brick], out: u32, cap: usize) -> (Option<Vec<Move
             start[i] = (x.r * 8 + x.c) as u8 | if x.top.is_some() { TOPPED } else { 0 };
         }
     }
-    let none = Move {
+    let none = Step {
         brick: 0,
-        dir: Dir::Up,
-        steps: 0,
+        at: 0,
+        out: false,
     };
-    s.visit(start, 0, None, u32::MAX as usize, none, NO_LAST);
+    s.visit(start, 0, None, u32::MAX as usize, none, NOWHERE);
     let mut f = 0;
     let goal = loop {
         while f < s.open.len() && s.open[f].is_empty() {
@@ -788,18 +799,29 @@ fn search(b: &Board, bricks: &[Brick], out: u32, cap: usize) -> (Option<Vec<Move
     let mut path = vec![];
     let mut j = goal;
     while s.nodes[j].parent != u32::MAX {
-        path.push(s.nodes[j].mv);
+        path.push(s.nodes[j].step);
         j = s.nodes[j].parent as usize;
     }
     let mut key = start;
     let mut log = vec![];
     s.settle(&mut key, Some(&mut log));
-    for mv in path.into_iter().rev() {
-        s.apply(&mut key, mv);
-        log.push(mv);
+    for step in path.into_iter().rev() {
+        let i = step.brick as usize;
+        key[i] = step.at | if step.out { 0 } else { key[i] & TOPPED };
+        log.push(step);
         s.settle(&mut key, Some(&mut log));
     }
-    (Some(log), s.nodes.len())
+    let moves = log.into_iter().map(|st| as_move(b, st)).collect();
+    (Some(moves), s.nodes.len())
+}
+
+fn as_move(b: &Board, st: Step) -> Move {
+    let (brick, at) = (st.brick as usize, place(b, st.at as usize));
+    if st.out {
+        Move::Out { brick, out: at }
+    } else {
+        Move::To { brick, to: at }
+    }
 }
 
 // ---------------------------------------------------------------- making a board
@@ -817,7 +839,7 @@ pub struct Spec {
     pub arrows: usize,
     pub frozen: usize,
     pub ice: usize,
-    /// Slides mixed in while building, per layer.
+    /// Moves mixed in while building, per layer.
     pub shuffle: f64,
     /// The moves aimed for beyond one per layer, fewest to most.
     pub extra: (usize, usize),
@@ -893,21 +915,70 @@ fn make_gates(rng: &mut Rng, s: &Spec, palette: &[u8]) -> Option<Vec<Gate>> {
     Some(gates)
 }
 
+/// The places a brick reaches from place `k` (r × 8 + c) with the cells `other` taken, nearest
+/// first, and for each the place it came from.
+fn tree(p: &Piece, k: usize, other: u64) -> (Vec<usize>, [u8; 64]) {
+    let free = p.free(other);
+    let mut from = [NOWHERE; 64];
+    from[k] = k as u8;
+    let mut order = vec![k];
+    let mut at = 0;
+    while at < order.len() {
+        let k = order[at];
+        at += 1;
+        let mut next = p.grow(1 << k) & free;
+        while next != 0 {
+            let n = next.trailing_zeros() as usize;
+            next &= next - 1;
+            if from[n] == NOWHERE {
+                from[n] = k as u8;
+                order.push(n);
+            }
+        }
+    }
+    (order, from)
+}
+
+/// The way from place `end` back to the start of `tree`'s search, place by place.
+fn way(from: &[u8; 64], end: usize) -> Vec<u8> {
+    let mut path = vec![end as u8];
+    let mut k = end;
+    while from[k] as usize != k {
+        k = from[k] as usize;
+        path.push(k as u8);
+    }
+    path
+}
+
+/// A move made while building, forward: the step and the places its brick goes through.
+type Drag = (Step, Vec<u8>);
+
 /// A board built backwards and the moves (forward) that clear it.
 struct Built {
     board: Board,
     bricks: Vec<Brick>,
-    moves: Vec<Move>,
+    moves: Vec<Drag>,
 }
 
-/// Backwards, a brick comes in through a gate and stops somewhere along the way (forward: it
-/// slides out through that gate).
+/// A place from a tree's places, far ones more often: forward, the brick comes from there.
+fn pick(rng: &mut Rng, order: &[usize], far: f64) -> usize {
+    if rng.unit() < far {
+        let end = order.len() - 1 - rng.below(order.len().min(3));
+        order[end]
+    } else {
+        order[rng.below(order.len())]
+    }
+}
+
+/// Backwards, a brick comes in through a gate and goes somewhere it can get to (forward: one drag
+/// takes it from there out through that gate). `arrow`: it is an arrow brick, along the gate's way.
 fn add_brick(
     rng: &mut Rng,
     b: &Board,
     bricks: &mut Vec<Brick>,
-    back: &mut Vec<Move>,
+    back: &mut Vec<Drag>,
     big: bool,
+    arrow: bool,
 ) -> bool {
     let t = taken(b, bricks, 0, usize::MAX);
     for _ in 0..40 {
@@ -936,42 +1007,54 @@ fn add_brick(
             w,
             color: g.color,
             top: None,
-            arrow: None,
+            arrow: arrow.then_some(if across(side) {
+                Axis::Across
+            } else {
+                Axis::Down
+            }),
             gone: false,
         };
-        let (k, _) = free(b, t, &x, opposite(side));
-        let depth = if rng.unit() < 0.6 {
-            k
-        } else {
-            rng.below(k + 1)
-        };
-        (x.r, x.c) = step(b, &x, opposite(side), depth).unwrap();
-        back.push(Move {
-            brick: bricks.len(),
-            dir: side,
-            steps: depth + 1,
-        });
+        let k = r * 8 + c;
+        let (order, from) = tree(&Piece::new(b, &x), k, t);
+        let at = pick(rng, &order, 0.6);
+        back.push((
+            Step {
+                brick: bricks.len() as u8,
+                at: k as u8,
+                out: true,
+            },
+            way(&from, at),
+        ));
+        (x.r, x.c) = (at / 8, at % 8);
         bricks.push(x);
         return true;
     }
     false
 }
 
-/// Backwards, a top layer comes in through a gate onto a brick against the frame there
-/// (forward: the stack slides to that gate and its top leaves).
-fn add_top(rng: &mut Rng, b: &Board, bricks: &mut [Brick], back: &mut Vec<Move>) -> bool {
+/// Backwards, a top layer comes in through a gate onto a brick that got against the frame there
+/// (forward: the stack leaves its top there, then the brick below goes back).
+fn add_top(rng: &mut Rng, b: &Board, bricks: &mut [Brick], back: &mut Vec<Drag>) -> bool {
     let mut options = vec![];
     for (i, x) in bricks.iter().enumerate() {
         if x.top.is_some() {
             continue;
         }
-        let t = taken(b, bricks, 0, i);
-        for (gi, g) in b.gates.iter().enumerate() {
-            let (lo, hi) = span(g.side, x.r, x.c, x.h, x.w);
-            if g.color != x.color && g.at <= lo && hi <= g.at + g.len {
-                let (k, frame) = free(b, t, x, g.side);
-                if frame {
-                    options.push((i, gi, k, x.h * x.w > 1));
+        let p = Piece::new(b, x);
+        let here = x.r * 8 + x.c;
+        let mut can = p.reach(here, taken(b, bricks, 0, i));
+        while can != 0 {
+            let k = can.trailing_zeros() as usize;
+            can &= can - 1;
+            let (r, c) = (k / 8, k % 8);
+            for d in DIRS {
+                if !may_move(x.arrow, d) || !flush(b, d, r, c, x.h, x.w) {
+                    continue;
+                }
+                if let Some(g) = gate_on(b, d, span(d, r, c, x.h, x.w)) {
+                    if b.gates[g].color != x.color {
+                        options.push((i, k, b.gates[g].color, x.h * x.w > 1));
+                    }
                 }
             }
         }
@@ -983,49 +1066,154 @@ fn add_top(rng: &mut Rng, b: &Board, bricks: &mut [Brick], back: &mut Vec<Move>)
     if options.is_empty() {
         return false;
     }
-    let (i, gi, k, _) = options[rng.below(options.len())];
-    let (side, color) = (b.gates[gi].side, b.gates[gi].color);
-    if k > 0 {
-        (bricks[i].r, bricks[i].c) = step(b, &bricks[i], side, k).unwrap();
-        back.push(Move {
-            brick: i,
-            dir: opposite(side),
-            steps: k,
-        });
+    let (i, k, color, _) = options[rng.below(options.len())];
+    let t = taken(b, bricks, 0, i);
+    let here = bricks[i].r * 8 + bricks[i].c;
+    if k != here {
+        let (_, from) = tree(&Piece::new(b, &bricks[i]), k, t);
+        let path = way(&from, here);
+        back.push((
+            Step {
+                brick: i as u8,
+                at: here as u8,
+                out: false,
+            },
+            path.into_iter().rev().collect(),
+        ));
     }
     bricks[i].top = Some(color);
-    let (k, _) = free(b, taken(b, bricks, 0, i), &bricks[i], opposite(side));
-    let depth = if rng.unit() < 0.5 {
-        0
+    let (order, from) = tree(&Piece::new(b, &bricks[i]), k, t);
+    let at = if rng.unit() < 0.4 {
+        k
     } else {
-        rng.below(k + 1)
+        pick(rng, &order, 0.5)
     };
-    (bricks[i].r, bricks[i].c) = step(b, &bricks[i], opposite(side), depth).unwrap();
-    back.push(Move {
-        brick: i,
-        dir: side,
-        steps: depth + 1,
-    });
+    back.push((
+        Step {
+            brick: i as u8,
+            at: k as u8,
+            out: true,
+        },
+        way(&from, at),
+    ));
+    (bricks[i].r, bricks[i].c) = (at / 8, at % 8);
     true
 }
 
-/// Backwards, a brick slides somewhere free (forward: it slides back).
-fn add_slide(rng: &mut Rng, b: &Board, bricks: &mut [Brick], back: &mut Vec<Move>) {
-    for _ in 0..8 {
-        let i = rng.below(bricks.len());
-        let d = DIRS[rng.below(4)];
-        let (k, _) = free(b, taken(b, bricks, 0, i), &bricks[i], d);
-        if k > 0 {
-            let steps = 1 + rng.below(k);
-            (bricks[i].r, bricks[i].c) = step(b, &bricks[i], d, steps).unwrap();
-            back.push(Move {
-                brick: i,
-                dir: opposite(d),
-                steps,
-            });
-            return;
+/// The layers left once every brick that can leave has (a stacked one its top, staying where it
+/// left it), over and over: what the board keeps in until something moves aside.
+fn kept(pieces: &[Box<Piece>], bricks: &[Brick]) -> u32 {
+    let mut at: Vec<_> = bricks
+        .iter()
+        .map(|x| (x.r * 8 + x.c, x.top.is_some() as usize, !x.gone))
+        .collect();
+    let mut taken = pieces
+        .iter()
+        .zip(&at)
+        .fold(0, |m, (p, a)| if a.2 { m | p.cells[a.0] } else { m });
+    loop {
+        let mut any = false;
+        for (p, (k, layer, on)) in pieces.iter().zip(at.iter_mut()) {
+            if !*on {
+                continue;
+            }
+            let can = p.reach(*k, taken ^ p.cells[*k]) & p.exits(*layer, u32::MAX);
+            if can == 0 {
+                continue;
+            }
+            any = true;
+            taken ^= p.cells[*k];
+            if *layer == 1 {
+                (*k, *layer) = (can.trailing_zeros() as usize, 0);
+                taken |= p.cells[*k];
+            } else {
+                *on = false;
+            }
+        }
+        if !any {
+            return at.iter().filter(|a| a.2).map(|a| 1 + a.1 as u32).sum();
         }
     }
+}
+
+/// A brick and a place it can get to: of the moves tried (every one when `tries` is 0), one that
+/// keeps the most in.
+fn pick_move(
+    rng: &mut Rng,
+    b: &Board,
+    pieces: &[Box<Piece>],
+    bricks: &mut [Brick],
+    tries: usize,
+) -> Option<(usize, usize)> {
+    let mut best: Option<(u32, usize, usize)> = None;
+    let mut ties = 0;
+    let mut consider = |rng: &mut Rng, bricks: &mut [Brick], i: usize, at: usize| {
+        let here = (bricks[i].r, bricks[i].c);
+        (bricks[i].r, bricks[i].c) = (at / 8, at % 8);
+        let score = kept(pieces, bricks);
+        (bricks[i].r, bricks[i].c) = here;
+        match best {
+            Some((s, _, _)) if s > score => {}
+            Some((s, _, _)) if s == score => {
+                ties += 1;
+                if rng.below(ties + 1) == 0 {
+                    best = Some((score, i, at));
+                }
+            }
+            _ => {
+                ties = 0;
+                best = Some((score, i, at));
+            }
+        }
+    };
+    for t in 0..if tries == 0 { bricks.len() } else { tries } {
+        let i = if tries == 0 {
+            t
+        } else {
+            rng.below(bricks.len())
+        };
+        if bricks[i].gone {
+            continue;
+        }
+        let here = bricks[i].r * 8 + bricks[i].c;
+        let mut to = pieces[i].reach(here, taken(b, bricks, 0, i)) & !(1 << here);
+        if tries > 0 && to != 0 {
+            for _ in 0..rng.below(to.count_ones() as usize) {
+                to &= to - 1;
+            }
+            to &= to.wrapping_neg();
+        }
+        while to != 0 {
+            let at = to.trailing_zeros() as usize;
+            to &= to - 1;
+            consider(rng, bricks, i, at);
+        }
+    }
+    best.map(|(_, i, at)| (i, at))
+}
+
+/// Backwards, a brick goes somewhere else it can get to (forward: it goes back).
+fn add_move(
+    rng: &mut Rng,
+    b: &Board,
+    pieces: &[Box<Piece>],
+    bricks: &mut [Brick],
+    back: &mut Vec<Drag>,
+) {
+    let Some((i, at)) = pick_move(rng, b, pieces, bricks, 0) else {
+        return;
+    };
+    let here = bricks[i].r * 8 + bricks[i].c;
+    let (_, from) = tree(&pieces[i], here, taken(b, bricks, 0, i));
+    back.push((
+        Step {
+            brick: i as u8,
+            at: here as u8,
+            out: false,
+        },
+        way(&from, at),
+    ));
+    (bricks[i].r, bricks[i].c) = (at / 8, at % 8);
 }
 
 fn build(rng: &mut Rng, s: &Spec, shuffle: f64) -> Option<Built> {
@@ -1038,21 +1226,29 @@ fn build(rng: &mut Rng, s: &Spec, shuffle: f64) -> Option<Built> {
         gates: make_gates(rng, s, &palette)?,
         ice: vec![],
     };
-    let mut bricks = vec![];
+    let mut bricks: Vec<Brick> = vec![];
+    let mut pieces: Vec<Box<Piece>> = vec![];
     let mut back = vec![];
-    let (mut news, mut tops) = (s.bricks, s.stacks);
+    let (mut news, mut tops, mut arrows) = (s.bricks, s.stacks, s.arrows.min(s.bricks));
     while news + tops > 0 {
         let top = tops > 0 && (news == 0 || rng.below(news + tops) < tops);
         if top && add_top(rng, &b, &mut bricks, &mut back) {
             tops -= 1;
-        } else if news > 0 && add_brick(rng, &b, &mut bricks, &mut back, s.big) {
+            pieces = bricks.iter().map(|x| Piece::new(&b, x)).collect();
+        } else if news > 0 {
+            let arrow = rng.below(news) < arrows;
+            if !add_brick(rng, &b, &mut bricks, &mut back, s.big, arrow) {
+                return None;
+            }
+            pieces.push(Piece::new(&b, bricks.last().unwrap()));
             news -= 1;
+            arrows -= arrow as usize;
         } else {
             return None;
         }
-        let slides = shuffle.floor() as usize + (rng.unit() < shuffle.fract()) as usize;
-        for _ in 0..slides {
-            add_slide(rng, &b, &mut bricks, &mut back);
+        let moves = shuffle.floor() as usize + (rng.unit() < shuffle.fract()) as usize;
+        for _ in 0..moves {
+            add_move(rng, &b, &pieces, &mut bricks, &mut back);
         }
     }
     back.reverse();
@@ -1063,14 +1259,12 @@ fn build(rng: &mut Rng, s: &Spec, shuffle: f64) -> Option<Built> {
     })
 }
 
-/// Arrows, frozen gates and ice that the built moves still get past: a brick that only ever
-/// moved one way may be an arrow brick; a gate first used with n bricks out may stay frozen until
-/// n; cells free until n bricks are out may be ice melting at n. False when the level's wants
-/// can't be met.
+/// Frozen gates and ice that the built moves still get past: a gate first used with n layers out
+/// may stay frozen until n; cells free until n layers are out may be ice melting at n. False when
+/// the level's wants can't be met.
 fn decorate(rng: &mut Rng, s: &Spec, m: &mut Built) -> bool {
     let b = &m.board;
     let total = layers(&m.bricks);
-    let mut lines = vec![0u8; m.bricks.len()];
     let mut first = vec![u32::MAX; b.gates.len()];
     let mut touch = [u32::MAX; 64];
     let mut mark = |cells: u64, out: u32| {
@@ -1082,39 +1276,33 @@ fn decorate(rng: &mut Rng, s: &Spec, m: &mut Built) -> bool {
     };
     let (mut bricks, mut out) = (m.bricks.clone(), 0);
     mark(taken(b, &bricks, 0, usize::MAX), 0);
-    for &mv in &m.moves {
-        let x = &bricks[mv.brick];
-        lines[mv.brick] |= if across(mv.dir) { 1 } else { 2 };
-        let (k, _) = free(b, taken(b, &bricks, out, mv.brick), x, mv.dir);
-        for j in 0..=mv.steps.min(k) {
-            let (r, c) = step(b, x, mv.dir, j).unwrap();
-            mark(rect(r, c, x.h, x.w), out);
+    for (st, path) in &m.moves {
+        let x = &mut bricks[st.brick as usize];
+        for &k in path {
+            let k = k as usize;
+            mark(rect(k / 8, k % 8, x.h, x.w), out);
         }
-        if mv.steps > k {
-            let (lo, hi) = span(mv.dir, x.r, x.c, x.h, x.w);
-            if let Some(gi) = b.gates.iter().position(|g| {
-                g.side == mv.dir && g.color == color_now(x) && g.at <= lo && hi <= g.at + g.len
-            }) {
-                first[gi] = first[gi].min(out);
+        let k = st.at as usize;
+        (x.r, x.c) = (k / 8, k % 8);
+        if st.out {
+            for d in DIRS {
+                if may_move(x.arrow, d) && flush(b, d, x.r, x.c, x.h, x.w) {
+                    if let Some(g) = gate_on(b, d, span(d, x.r, x.c, x.h, x.w)) {
+                        if b.gates[g].color == color_now(x) {
+                            first[g] = first[g].min(out);
+                        }
+                    }
+                }
             }
+            if x.top.is_some() {
+                x.top = None;
+            } else {
+                x.gone = true;
+            }
+            out += 1;
         }
-        let Some(next) = slide(b, &bricks, out, mv) else {
-            return false;
-        };
-        (bricks, out) = (next.bricks, next.out);
     }
 
-    let mut ones: Vec<usize> = (0..lines.len())
-        .filter(|&i| lines[i] == 1 || lines[i] == 2)
-        .collect();
-    rng.shuffle(&mut ones);
-    for &i in ones.iter().take(s.arrows) {
-        m.bricks[i].arrow = Some(if lines[i] == 1 {
-            Axis::Across
-        } else {
-            Axis::Down
-        });
-    }
     let mut late: Vec<usize> = (0..first.len())
         .filter(|&g| first[g] >= 2 && first[g] != u32::MAX)
         .collect();
@@ -1177,8 +1365,8 @@ fn decorate(rng: &mut Rng, s: &Spec, m: &mut Built) -> bool {
     }
     // The built moves still clear the board.
     let (mut bricks, mut out) = (m.bricks.clone(), 0);
-    for &mv in &m.moves {
-        match slide(&m.board, &bricks, out, mv) {
+    for &(st, _) in &m.moves {
+        match slide(&m.board, &bricks, out, as_move(&m.board, st)) {
             Some(next) => (bricks, out) = (next.bricks, next.out),
             None => return false,
         }
@@ -1201,28 +1389,34 @@ pub struct Level {
 /// How much searching making a board may take, in states kept: for each board tried, and in all.
 #[derive(Clone, Copy)]
 struct Budget {
+    boards: usize,
     each: usize,
     all: usize,
+    climbs: usize,
 }
 
 /// Levels are made ahead; dailies on the phone.
 const LEVEL_BUDGET: Budget = Budget {
-    each: 40_000,
-    all: 250_000,
+    boards: 60,
+    each: 60_000,
+    all: 400_000,
+    climbs: 30,
 };
 const DAILY_BUDGET: Budget = Budget {
+    boards: 12,
     each: 10_000,
     all: 25_000,
+    climbs: 4,
 };
 
 /// Boards built and searched for `s` until one needs the extra moves aimed for (the closest
 /// kept), within the budget. A board the search can't finish is passed over; when every one is,
-/// the board is built again with no slides mixed in (its search is short).
+/// the board is built again with no moves mixed in (its search is short).
 fn make_board(rng: &mut Rng, s: &Spec, budget: Budget) -> Level {
     let mut best: Option<(usize, Built, Vec<Move>)> = None;
     let miss = |extra: usize| s.extra.0.saturating_sub(extra) * 2 + extra.saturating_sub(s.extra.1);
     let mut spent = 0;
-    for _ in 0..60 {
+    for _ in 0..budget.boards {
         if spent >= budget.all {
             break;
         }
@@ -1245,6 +1439,30 @@ fn make_board(rng: &mut Rng, s: &Spec, budget: Budget) -> Level {
             break;
         }
     }
+    // Too few moves still: move bricks about on the best board (a move can always be moved back,
+    // so a way out stays), keeping each that makes it need more.
+    if let Some((score, m, way)) = best.as_mut() {
+        let pieces: Vec<_> = m.bricks.iter().map(|x| Piece::new(&m.board, x)).collect();
+        let total = layers(&m.bricks) as usize;
+        for _ in 0..budget.climbs {
+            if *score == 0 || spent >= budget.all || way.len() - total >= s.extra.0 {
+                break;
+            }
+            let mut next = m.bricks.clone();
+            let Some((i, at)) = pick_move(rng, &m.board, &pieces, &mut next, 6) else {
+                break;
+            };
+            (next[i].r, next[i].c) = (at / 8, at % 8);
+            let (found, used) = search(&m.board, &next, 0, budget.each.min(budget.all - spent));
+            spent += used;
+            // More moves: kept; as many: kept now and then, to look further.
+            if let Some(found) =
+                found.filter(|f| f.len() > way.len() || (f.len() == way.len() && rng.unit() < 0.5))
+            {
+                (*score, m.bricks, *way) = (miss(found.len() - total), next, found);
+            }
+        }
+    }
     let (m, way) = match best {
         Some((_, m, way)) => (m, way),
         None => plain(rng, s),
@@ -1260,7 +1478,7 @@ fn make_board(rng: &mut Rng, s: &Spec, budget: Budget) -> Level {
     }
 }
 
-/// The fallback: bricks only, built with no slides, fewer each time it can't be built.
+/// The fallback: bricks only, built with no moves mixed in, fewer each time it can't be built.
 fn plain(rng: &mut Rng, s: &Spec) -> (Built, Vec<Move>) {
     let mut s = Spec {
         stacks: 0,
@@ -1331,15 +1549,13 @@ pub fn level_row(level: u32) -> Spec {
             30.. => ramp(30, 50, 1, 3),
             _ => 0,
         },
-        shuffle: if l <= 2 { 0.5 } else { 1.0 },
+        shuffle: if l <= 2 { 1.0 } else { 2.0 },
         extra: match l {
             1 => (0, 1),
-            2..=4 => (1, 2),
-            5..=8 => (2, 3),
-            9..=16 => (2, 4),
-            17..=24 => (3, 5),
-            25..=34 => (3, 6),
-            _ => (4, 8),
+            2..=8 => (1, 2),
+            9..=24 => (2, 3),
+            25..=34 => (3, 4),
+            _ => (3, 5),
         },
         big: l >= 12,
     }
