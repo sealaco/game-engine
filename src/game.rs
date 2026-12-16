@@ -90,6 +90,44 @@ pub trait Game {
         None
     }
 
+    /// A game with waits on screen that are off the clock before their move comes (`waits`).
+    const HAS_WAITS: bool = false;
+
+    /// How much of the wait on screen now has gone by at `elapsed_ms` (the clock less what the
+    /// moves before took off). Read only where `HAS_WAITS`.
+    fn waits(_puzzle: &Self::Puzzle, _state: &Self::State, _elapsed_ms: i64) -> i64 {
+        0
+    }
+
+    /// `timing`: the least a person takes at the puzzle (`min_time_ms`, 0: no floor) and, from a
+    /// finished game's `state`, what was quicker than a person plays (`fast_play`, `{kind: what
+    /// was seen}`; `{}` with no state). Facts only. None: the game has neither.
+    fn timing(_puzzle: &Self::Puzzle, _state: Option<&Self::State>) -> Option<Value> {
+        None
+    }
+
+    /// `hints`: the game's hints and what stops them now. None: the game has no hints.
+    fn hint_kinds(
+        _puzzle: &Self::Puzzle,
+        _state: &Self::State,
+        _elapsed_ms: i64,
+    ) -> Option<HintKinds> {
+        None
+    }
+
+    /// `copy`: one player's own copy of the day's puzzle (their items in an order of their own),
+    /// from a seed. None: the game has none (every player plays the day as it is).
+    fn copy(_puzzle: &Self::Puzzle, _seed: u64) -> Option<Self::Puzzle> {
+        None
+    }
+
+    /// `issues`: what is wrong with a day's puzzle now (`{code, level, message, field}` each, level
+    /// `bad`, `warn` or `info`); `args` is the whole call, for what the game compares the day
+    /// with. None: the game has no such checks.
+    fn issues(_puzzle: &Self::Puzzle, _args: &Value) -> Option<Vec<Value>> {
+        None
+    }
+
     /// A hint's content: the state with it recorded, and what to show. What a hint costs, when it
     /// unlocks and how many are allowed are the caller's. None: the game has no hints.
     fn hint(
@@ -100,6 +138,22 @@ pub trait Game {
     ) -> Option<Result<(Self::State, Value), Refused>> {
         None
     }
+}
+
+/// One of a game's hints for the `hints` call: why it can't be taken whatever else (`unavailable`: a
+/// `{code}`, `used` for one already taken), as La Promo's `hint_unavailable`.
+pub struct HintKind {
+    pub key: &'static str,
+    pub unavailable: Option<Value>,
+}
+
+/// What a game says of its hints: its own lock (La Promo's `hint_lock`: `{code}`), the try being
+/// played (`current_try`, 1 where a game has none), how many hints the state holds and the hints.
+pub struct HintKinds {
+    pub current_try: i64,
+    pub lock: Option<Value>,
+    pub given: usize,
+    pub keys: Vec<HintKind>,
 }
 
 /// A call's argument, parsed.
@@ -145,8 +199,95 @@ pub fn serve<G: Game>(name: &str, args: &Value) -> Option<Result<Value, String>>
             Err(e) => Some(Err(e)),
         },
         "hint" => hint::<G>(args),
+        "hints" => hints::<G>(args),
+        "timing" => timing::<G>(args),
+        "waits" => waits::<G>(args),
+        "copy" => copy::<G>(args),
+        "issues" => match puzzle_arg::<G>(args) {
+            Ok(p) => G::issues(&p, args).map(|list| Ok(json!(list))),
+            Err(e) => Some(Err(e)),
+        },
         _ => None,
     }
+}
+
+/// `waits {puzzle, state, elapsed_ms}`: for a game with waits on screen that come off the clock
+/// before their move does (Keep Track, Signal): `waiting_ms`, how much of the wait on screen has
+/// gone by at `elapsed_ms` (the clock less what the moves before took off), and `played_ms`, the
+/// clock less that wait: the time the player has been playing.
+fn waits<G: Game>(args: &Value) -> Option<Result<Value, String>> {
+    if !G::HAS_WAITS {
+        return None;
+    }
+    Some((|| {
+        let (puzzle, state) = both_args::<G>(args)?;
+        let elapsed_ms: i64 = arg(args, "elapsed_ms")?;
+        let waiting = G::waits(&puzzle, &state, elapsed_ms).max(0);
+        Ok(json!({"waiting_ms": waiting, "played_ms": (elapsed_ms - waiting).max(0)}))
+    })())
+}
+
+/// `timing {puzzle, state?}`.
+fn timing<G: Game>(args: &Value) -> Option<Result<Value, String>> {
+    let puzzle = match puzzle_arg::<G>(args) {
+        Ok(p) => p,
+        Err(e) => return Some(Err(e)),
+    };
+    let state = match args.get("state") {
+        None | Some(Value::Null) => None,
+        Some(_) => match both_args::<G>(args) {
+            Ok((_, s)) => Some(s),
+            Err(e) => return Some(Err(e)),
+        },
+    };
+    G::timing(&puzzle, state.as_ref()).map(Ok)
+}
+
+/// `hints {puzzle, state, elapsed_ms?, used?, max?}`: each of the game's hints with `state`
+/// (`available`, `used` or `locked`) and `why` (a `{code}`: the game's own reason, `max` when the
+/// caller's most (`max`) are taken (`used`, the hints the state holds if left out), or the game's
+/// lock), as La Promo's `hints.kinds`; and the game's lock and the try. Costs and when hints
+/// unlock by the clock or the try (`try` says which) are the caller's.
+fn hints<G: Game>(args: &Value) -> Option<Result<Value, String>> {
+    let (puzzle, state) = match both_args::<G>(args) {
+        Ok(both) => both,
+        Err(e) => return Some(Err(e)),
+    };
+    let elapsed_ms = args.get("elapsed_ms").and_then(Value::as_i64).unwrap_or(0);
+    let kinds = G::hint_kinds(&puzzle, &state, elapsed_ms)?;
+    let count = |key: &str| args.get(key).and_then(Value::as_u64).map(|n| n as usize);
+    let (used, most) = (count("used").unwrap_or(kinds.given), count("max"));
+    let full = most.is_some_and(|m| used >= m);
+    let list: Vec<Value> = kinds
+        .keys
+        .iter()
+        .map(|k| {
+            let (state, why) = match (&k.unavailable, &kinds.lock) {
+                (Some(why), _) if why["code"] == "used" => ("used", why.clone()),
+                (Some(why), _) => ("locked", why.clone()),
+                (None, _) if full => ("locked", json!({"code": "max", "max": most})),
+                (None, Some(lock)) => ("locked", lock.clone()),
+                (None, None) => ("available", Value::Null),
+            };
+            json!({"key": k.key, "state": state, "why": why})
+        })
+        .collect();
+    Some(Ok(
+        json!({"try": kinds.current_try, "lock": kinds.lock, "given": kinds.given, "hints": list}),
+    ))
+}
+
+/// `copy {puzzle, seed}`: a player's own copy of the day's puzzle.
+fn copy<G: Game>(args: &Value) -> Option<Result<Value, String>> {
+    let puzzle = match puzzle_arg::<G>(args) {
+        Ok(p) => p,
+        Err(e) => return Some(Err(e)),
+    };
+    let seed: u64 = match arg(args, "seed") {
+        Ok(s) => s,
+        Err(e) => return Some(Err(e)),
+    };
+    G::copy(&puzzle, seed).map(|c| Ok(json!(c)))
 }
 
 fn make<G: Game>(args: &Value) -> Result<Value, String> {

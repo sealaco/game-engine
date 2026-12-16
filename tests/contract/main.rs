@@ -2,20 +2,30 @@
 //! Promo's Python by tests/make_fixtures.py replayed through the JSON call, and each game's own
 //! checks (the same seed makes the same puzzle; what a game promises of its puzzles holds).
 
+mod anagram_rush;
+mod bac_sprint;
 mod bridges;
+mod chimp_test;
+mod color_clash;
 mod equation;
 mod flip_arrows;
+mod go_no_go;
 mod honeycomb;
 mod in_order;
+mod keep_track;
 mod letter_cross;
 mod liftoff;
 mod link_chain;
 mod lone_tile;
+mod math_sprint;
 mod missing_piece;
+mod n_back;
 mod nerdle;
 mod number_chain;
+mod number_recall;
 mod odd_one_out;
 mod one_to_25;
+mod signal;
 mod trace;
 mod triples;
 mod waffle;
@@ -82,8 +92,9 @@ pub fn without(value: &Value, drop: &[&str]) -> Value {
 /// engine: the first view, then every move at its clock must be refused with the same code or
 /// accepted with the same answer, finish flag and pause, and leave the same view (La Promo's,
 /// less `drop_view` keys the engine leaves out or the test doesn't compare). `stop_before` ends the
-/// replay at a step the engine can't follow. Returns the engine's last state and the steps
-/// compared.
+/// replay at a step the engine can't follow. A step that records `waits` or `hints_now` (what the
+/// game says of its wait on screen or its hints at that clock) is checked against `<game>.waits` and
+/// `<game>.hints` before its move. Returns the engine's last state and the steps compared.
 pub fn replay(
     game: &str,
     puzzle: &Value,
@@ -110,9 +121,32 @@ pub fn replay(
             break;
         }
         compared += 1;
+        if let Some(waits) = rec.get("waits") {
+            // a game whose waits on screen come off the clock: how much of the round's had gone by
+            let got = ok(
+                &format!("{game}.waits"),
+                json!({"puzzle": puzzle, "state": state, "elapsed_ms": rec["ms"]}),
+            );
+            assert_eq!(got["waiting_ms"], *waits, "{game}: step {n} waits");
+        }
+        if let Some(now) = rec.get("hints_now") {
+            // which hints can be taken now and why not (La Promo's `hints.kinds`)
+            let got = ok(
+                &format!("{game}.hints"),
+                json!({"puzzle": puzzle, "state": state, "elapsed_ms": rec["ms"], "max": now["max"]}),
+            );
+            let listed: Vec<Value> = got["hints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| json!({"key": h["key"], "state": h["state"], "why": h["why"]}))
+                .collect();
+            assert_eq!(json!(listed), now["kinds"], "{game}: step {n} hints now");
+        }
         if let Some(key) = rec.get("hint") {
             // a hint: refused where La Promo's rules lock it, else the same hint, recorded
-            let mut args = json!({"puzzle": puzzle, "state": state, "key": key});
+            let mut args =
+                json!({"puzzle": puzzle, "state": state, "key": key, "elapsed_ms": rec["ms"]});
             for (field, value) in rec["request"].as_object().into_iter().flatten() {
                 args[field] = value.clone();
             }

@@ -2,23 +2,29 @@
 //! (the app through WebAssembly, later the server through Python) uses one JSON call:
 //! `{"fn": "tube_sort.level", "args": {...}}` → `{"ok": ...}` or `{"error": "..."}`.
 
+pub mod anagram_rush;
 pub mod arith;
 pub mod arrow_escape;
+pub mod bac_sprint;
 pub mod block_fill;
 pub mod brick_jam;
 pub mod bridges;
 pub mod cage_maths;
+pub mod chimp_test;
 pub mod code_breaker;
+pub mod color_clash;
 pub mod dominoes;
 pub mod equation;
 pub mod flip_arrows;
 pub mod futoshiki;
 pub mod game;
+pub mod go_no_go;
 pub mod half_half;
 pub mod hitori;
 pub mod honeycomb;
 pub mod in_order;
 pub mod kakuro;
+pub mod keep_track;
 pub mod letter_cross;
 pub mod liftoff;
 pub mod light_toggle;
@@ -27,13 +33,16 @@ pub mod link_chain;
 pub mod lone_tile;
 pub mod make_24;
 pub mod marks;
+pub mod math_sprint;
 pub mod mini_golf;
 pub mod mirrors;
 pub mod missing_piece;
 pub mod mosaic;
+pub mod n_back;
 pub mod nerdle;
 pub mod nonogram;
 pub mod number_chain;
+pub mod number_recall;
 pub mod nut_sort;
 pub mod odd_one_out;
 pub mod one_to_25;
@@ -45,6 +54,7 @@ mod rng;
 pub mod safe_sweep;
 pub mod seeds;
 pub mod shape_fit;
+pub mod signal;
 pub mod skyscrapers;
 pub mod sprint_2048;
 pub mod sudoku;
@@ -414,20 +424,30 @@ fn jam_board(args: &Value) -> Result<(brick_jam::Board, Vec<brick_jam::Brick>, u
 /// The games that follow CONTRACT.md: each one's calls, by the game's name.
 fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, String>> {
     match game {
+        "anagram_rush" => game::serve::<anagram_rush::AnagramRush>(call, args),
+        "bac_sprint" => game::serve::<bac_sprint::BacSprint>(call, args),
         "bridges" => bridges::call(call, args),
+        "chimp_test" => game::serve::<chimp_test::MemoryLane>(call, args),
+        "color_clash" => game::serve::<color_clash::ColorClash>(call, args),
         "equation" => game::serve::<equation::Equation>(call, args),
         "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
+        "go_no_go" => game::serve::<go_no_go::GoNoGo>(call, args),
         "honeycomb" => game::serve::<honeycomb::Honeycomb>(call, args),
         "in_order" => game::serve::<in_order::InOrder>(call, args),
+        "keep_track" => game::serve::<keep_track::KeepTrack>(call, args),
         "letter_cross" => game::serve::<letter_cross::LetterCross>(call, args),
         "liftoff" => liftoff::call(call, args),
         "link_chain" => link_chain::call(call, args),
         "lone_tile" => game::serve::<lone_tile::LoneTile>(call, args),
+        "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),
         "missing_piece" => game::serve::<missing_piece::MissingPiece>(call, args),
+        "n_back" => game::serve::<n_back::NBack>(call, args),
         "nerdle" => game::serve::<nerdle::Nerdle>(call, args),
         "number_chain" => game::serve::<number_chain::NumberChain>(call, args),
+        "number_recall" => game::serve::<number_recall::NumberRecall>(call, args),
         "odd_one_out" => game::serve::<odd_one_out::OddOneOut>(call, args),
         "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),
+        "signal" => game::serve::<signal::Signal>(call, args),
         "trace" => game::serve::<trace::Trace>(call, args),
         "triples" => game::serve::<triples::Triples>(call, args),
         "waffle" => game::serve::<waffle::Waffle>(call, args),

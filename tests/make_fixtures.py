@@ -83,6 +83,28 @@ from app.games.what_comes_next.matrix import _fixers as wcn_fixers, fig_consiste
 from app.games.what_comes_next.settings import Settings as WcnSettings
 from app.games.word_search.game import WordSearch as WsGame, line_cells as ws_line_cells
 from app.games.word_search.settings import Settings as WsSettings
+from app.games.anagram_rush.game import AnagramRush as ArGame, answers as ar_answers, valid as ar_valid
+from app.games.anagram_rush.settings import Settings as ArSettings
+from app.games.bac_sprint.game import BacSprint as BacGame
+from app.games.bac_sprint.questions import data as bac_data
+from app.games.bac_sprint.settings import Settings as BacSettings
+from app.games.chimp_test.game import MemoryLane as MlGame, labels_of as ml_labels
+from app.games.chimp_test.settings import Settings as MlSettings
+from app.games.color_clash.game import ColorClash as CcGame, answer_of as cc_answer
+from app.games.color_clash.settings import Settings as CcSettings
+from app.games.globle.countries import countries as world_countries
+from app.games.go_no_go.game import GoNoGo as GngGame
+from app.games.go_no_go.settings import Settings as GngSettings
+from app.games.keep_track.game import KeepTrack as KtGame, round_wait_ms as kt_wait
+from app.games.keep_track.settings import RoundRow as KtRow, Settings as KtSettings
+from app.games.math_sprint.game import MathSprint as MsGame
+from app.games.math_sprint.settings import Settings as MsSettings, Step as MsStep
+from app.games.n_back.game import NBack as NbGame
+from app.games.n_back.settings import Settings as NbSettings
+from app.games.number_recall.game import NumberRecall as NrGame
+from app.games.number_recall.settings import Settings as NrSettings
+from app.games.signal.game import Signal as SgGame, round_wait_ms as sg_wait
+from app.games.signal.settings import DayLevels as SgDays, LevelRow as SgLevel, RoundRow as SgRow, Settings as SgSettings
 
 OUT = Path(__file__).parent / "fixtures"
 
@@ -1714,6 +1736,692 @@ def word_search_play() -> dict:
     return {"lines": lines, "plays": plays}
 
 
+
+# ---------------------------------------------------------------- batch 3: speed and memory games
+
+
+def _clock_near(limit_ms: int, rng: random.Random, extra=()) -> int:
+    """A clock at, just before or just after the end of the game's time, and its 1.5 s of grace."""
+    return limit_ms + rng.choice([-1, 0, 1, 1499, 1500, 1501, 1502, *extra])
+
+
+def _hints_watch(game, content, log):
+    """Wraps `choose` so each step also records what `hints.kinds` says of the hints at its clock: which are
+    available and why not."""
+    def wrap(choose):
+        def watched(state, n):
+            out = choose(state, n)
+            log.append([{"key": k.key, "state": k.state, "why": k.why} for k in hint_rules.kinds(game, content, state, out[1])])
+            return out
+        return watched
+    return wrap
+
+
+def _attach(played, key, values, wrap=lambda v: v):
+    """Each step's own record, beside the move it came with (`_drive` keeps one step for each of `choose`'s calls)."""
+    for rec, value in zip(played["steps"], values):
+        rec[key] = wrap(value)
+
+
+_AR_SIGS: dict = {}
+
+
+def _ar_anagrams(n: int, word: str) -> list:
+    """The words of La Promo's list that spell with the word's letters, besides the word."""
+    if n not in _AR_SIGS:
+        index: dict = {}
+        for w in sorted(ar_valid(n)):
+            index.setdefault("".join(sorted(w)), []).append(w)
+        _AR_SIGS[n] = index
+    return [w for w in _AR_SIGS[n].get("".join(sorted(word)), []) if w != word]
+
+
+def anagram_rush_play() -> dict:
+    """Anagram Rush: whole runs through Python's own `move` on decks made from La Promo's word lists (right, wrong and
+    skipped words, hints, answers around the clock and its grace), and a small bank to make decks from."""
+    cases = []
+    for seed in range(20):
+        rng = random.Random(21000 + seed)
+        lo = 4 + seed % 4
+        hi = min(8, lo + seed % 3)
+        lengths = (hi, lo) if seed % 7 == 3 else (lo, hi)
+        s = ArSettings(time_limit_s=(30, 60, 90, 300)[seed % 4], min_len=lengths[0], max_len=lengths[1],
+                       increasing=seed % 3 == 1, skip_s=(0, 3, 10, 15)[seed % 4])
+        game = ArGame(s)
+        content = game.generate(seed * 77 + 5, None, None)
+        puzzle = {**content, "time_limit_s": s.time_limit_s, "min_len": s.min_len, "max_len": s.max_len,
+                  "increasing": s.increasing, "skip_s": s.skip_s,
+                  "decks": {k: [{**e, "anagrams": _ar_anagrams(int(k), e["word"])} for e in deck]
+                            for k, deck in content["decks"].items()}}
+        limit, clock, watched = s.time_limit_s * 1000, [0], []
+
+        def choose(state, n):
+            clock[0] += rng.randint(300, 3000)
+            if rng.random() < 0.025:
+                clock[0] = max(clock[0], _clock_near(limit, rng, (-s.skip_s * 1000 - 1, -s.skip_s * 1000)))
+            at = state["at"]
+            size, pos = state["word"]
+            word = content["decks"][str(size)][pos]["word"]
+            near = _ar_anagrams(size, word)
+            r = rng.random()
+            if r < 0.4:
+                guess = rng.choice([word, *near])
+                return {"index": at, "guess": rng.choice([guess, f" {guess.upper()} ", guess.title()])}, clock[0]
+            if r < 0.5:
+                return {"index": at, "skip": True}, clock[0]
+            if r < 0.62:  # letters that spell no word
+                tiles = list(word)
+                for _ in range(30):
+                    rng.shuffle(tiles)
+                    if "".join(tiles) not in ar_valid(size):
+                        break
+                return {"index": at, "guess": "".join(tiles)}, clock[0]
+            if r < 0.7:
+                return {"index": at, "guess": rng.choice("abcdefghijklmnopqrstuvwxyz") + word[1:]}, clock[0]
+            if r < 0.76:
+                return {"index": at, "guess": rng.choice(["", "abc", word + "s", word[:-1], "12345", word[:-1] + "1", None, 7, ["x"]])}, clock[0]
+            if r < 0.82:
+                return {"index": at + rng.choice([-1, 1, 3]), "guess": word}, clock[0]
+            if r < 0.86:
+                return rng.choice([{}, None, {"index": "0"}, {"index": True, "guess": word}, {"index": -1}, {"guess": word},
+                                   {"index": at, "skip": 1}]), clock[0]
+            return {"__hint": "first_letter", **rng.choice([{}, {"index": at}, {"index": at + 1}, {"index": None}])}, clock[0]
+
+        played, final = _drive(game, content, _hints_watch(game, content, watched)(choose), 170, drop_view=("target_letters",))
+        _attach(played, "hints_now", watched, lambda kinds: {"max": s.hints_max, "kinds": kinds})
+        cases.append({"puzzle": puzzle, "solved": final["solved"], "letters": final["letters"], "log": final["log"],
+                      "hints": len(final.get("hints", [])), "reveal": game.reveal(content, final), **played})
+    heads = {n: list(ar_answers(n)[:150]) for n in range(4, 9)}
+    bank = {"answers": {str(n): words for n, words in heads.items()},
+            "valid": {str(n): sorted(set(words) | {a for w in words for a in _ar_anagrams(n, w)} | set(sorted(ar_valid(n))[::40]))
+                      for n, words in heads.items()}}
+    return {"plays": cases, "bank": bank}
+
+
+def bac_sprint_play() -> dict:
+    """Bac Sprint: whole sprints through Python's own `move` on questions made from La Promo's generators, and La Promo's
+    banks for the engine's own questions."""
+    cases = []
+    on = [(1, 0, 0, 0), (1, 1, 1, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1), (1, 1, 1, 1), (0, 0, 0, 0)]
+    for seed in range(22):
+        rng = random.Random(22000 + seed)
+        m, sc, g, v = on[seed % 7]
+        s = BacSettings(math=bool(m), science=bool(sc), geo=bool(g), vocab=bool(v), level=("easy", "medium", "hard")[seed % 3],
+                        choices=2 + seed % 4, time_limit_s=(30, 45, 60, 90)[seed % 4])
+        game = BacGame(s)
+        content = game.generate(seed * 61 + 4, None, None)
+        count, limit, clock, bot = len(content["questions"]), s.time_limit_s * 1000, [0], seed % 5 == 4
+
+        def choose(state, n):
+            clock[0] += rng.randint(20, 250) if bot else rng.randint(300, 3000)
+            if rng.random() < 0.02:
+                clock[0] = max(clock[0], _clock_near(limit, rng, (5000,)))
+            at = state["at"]
+            q = content["questions"][min(at, count - 1)]
+            r = rng.random() * (0.3 if bot else 1)
+            if r < 0.5:
+                return {"index": at, "choice": q["answer"]}, clock[0]
+            if r < 0.78:
+                return {"index": at, "choice": rng.choice([k for k in range(len(q["options"])) if k != q["answer"]])}, clock[0]
+            if r < 0.85:
+                return {"index": at + rng.choice([-1, 1, 4]), "choice": 0}, clock[0]
+            if r < 0.92:
+                return {"index": at, "choice": rng.choice([-1, len(q["options"]), "1", True, None, 1.5])}, clock[0]
+            return rng.choice([{}, None, {"index": "0", "choice": 0}, {"choice": 0}, {"index": -1}]), clock[0]
+
+        played, final = _drive(game, content, choose, 110, drop_view=("score",))
+        played = _strip(played, ("points", "score"))
+        cases.append({"puzzle": {**content, "time_limit_s": s.time_limit_s}, "log": final["log"],
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "reveal": game.reveal(content, final), **played})
+    copies = []
+    for seed in range(8):  # a player's own copy: the options in an order of their own, the right one following
+        s = BacSettings(math=seed % 2 == 0, science=True, geo=seed % 3 == 0, choices=2 + seed % 4, time_limit_s=30)
+        game = BacGame(s)
+        content = game.generate(seed * 83 + 9, None, None)
+        copies.append({"puzzle": {**content, "time_limit_s": 30}, "copy": {**game.play_copy(content, random.Random(seed)), "time_limit_s": 30}})
+    banks = {**bac_data(), "countries": [{k: c[k] for k in ("name", "capital", "continent", "mena", "quiz")} for c in world_countries()]}
+    return {"plays": cases, "banks": banks, "copies": copies}
+
+
+class _Day:
+    """What a day's building reads from the engine's context: its date, the Promo words and the earlier days."""
+
+    def __init__(self, day, bank=None):
+        self.game_date, self._bank = day, bank or {"words": [], "events": []}
+
+    def promo_words(self):
+        return self._bank
+
+    def other_days(self, key, first, last):
+        return {}
+
+
+def _ml_puzzle(content: dict, s: MlSettings) -> dict:
+    """A day's content with the numbers the engine's puzzle holds beside it."""
+    return {**content, "time_limit_s": s.time_limit_s, "lives": s.lives, "after_wrong": s.after_wrong, "hide_mode": s.hide_mode,
+            "levels": [{**lv, "look_ms": s.look_ms(lv["tiles"]) if s.hide_mode == "timer" else None} for lv in content["levels"]]}
+
+
+def chimp_test_play() -> dict:
+    """Memory Lane: whole games through Python's own `move` (batches of taps, `next`, hints) on days built with numbers,
+    countdowns and Promo words, with the clock around its end and its grace; some played by a bot (taps too quick for a
+    person: `timing`); what `hints.kinds` says at each step; and days checked against the words as they are now."""
+    cases = []
+    for seed in range(25):
+        rng = random.Random(23000 + seed)
+        bot = seed % 5 == 4
+        settings = dict(time_limit_s=(30, 90, 180, 900)[seed % 4], start_tiles=3 + seed % 4, max_tiles=(6, 9, 12, 15)[seed % 4],
+                        lives=2 + seed % 4, after_wrong=("same", "back")[seed % 2], grid_cols=4 + seed % 4, grid_rows=4 + seed % 5,
+                        hide_mode=("tap", "timer")[seed // 2 % 2], look_s_per_tile=(0.2, 0.6, 1.0, 2.5)[seed % 4],
+                        tile_mode=("num", "word", "down")[seed % 3], tile_mode_days=("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+                        end_message=("count", "word", "none")[seed % 3])
+        if bot:
+            settings.update(time_limit_s=180, start_tiles=5, max_tiles=9, lives=3, grid_cols=5, grid_rows=7, hide_mode="tap")
+        s = MlSettings(**settings)
+        words = []
+        for size in range(3, 16):
+            for k in range(1 + seed % 2):
+                text = "".join(rng.choice("ABCDEFGHI") for _ in range(size))  # a small alphabet: letters repeat
+                words.append({"word": text, "meaning": rng.choice([f"means {text}", "", None])})
+        bank = {"words": words, "events": [{"name": "Derby", "day": "2026-12-19", "message": "{days} days to the derby"},
+                                           {"name": "Exams", "day": "2027-01-10", "message": "Exams in {days} days {x}"}]}
+        game = MlGame(s)
+        content = game.generate(seed * 53 + 7, None, _Day(date(2026, 12, 14 + seed % 7), bank))
+        limit, clock, watched = s.time_limit_s * 1000, [0], []
+        puzzle = _ml_puzzle(content, s)
+
+        def choose(state, n):
+            clock[0] += rng.randint(200, 3000)
+            if not bot and rng.random() < 0.03:
+                clock[0] = max(clock[0], _clock_near(limit, rng))
+            at, between = {"level": state["level"], "layout": state["layout"]}, state["between"]
+            if between is not None and bot:
+                clock[0] += rng.randint(50, 300)
+                return {"type": "next"}, clock[0]
+            if between is not None:
+                r = rng.random()
+                if r < 0.75:
+                    clock[0] += rng.choice([0, 500, 4000, 9999, 10000, 10001, 15000, 40000])
+                    return {"type": "next"}, clock[0]
+                if r < 0.9:
+                    return {"type": "taps", **at, "taps": [0]}, clock[0]
+                return rng.choice([{"type": "next", "x": 1}, {}, None, {"type": "go"}]), clock[0]
+            lv = content["levels"][state["level"]]
+            cells = lv["layouts"][state["layout"] % len(lv["layouts"])]
+            labels = ml_labels(content["mode"], lv["tiles"], lv.get("word"))
+            taken = list(state["taken"])
+            total, space = lv["tiles"], content["cols"] * content["rows"]
+
+            def rights(count, first_empty):
+                """`count` right taps from here, as cells (an empty cell first when none was tapped yet)."""
+                mine, out = list(taken), []
+                if first_empty and not mine:
+                    out += [c for c in rng.sample(range(space), 3) if c not in cells][:2]
+                for _ in range(count):
+                    if len(mine) >= total:
+                        break
+                    options = [i for i in range(total) if i not in mine and labels[i] == labels[len(mine)]]
+                    pick = rng.choice(options)
+                    mine.append(pick)
+                    out.append(cells[pick])
+                    if mine and rng.random() < 0.1:
+                        out.append(cells[mine[0]])  # a tile tapped again: ignored
+                return out, mine
+
+            if bot:  # the first tap soon after the layout was served, the rest a few at a time within milliseconds
+                if not taken:
+                    clock[0] = state["shown_ms"] + rng.randint(50, 250)
+                    out, _ = rights(1, False)
+                else:
+                    clock[0] += rng.randint(100, 300)
+                    out, _ = rights(total, False)
+                return {"type": "taps", **at, "taps": out}, clock[0]
+            r = rng.random()
+            if r < 0.55:
+                out, _ = rights(rng.randint(1, total), True)
+                return {"type": "taps", **at, "taps": out}, clock[0]
+            if r < 0.62:
+                out, mine = rights(rng.randint(0, total - 1), True)
+                wrong = [c for i, c in enumerate(cells) if i not in mine and labels[i] != labels[len(mine)]]
+                empty = [c for c in range(space) if c not in cells]
+                bad = rng.choice(wrong + (empty if mine else []) or empty)
+                return {"type": "taps", **at, "taps": out + [bad, *cells[:2]]}, clock[0]
+            if r < 0.66:
+                out, _ = rights(total, False)
+                return {"type": "taps", **at, "taps": out + [0, 1]}, clock[0]
+            if r < 0.72:
+                return {"type": "taps", "level": state["level"] + rng.choice([-1, 1]), "layout": state["layout"], "taps": [0]}, clock[0]
+            if r < 0.78:
+                return {"type": "taps", "level": state["level"], "layout": state["layout"] + rng.choice([-1, 1, 2]), "taps": [0]}, clock[0]
+            if r < 0.84:
+                return rng.choice([{"type": "taps", **at, "taps": "0"}, {"type": "taps", **at, "taps": [space]}, {"type": "taps", **at, "taps": [-1]},
+                                   {"type": "taps", **at, "taps": [True]}, {"type": "taps", **at, "taps": [0] * 201}, {"type": "taps", **at},
+                                   {"type": "taps", "level": "0", "layout": 0, "taps": []}, {"type": "taps", **at, "taps": []}]), clock[0]
+            if r < 0.94:
+                look = s.look_ms(lv["tiles"]) if s.hide_mode == "timer" else 0
+                when = clock[0] + rng.choice([0, 0, look, -look - 1])  # before and after the look (a hint comes with the clock)
+                request = rng.choice([{}, {}, at, {"level": state["level"] + 1, "layout": state["layout"]}, {"level": state["level"]}])
+                return {"__hint": rng.choice(["peek", "next_tile"]), **request}, max(0, when)
+            return rng.choice([{"type": "next"}, {"type": "go"}, {}, None]), clock[0]
+
+        played, final = _drive(game, content, _hints_watch(game, content, watched)(choose), 260, drop_view=("score",))
+        _attach(played, "hints_now", watched, lambda kinds: {"max": s.hints_max, "kinds": kinds})
+        cases.append({"puzzle": puzzle, "end": final["end"], "cleared": final["cleared"], "lives_lost": final["lives_lost"],
+                      "wrong_taps": final["wrong_taps"], "log": final["log"], "hints": len(final.get("hints", [])),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "reveal": game.reveal(content, final), **played})
+    issues = []
+    for seed in range(30):  # a day against the words as they are now: a word gone or added, a meaning or the end changed
+        rng = random.Random(23500 + seed)
+        s = MlSettings(time_limit_s=90, start_tiles=3 + seed % 3, max_tiles=6 + seed % 5, tile_mode="word", tile_mode_days=("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+                       end_message=("count", "word", "none")[seed % 3])
+        words = [{"word": "".join(rng.choice("ABCDEFGHIJ") for _ in range(size)), "meaning": rng.choice(["a meaning", "", None])}
+                 for size in range(3, 12) if rng.random() < 0.7 for _ in range(1 + seed % 2)]
+        events = [{"name": "Derby", "day": "2026-12-19", "message": "{days} days to the derby"}]
+        day, game = date(2026, 12, 14 + seed % 5), MlGame(s)
+        content = game.generate(seed * 19 + 3, None, _Day(day, {"words": words, "events": events}))
+        now = [{**w, "meaning": rng.choice([w["meaning"], "changed", None])} for w in words if rng.random() < 0.85]
+        now += [{"word": "".join(rng.choice("ABCDEFGHIJ") for _ in range(size)), "meaning": "new"} for size in range(3, 12) if rng.random() < 0.15]
+        if rng.random() < 0.3:
+            events = [{"name": "Derby", "day": "2026-12-20", "message": "{days} days to the derby"}]
+        bank = {"words": now, "events": events}
+        issues.append({"puzzle": _ml_puzzle(content, s), "content": {"words": now, "end": game._end(bank, day, content["mode"])},
+                       "issues": [{"code": i.code, "level": i.level, "message": i.message, "field": i.field}
+                                  for i in game.content_issues(content, _Day(day, bank))]})
+    return {"plays": cases, "issues": issues}
+
+
+def color_clash_play() -> list[dict]:
+    """Color Clash: whole games through Python's own `move` (answers, time-outs, wrong answers that cost time, the
+    speed-up's card times, `ready`) with the clock around each card's time, the game's end and its grace."""
+    cases = []
+    for seed in range(13):
+        rng = random.Random(24000 + seed)
+        bot = seed % 5 == 3  # answers too quick for a person to read and tap (`timing`)
+        s = CcSettings(time_limit_s=(30, 45, 60)[seed % 3], colors=3 + seed % 4, rule=("ink", "word", "switch")[seed % 3],
+                       buttons=("swatch", "names", "tricky")[seed // 3 % 3], congruent=(0, 25, 80)[seed % 3],
+                       speed_up="off" if bot else ("off", "gentle", "steep")[seed // 2 % 3], shuffle_buttons=seed % 2 == 0,
+                       penalty=("none", "time", "points", "both")[seed % 4])
+        game = CcGame(s)
+        content = game.generate(seed * 43 + 6, None, None)
+        cards, limit, clock = content["cards"], s.time_limit_s * 1000, [0]
+        puzzle = {**content, "time_limit_s": s.time_limit_s, "colors": s.colors, "rule": s.rule, "buttons": s.buttons,
+                  "speed_up": s.speed_up, "penalty": s.penalty}
+
+        def choose(state, n):
+            clock[0] += rng.randint(80, 240) if bot else rng.randint(150, 900)
+            at = state["at"]
+            card_limit = s.card_limit_ms(at)
+            if card_limit is not None and rng.random() < 0.2:
+                clock[0] = state["last_ms"] + card_limit + rng.choice([-1, 0, 1, 1499, 1500, 1501, 2500])
+            if not bot and rng.random() < 0.03:
+                clock[0] = max(clock[0], _clock_near(limit - state["penalty_ms"], rng))
+            card = cards[min(at, len(cards) - 1)]
+            r = rng.random() * (0.5 if bot else 1)
+            if r < 0.55:
+                return {"index": at, "answer": cc_answer(card)}, clock[0]
+            if r < 0.7:
+                return {"index": at, "answer": rng.choice([c for c in range(s.colors) if c != cc_answer(card)])}, clock[0]
+            if r < 0.78:
+                return {"index": at, "answer": None}, clock[0]
+            if r < 0.84:
+                return {"index": at, "action": "ready"}, clock[0]
+            if r < 0.89:
+                return {"index": at + rng.choice([-1, 1, 7]), "answer": 0}, clock[0]
+            if r < 0.95:
+                return {"index": at, "answer": rng.choice([-1, s.colors, "1", True, 1.5, [0]])}, clock[0]
+            return rng.choice([{}, None, {"index": "0", "answer": 0}, {"answer": 0}, {"index": -1}]), clock[0]
+
+        played, final = _drive(game, content, choose, 100)
+        cases.append({"puzzle": puzzle, "end": final["end"], "log": final["log"], "timeouts": final["timeouts"],
+                      "best_streak": final["best_streak"], "penalty_ms": final["penalty_ms"],
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "reveal": game.reveal(content, final), **played})
+    return cases
+
+
+def go_no_go_play() -> list[dict]:
+    """Go / No-Go: whole games through Python's own `move`: taps (on the circle, on another shape, beside them, with and
+    without the phone's reaction), holds, early taps and restarts, with the clock around the wait, the shape's time
+    and its grace."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(25000 + seed)
+        bot = seed % 5 == 4 and seed > 4  # taps quicker than a person reacts (`timing`)
+        s = GngSettings(time_limit_s=(30, 90, 150, 300)[seed % 4], trials=(10, 20, 30, 60)[seed % 4], nogo_share=(10, 30, 60)[seed % 3],
+                        min_delay=(300, 600, 2000)[seed % 3], max_delay=(800, 2000, 4000)[seed // 3 % 3],
+                        display_ms=(300, 700, 1500)[seed // 2 % 3], decoys=("easy", "shapes", "tricky")[seed % 3],
+                        random_pos=seed % 2 == 0, double_share=(0, 40, 80)[seed // 3 % 3])
+        game = GngGame(s)
+        content = game.generate(seed * 47 + 8, None, None)
+        trials, limit, clock = content["trials"], s.time_limit_s * 1000, [0]
+        puzzle = {**content, "time_limit_s": s.time_limit_s, "display_ms": s.display_ms, "decoys": s.decoys, "random_pos": s.random_pos}
+
+        def choose(state, n):
+            clock[0] += rng.randint(100, 900)
+            if not bot and rng.random() < 0.03:
+                clock[0] = max(clock[0], _clock_near(limit, rng))
+            at = state["at"]
+            trial = trials[min(at, len(trials) - 1)]
+            served = state["served_at"]
+            r = rng.random()
+            if bot:
+                if served is None:
+                    return {"index": at, "action": "ready"}, clock[0]
+                shows = served + state["lead_ms"] + trial["delay"]
+                if trial["go"]:
+                    clock[0] = shows + rng.randint(100, 140)
+                    target = [k for k, sh in enumerate(trial["shapes"]) if sh["shape"] == "circle" and sh["color"] == "green"][0]
+                    return {"index": at, "action": "tap", "target": target}, clock[0]
+                clock[0] = shows + s.display_ms + rng.randint(0, 100)
+                return {"index": at, "action": "hold"}, clock[0]
+            if served is None:
+                if r < 0.9:
+                    return {"index": at, "action": "ready"}, clock[0]
+                return {"index": at, "action": rng.choice(["tap", "hold", "early"])}, clock[0]
+            shows = served + state["lead_ms"] + trial["delay"]
+            if r < 0.5:  # a tap
+                clock[0] = shows + rng.choice([-400, -1, 0, 50, 99, 100, 101, 250, 600, s.display_ms - 1, s.display_ms, s.display_ms + 1499,
+                                               s.display_ms + 1500, s.display_ms + 1501, 4000])
+                move = {"index": at, "action": "tap"}
+                n_shapes = len(trial["shapes"])
+                kind = rng.random()
+                goes = [k for k, sh in enumerate(trial["shapes"]) if sh["shape"] == "circle" and sh["color"] == "green"]
+                if kind < 0.5 and goes:
+                    move["target"] = goes[0]
+                elif kind < 0.7:
+                    move["target"] = rng.choice([k for k in range(n_shapes) if k not in goes] or [None])
+                elif kind < 0.8:
+                    move["target"] = None
+                elif kind < 0.9:
+                    move["target"] = rng.choice([-1, n_shapes, "0", True, 0.0])
+                if rng.random() < 0.6:
+                    move["rt"] = rng.choice([150, 250, 99, 100, 5000, clock[0] - shows, clock[0] - shows + 1, True, 1.5, None, "200"])
+                return move, clock[0]
+            if r < 0.7:  # a hold
+                clock[0] = shows + s.display_ms + rng.choice([-300, -51, -50, -49, 0, 200, 2000])
+                return {"index": at, "action": "hold"}, clock[0]
+            if r < 0.78:
+                return {"index": at, "action": "early"}, clock[0]
+            if r < 0.88:
+                clock[0] = shows + rng.choice([-500, 0, 300])
+                return {"index": at, "action": "ready"}, clock[0]
+            if r < 0.93:
+                return {"index": at + rng.choice([-1, 1]), "action": "tap"}, clock[0]
+            return rng.choice([{}, None, {"index": at}, {"index": at, "action": "jump"}, {"index": "0", "action": "tap"},
+                               {"index": True, "action": "ready"}, {"action": "ready"}]), clock[0]
+
+        played, final = _drive(game, content, choose, 150, drop_view=("penalty",))
+        reveal = game.reveal(content, final)
+        reveal.pop("points")
+        cases.append({"puzzle": puzzle, "end": final["end"], "log": final["log"], "reveal": reveal, **played,
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "tallies": {k: final[k] for k in ("hits", "misses", "stops", "commissions", "early")}})
+    return cases
+
+
+def keep_track_play() -> list[dict]:
+    """Keep Track: whole games through Python's own `move` (rounds' picks right, partly wrong and refused), the round's
+    wait taken off the clock and the clock around the game's end; each step also says how much of the wait had gone by."""
+    cases = []
+    for seed in range(24):
+        rng = random.Random(26000 + seed)
+        rows = tuple(KtRow(balls=b, targets=t, speed=v, seconds=sec)
+                     for b, t, v, sec in [(3 + (seed + k * 3) % 9, 1 + (seed + k) % 2, 20 + 30 * ((seed + k) % 8), 2 + 0.5 * ((seed + k) % 6))
+                                          for k in range(1 + seed % 5)])
+        s = KtSettings(time_limit_s=(30, 60, 90, 300)[seed % 4], look_s=(1, 2, 3.5, 5)[seed % 4], rounds=rows)
+        game = KtGame(s)
+        content = game.generate(seed * 29 + 3, None, None)
+        limit, waits = s.time_limit_s * 1000, []
+        puzzle = {**content, "time_limit_s": s.time_limit_s}
+
+        def choose(state, n):
+            index = min(state["round"], len(content["rounds"]) - 1)
+            rnd, wait, shown = content["rounds"][index], kt_wait(content, index), state["shown_ms"]
+            balls = len(rnd["paths"])
+            r = rng.random()
+            if r < 0.15:  # before the round's wait is over
+                ms = shown + rng.randint(0, wait)
+            elif r < 0.25:
+                ms = max(shown, _clock_near(limit, rng)) + wait
+            else:
+                ms = shown + wait + rng.choice([0, 400, 2000, 8000, 30000])
+            waits.append(game.waiting_ms(content, state, ms))
+            at = state["round"]
+            q = rng.random()
+            others = [b for b in range(balls) if b not in rnd["targets"]]
+            if q < 0.5:
+                picks = list(rnd["targets"])
+                rng.shuffle(picks)
+                return {"round": at, "picks": picks}, ms
+            if q < 0.7:
+                return {"round": at, "picks": rng.sample(range(balls), len(rnd["targets"]))}, ms
+            if q < 0.76:
+                return {"round": at + rng.choice([-1, 1]), "picks": list(rnd["targets"])}, ms
+            if q < 0.84:
+                return {"round": at, "picks": rng.sample(range(balls), rng.choice([0, len(rnd["targets"]) + 1]) if balls > len(rnd["targets"]) else 0)}, ms
+            if q < 0.9:
+                return {"round": at, "picks": [rnd["targets"][0]] * len(rnd["targets"])}, ms
+            return rng.choice([{}, None, {"round": "0", "picks": []}, {"round": at, "picks": "x"}, {"round": at, "picks": [balls] * len(rnd["targets"])},
+                               {"round": at, "picks": [-1] * len(rnd["targets"])}, {"round": at, "picks": [True] * len(rnd["targets"])},
+                               {"round": at}]), ms
+
+        played, final = _drive(game, content, choose, 40, drop_view=("score", "points_round"))
+        played = _strip(played, ("points", "score"))
+        for rec, waiting in zip(played["steps"], waits):
+            rec["waits"] = waiting
+        cases.append({"puzzle": puzzle, "end": final["end"],
+                      "results": [{k: r[k] for k in ("picks", "hits", "ms")} for r in final["results"]],
+                      "reveal": _strip(game.reveal(content, final), ("points",)), **played})
+    return cases
+
+
+def math_sprint_play() -> dict:
+    """Math Sprint: whole rounds through Python's own `move` (right, wrong, skipped and empty answers in every form
+    the server reads, retries) on rounds made from La Promo's steps, with the class tracks, and the clock around the
+    end of the round."""
+    cases = []
+    for seed in range(20):
+        rng = random.Random(27000 + seed)
+        bot = seed % 5 == 4  # answers quicker than a person reads a sum (`timing`)
+        count = (5, 12, 25, 40)[seed % 4]
+        steps, start = [], 0
+        for k in range(1 + seed % 3):
+            last = count if k == seed % 3 else start + max(1, (count - start) // (seed % 3 + 1 - k))
+            ops = rng.sample(["+", "−", "×", "÷"], rng.randint(1, 4))
+            lo = rng.randint(0, 30)
+            steps.append(MsStep(to=last, ops=tuple(ops), lo=lo, hi=lo + rng.randint(1, 80), mul=rng.randint(2, 20),
+                                fast_window_s=rng.choice([1, 2.5, 3, 4, 10])))
+            start = last
+        s = MsSettings(time_limit_s=(30, 60, 120, 900)[seed % 4], question_count=count, after_wrong=("next", "retry")[seed % 2],
+                       allow_skip=seed % 3 != 2, steps=tuple(steps), tracks_split=seed % 5 == 4)
+        game = MsGame(s)
+        content = game.generate(seed * 37 + 1, None, None)
+        questions = content["questions"] if "questions" in content else content["tracks"]["GS"]
+        limit, clock = s.time_limit_s * 1000, [0]
+        puzzle = {**content, "time_limit_s": s.time_limit_s, "after_wrong": s.after_wrong, "allow_skip": s.allow_skip}
+
+        def choose(state, n):
+            clock[0] += rng.randint(50, 280) if bot else rng.randint(300, 12000 if rng.random() < 0.2 else 4000)
+            if not bot and rng.random() < 0.03:
+                clock[0] = max(clock[0], _clock_near(limit, rng))
+            at = state["at"]
+            q = questions[min(at, len(questions) - 1)]
+            right = q["answer"]
+            wrong = right + rng.choice([-7, -1, 1, 3, 100])
+            r = rng.random() * (0.15 if bot else 1)
+            if r < (0.2 if s.after_wrong == "retry" else 0.4):
+                return {"index": at, "answer": rng.choice([right, str(right), f" {right} ", float(right)])}, clock[0]
+            if r < 0.7:
+                return {"index": at, "answer": rng.choice([wrong, str(wrong), float(wrong)])}, clock[0]
+            if r < 0.78:
+                return {"index": at, "skip": True}, clock[0]
+            if r < 0.84:
+                return {"index": at, "answer": rng.choice(["", "   ", None])}, clock[0]
+            if r < 0.9:
+                return {"index": at, "answer": rng.choice(["abc", "1.5", "+5", "1234567890123", "-", "--1", 10**12, 10**15, 1e15, True, [], {}, 2.5, "١٢"])}, clock[0]
+            if r < 0.95:
+                return {"index": at + rng.choice([-1, 1, 5]), "answer": right}, clock[0]
+            return rng.choice([{}, None, {"index": "0", "answer": 1}, {"answer": 1}, {"index": -1}, {"index": at, "skip": "yes"}]), clock[0]
+
+        played, final = _drive(game, content, choose, 170, drop_view=("score", "bonus"))
+        played = _strip(played, ("points", "bonus", "score"))
+        left = game.seconds_left(final["end_ms"], len(questions)) if final["at"] >= len(questions) and final.get("end_ms") is not None else None
+        cases.append({"puzzle": puzzle, "track": final["track"], "end_ms": final["end_ms"], "seconds_left": left,
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "answers": [{k: e[k] for k in ("index", "given", "result", "ms")} for e in final["log"]],
+                      "reveal": game.reveal(content, final), **played})
+    issues = []
+    for seed in range(14):  # a round that makes some question twice: a step too small for its questions
+        count = (5, 8, 12, 20)[seed % 4]
+        step = MsStep(to=count, ops=(("+",), ("+", "−"), ("×",), ("÷",))[seed % 4], lo=1 + seed % 3, hi=(1 + seed % 3) + (seed % 5) * 6, mul=2 + seed % 2 * 8,
+                      fast_window_s=3)
+        s = MsSettings(question_count=count, steps=(step,), tracks_split=seed % 3 == 2)
+        game = MsGame(s)
+        content = game.generate(seed * 23 + 5, None, None)
+        issues.append({"puzzle": {**content, "time_limit_s": s.time_limit_s, "after_wrong": s.after_wrong, "allow_skip": s.allow_skip},
+                       "issues": [{"code": i.code, "level": i.level, "message": i.message, "field": i.field} for i in game.content_issues(content, None)]})
+    return {"plays": cases, "issues": issues}
+
+
+def n_back_play() -> list[dict]:
+    """N-Back: whole games through Python's own `move` (presses right and wrong on each channel, `ready`) with the clock
+    around the end of each stimulus's interval and the game's end."""
+    cases = []
+    for seed in range(18):
+        rng = random.Random(28000 + seed)
+        s = NbSettings(time_limit_s=(30, 90, 300)[seed % 3], n=1 + seed % 4, trials=(10, 20, 40)[seed // 2 % 3],
+                       interval=(1500, 2500, 4000)[seed % 3], show_ms=(300, 800, 1500)[seed // 3 % 3],
+                       stimuli=("position", "letter", "dual")[seed % 3], match_share=(15, 30, 50)[seed // 2 % 3],
+                       lures=seed % 2 == 0, feedback=seed % 3 != 1)
+        game = NbGame(s)
+        content = game.generate(seed * 59 + 2, None, None)
+        limit, clock = s.time_limit_s * 1000, [0]
+        puzzle = {**content, "n": s.n, "trials": s.trials, "interval": s.interval, "show_ms": s.shown_ms(), "stimuli": s.stimuli,
+                  "feedback": s.feedback, "time_limit_s": s.time_limit_s}
+
+        def choose(state, n):
+            clock[0] += rng.randint(50, 600)
+            if rng.random() < 0.03:
+                clock[0] = max(clock[0], _clock_near(limit, rng))
+            at, served = state["at"], state["served_at"]
+            r = rng.random()
+            if served is None:
+                if r < 0.85:
+                    return {"index": at, "action": "ready"}, clock[0]
+                return {"index": at, "pos": True, "let": False}, clock[0]
+            if r < 0.72:
+                clock[0] = served + state["lead_ms"] + s.interval + rng.choice([-300, -51, -50, -49, 0, 200, 1500])
+                return {"index": at, "pos": rng.random() < 0.4, "let": rng.random() < 0.4}, clock[0]
+            if r < 0.78:
+                clock[0] = served + state["lead_ms"] + s.interval
+                return {"index": at, **rng.choice([{}, {"pos": True}, {"let": True}])}, clock[0]
+            if r < 0.84:
+                return {"index": at, "action": "ready"}, clock[0]
+            if r < 0.9:
+                clock[0] = served + state["lead_ms"] + s.interval
+                return {"index": at, "pos": rng.choice(["yes", 1, None, 0]), "let": False}, clock[0]
+            if r < 0.95:
+                return {"index": at + rng.choice([-1, 1]), "pos": False, "let": False}, clock[0]
+            return rng.choice([{}, None, {"index": "0"}, {"pos": True}, {"index": -1}]), clock[0]
+
+        played, final = _drive(game, content, choose, 110)
+        cases.append({"puzzle": puzzle, "end": final["end"], "tally": final["tally"], "log": final["log"],
+                      "reveal": game.reveal(content, final), **played})
+    return cases
+
+
+def number_recall_play() -> list[dict]:
+    """Number Recall: whole games through Python's own `move` (cards served with `next`, numbers typed back whole,
+    partly and wrong, refused forms) with the pause between cards and the clock around the game's end."""
+    cases = []
+    for seed in range(20):
+        rng = random.Random(29000 + seed)
+        bot = seed % 5 == 4  # typed back while the card still shows (`timing`)
+        s = NrSettings(time_limit_s=(30, 90, 150, 900)[seed % 4], cards=tuple(rng.randint(3, 12) for _ in range(1 + seed % 8)),
+                       show_s_base=1.2 if bot else (0, 1.2, 3.0)[seed % 3], show_s_per_digit=0.45 if bot else (0, 0.45, 1.0)[seed // 3 % 3])
+        game = NrGame(s)
+        content = game.generate(seed * 71 + 3, None, None)
+        limit, clock = s.time_limit_s * 1000, [0]
+        puzzle = {"cards": [{**c, "show_ms": s.show_ms(len(c["number"]))} for c in content["cards"]], "time_limit_s": s.time_limit_s}
+
+        def choose(state, n):
+            clock[0] += rng.randint(100, 800) if bot else rng.randint(300, 20000 if rng.random() < 0.15 else 5000)
+            if not bot and rng.random() < 0.03:
+                clock[0] = max(clock[0], _clock_near(limit, rng))
+            at = state["at"]
+            if not state["showing"]:
+                if rng.random() < 0.9:
+                    return {"type": "next"}, clock[0]
+                return {"card": at, "typed": "1"}, clock[0]
+            number = content["cards"][at]["number"]
+            if bot:
+                return {"card": at, "typed": number}, clock[0]
+            wrong = "".join(str((int(d) + rng.randint(1, 9)) % 10) if rng.random() < 0.5 else d for d in number)
+            typed = rng.choice([number, number[: rng.randint(0, len(number))], wrong, number[:-1] + "x", number + "0", "", " " + number,
+                                "١٢٣", None, 123, [number]])
+            return rng.choice([{"card": at, "typed": typed}, {"card": at, "typed": number}, {"card": at + 1, "typed": number},
+                               {"type": "next"}, {"card": "x"}, {}]), clock[0]
+
+        played, final = _drive(game, content, choose, 120, drop_view=("score", "points_per_card"))
+        played = _strip(played, ("points", "score"))
+        cases.append({"puzzle": puzzle, "end": final["end"],
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "answers": [{k: e[k] for k in ("card", "typed", "number", "right", "ms")} for e in final["log"]],
+                      "reveal": _strip(game.reveal(content, final), ("points", "score")), **played})
+    return cases
+
+
+def signal_play() -> list[dict]:
+    """Signal: whole games through Python's own `move` on rounds made from La Promo's rules at each level (every rule,
+    cues, flashes, backwards rounds), the round's wait taken off the clock and the clock around the game's end; each
+    step also says how much of the wait had gone by."""
+    cases = []
+    rules = ["all", "colour", "flash", "except", "pick", "cue", "mix"]
+    for seed in range(18):
+        rng = random.Random(30000 + seed)
+        level = ("easy", "medium", "hard")[seed % 3]
+        rows = tuple(SgRow(rule=rules[(seed + k) % 7], screens=rng.randint(2, 8)) for k in range(2 + seed % 5))
+        days = SgDays(**dict.fromkeys(("mon", "tue", "wed", "thu", "fri", "sat", "sun"), level))
+        s = SgSettings(time_limit_s=(30, 120, 300)[seed % 3], rule_ms=(1000, 2200, 5000)[seed // 3 % 3], rounds=rows, days=days)
+        game = SgGame(s)
+        content = game.generate(seed * 41 + 2, None, _Day(date(2026, 12, 14 + seed % 7)))
+        limit, waits = s.time_limit_s * 1000, []
+        puzzle = {**content, "time_limit_s": s.time_limit_s}
+
+        def choose(state, n):
+            index = min(state["round"], len(content["rounds"]) - 1)
+            rnd, wait, shown = content["rounds"][index], sg_wait(content, index), state["shown_ms"]
+            r = rng.random()
+            if r < 0.15:
+                ms = shown + rng.randint(0, wait)
+            elif r < 0.25:
+                ms = max(shown, _clock_near(limit, rng)) + wait
+            else:
+                ms = shown + wait + rng.choice([0, 400, 2000, 8000, 30000])
+            waits.append(game.waiting_ms(content, state, ms))
+            at, answer = state["round"], rnd["answer"]
+            wrong = "".join(str((int(d) + rng.randint(1, 9)) % 10) if rng.random() < 0.5 else d for d in answer)
+            q = rng.random()
+            typed = rng.choice([answer, answer, answer[: rng.randint(0, len(answer))], wrong, answer + "1", "x", "", None, 5, "١"])
+            if q < 0.7:
+                return {"round": at, "typed": typed}, ms
+            if q < 0.78:
+                return {"round": at + rng.choice([-1, 1]), "typed": answer}, ms
+            return rng.choice([{}, None, {"round": "0", "typed": "1"}, {"round": at}, {"typed": "1"}, {"round": -1}]), ms
+
+        played, final = _drive(game, content, choose, 40, drop_view=("score", "points_round"))
+        played = _strip(played, ("points", "score"))
+        for rec, waiting in zip(played["steps"], waits):
+            rec["waits"] = waiting
+        cases.append({"puzzle": puzzle, "end": final["end"],
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "results": [{k: r[k] for k in ("typed", "right", "ms", "early")} for r in final["results"]],
+                      "reveal": _strip(game.reveal(content, final), ("points", "score")), **played})
+    return cases
+
+
 OUT.mkdir(exist_ok=True)
 WRITERS = {
     "tube_sort": tube_sort,
@@ -1751,7 +2459,18 @@ WRITERS = {
     "letter_cross_play": letter_cross_play,
     "waffle_play": waffle_play,
     "word_search_play": word_search_play,
+    "anagram_rush_play": anagram_rush_play,
+    "bac_sprint_play": bac_sprint_play,
+    "chimp_test_play": chimp_test_play,
+    "color_clash_play": color_clash_play,
+    "go_no_go_play": go_no_go_play,
+    "keep_track_play": keep_track_play,
+    "math_sprint_play": math_sprint_play,
+    "n_back_play": n_back_play,
+    "number_recall_play": number_recall_play,
+    "signal_play": signal_play,
 }
 for name, write in WRITERS.items():
-    if not sys.argv[1:] or name in sys.argv[1:]:
+    # a game can be named with or without its `_play`: `number_chain` or `number_chain_play`
+    if not sys.argv[1:] or name in sys.argv[1:] or name.removesuffix("_play") in sys.argv[1:]:
         (OUT / f"{name}.json").write_text(json.dumps(write()))
