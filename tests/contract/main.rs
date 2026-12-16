@@ -4,9 +4,11 @@
 
 mod bridges;
 mod flip_arrows;
+mod in_order;
 mod lone_tile;
 mod number_chain;
 mod one_to_25;
+mod trace;
 mod triples;
 
 use game_engine::call;
@@ -86,10 +88,32 @@ pub fn replay(
         if stop_before(rec) {
             break;
         }
+        compared += 1;
+        if let Some(key) = rec.get("hint") {
+            // a hint: refused where La Promo's rules lock it, else the same hint, recorded
+            let got = ok(
+                &format!("{game}.hint"),
+                json!({"puzzle": puzzle, "state": state, "key": key}),
+            );
+            if rec.get("error").is_some() {
+                assert!(
+                    got.get("error").is_some(),
+                    "{game}: step {n} gave a hint La Promo refused"
+                );
+                continue;
+            }
+            assert_eq!(got["hint"], rec["given"], "{game}: step {n} hint");
+            state = got["state"].clone();
+            assert_eq!(
+                view(&state),
+                without(&rec["view"], drop_view),
+                "{game}: step {n} view"
+            );
+            continue;
+        }
         let args =
             json!({"puzzle": puzzle, "state": state, "move": rec["move"], "elapsed_ms": rec["ms"]});
         let got = ok(&format!("{game}.move"), args);
-        compared += 1;
         if let Some(code) = rec.get("error") {
             assert_eq!(got["error"]["code"], *code, "{game}: step {n} {rec}");
             continue;

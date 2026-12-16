@@ -10,7 +10,11 @@ import random
 import sys
 from pathlib import Path
 
+from app.games import hints as hint_rules
 from app.games.base import MoveError
+from app.games.in_order.bank import BankItem, BankSet
+from app.games.in_order.game import InOrder, _round as order_round
+from app.games.in_order.settings import Settings as OrderSettings
 from app.games.flip_arrows.game import DIRS as ARROW_DIRS, FlipArrows, expected as arrow_expected
 from app.games.flip_arrows.settings import Settings as FlipSettings
 from app.games.lone_tile.game import LoneTile
@@ -19,6 +23,8 @@ from app.games.number_chain.game import NumberChain
 from app.games.number_chain.settings import Settings as ChainSettings
 from app.games.one_to_25.game import OneTo25, replay as grid_replay, solution_taps as grid_solution
 from app.games.one_to_25.settings import Settings as GridSettings
+from app.games.trace.game import Trace, make_grid as trace_grid, path_load as trace_load
+from app.games.trace.settings import Settings as TraceSettings
 from app.games.triples.game import Triples, find_triples
 from app.games.triples.settings import Settings as TripleSettings
 from app.games.beirut_traffic import game as traffic
@@ -289,6 +295,20 @@ def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", 
     out, over = [], 0
     for n in range(steps):
         mv, ms = choose(state, n)
+        if isinstance(mv, dict) and "__hint" in mv:  # a hint, as the server gives and records it
+            key = mv["__hint"]
+            lock = game.hint_lock(content, state, ms)
+            if lock is not None and lock.get("code") == "time_up":
+                continue  # a clock rule: the caller's
+            if game.hint_unavailable(content, state, key) is not None or lock is not None:
+                out.append({"hint": key, "ms": ms, "error": True})
+                continue
+            hint = game.give_hint(content, state, key, {}, None)
+            state = hint_rules.recorded(state, {"key": key, "cost": 7, "at_ms": ms, "hint": hint})
+            view = game.public_view(content, state)
+            out.append({"hint": key, "ms": ms, "given": hint,
+                        "view": {k: v for k, v in view.items() if k not in ("score", *drop_view)}})
+            continue
         rec = {"move": mv, "ms": ms}
         try:
             res = game.move(content, state, mv, ms, None)
@@ -489,6 +509,149 @@ def triples_play() -> list[dict]:
                                  "time_limit_s": s.time_limit_s},
                       "reveal": game.reveal(content, final), "found": final["found"], "wrong": final["wrong"],
                       "hints": final["hints"], "at_ms": final["at_ms"], "end": final["end"], **played})
+    return cases
+
+
+def _order_set(rng: random.Random, n: int, k: int) -> BankSet:
+    """A bank set of `n` items with numbers `k` apart or so (whole, or halves)."""
+    keys = rng.sample(range(-40, 3000), n)
+    if k % 3 == 0:
+        keys = [key + 0.5 for key in keys]
+    items = tuple(BankItem(f"Item {i}", f"{key}", key) for i, key in enumerate(keys))
+    return BankSet(f"set{k}", f"Prompt {k}", items, k % 2 == 1, ("history", "science")[k % 2], ("easy", "medium", "hard")[k % 3])
+
+
+def _order_dict(bset: BankSet) -> dict:
+    return {"id": bset.id, "prompt": bset.prompt, "category": bset.category, "difficulty": bset.difficulty,
+            "descending": bset.descending, "items": [{"label": i.label, "shown": i.shown, "key": i.key} for i in bset.items]}
+
+
+def _strip(value, keys):
+    """`value` without the keys (points and what they are made of, which stay in Python), at any depth."""
+    if isinstance(value, dict):
+        return {k: _strip(v, keys) for k, v in value.items() if k not in keys}
+    if isinstance(value, list):
+        return [_strip(v, keys) for v in value]
+    return value
+
+
+def in_order() -> dict:
+    """In Order: the items a round takes from a set (the widest gaps), and whole plays."""
+    spreads = []
+    for k in range(60):
+        rng = random.Random(2000 + k)
+        bset = _order_set(rng, 4 + k % 5, k)
+        n = 4 + k % min(3, len(bset.items) - 3)
+        rnd = order_round(random.Random(k), bset, n)
+        keys = sorted(item["key"] for item in rnd["items"])
+        spreads.append({"set": _order_dict(bset), "items": n, "round_keys": [item["key"] for item in rnd["items"]],
+                        "gap": min(b - a for a, b in zip(keys, keys[1:])), "span": keys[-1] - keys[0]})
+    plays = []
+    for seed in range(24):
+        rng = random.Random(2500 + seed)
+        rounds, items, clock = 1 + seed % 3, 4 + seed % 3, (10, 45, 60, 300)[seed % 4]
+        game = InOrder(OrderSettings(rounds=rounds, items=items, clock_s=clock))
+        sets = [_order_set(rng, rng.randint(items, 8), 100 + seed * 3 + r) for r in range(rounds)]
+        content = {"rounds": [order_round(rng, b, items) for b in sets], "levels": [], "relaxed": [], "source": "picked"}
+        clock_ms, shown = [0], [0]
+
+        def choose(state, n):
+            at = min(state["at"], rounds - 1)
+            rnd = content["rounds"][at]
+            r = rng.random()
+            if state["revealing"]:
+                clock_ms[0] = (state["answered_ms"] or 0) + rng.choice([500, 3000, 40000])
+                if r < 0.85:
+                    return {"type": "next"}, clock_ms[0]
+                return {"order": list(range(items))}, clock_ms[0]
+            if r < 0.12:
+                clock_ms[0] = max(clock_ms[0], state["shown_ms"]) + rng.randint(100, 2000)
+                return {"__hint": "place_one"}, clock_ms[0]
+            at_ms = state["shown_ms"] + rng.choice([800, 3000, clock * 1000 - 1200, clock * 1000 - 100, clock * 1000 + 800,
+                                                    clock * 1000 + 1800, clock * 1000 + 25000])
+            clock_ms[0] = max(clock_ms[0], at_ms)
+            right = [rnd["order"].index(k) for k in range(items)]
+            bad = [[*right, 0], right[:-1], [0] * items, [*right[:-1], items], [*right[:-1], -1], "abc", [*right[:-1], True],
+                   [str(k) for k in right], [float(k) for k in right]]
+            if r < 0.5:
+                return {"order": right}, clock_ms[0]
+            if r < 0.7:
+                return {"order": rng.sample(range(items), items)}, clock_ms[0]
+            if r < 0.78:
+                return {"order": None}, clock_ms[0]
+            if r < 0.88:
+                return {"order": rng.choice(bad)}, clock_ms[0]
+            return rng.choice([{}, None, {"order": "x"}, {"type": "skip"}, []]), clock_ms[0]
+
+        played, final = _drive(game, content, choose, 90)
+        played = _strip(played, ("share", "points", "bonus", "score"))
+        plays.append({"puzzle": {**content, "clock_s": clock}, "answers": [
+            {k: a[k] for k in ("index", "result", "placed", "right", "ms")} for a in final["answers"]],
+            "reveal": {"rounds": [{k: v for k, v in r.items() if k not in ("share", "points", "bonus")}
+                                  for r in game.reveal(content, final)["rounds"]]}, **played})
+    return {"spreads": spreads, "plays": plays}
+
+
+def trace_play() -> list[dict]:
+    """Trace: the paths' difficulty and times from the settings, and whole runs of strokes (good,
+    broken, early, late) through Python's own `move`."""
+    rows = [
+        {}, {"direction": "order"}, {"direction": "reverse", "lives": 2}, {"grid": "3", "target": 8},
+        {"grid": "hex", "revisit": True, "hazards": 2}, {"grid": "5", "hazards": 3, "coal_ends_run": False},
+        {"turn": "quarter", "lives": 1}, {"turn": "mix", "preview": "draw", "lives": 4},
+        {"twist_from": 2, "twist_odds": 100, "twist_max": 2, "twist_two": 100, "twist_mirror": True, "twist_back": True,
+         "twist_ink": True, "target": 12},
+        {"preview": "flash", "step_ms": 450, "hazards": 1, "coal_near": False}, {"revisit": True, "load_start": 6.0, "load_end": 9.0},
+        {"target": 5, "stretch_paths": 5, "stretch_step": 3.0, "grid": "4"},
+    ]
+    cases = []
+    for seed in range(24):
+        rng = random.Random(3000 + seed)
+        settings = dict(rows[seed % len(rows)])
+        game = Trace(TraceSettings(**settings))
+        content = game.generate(seed * 53 + 11, None, None)
+        s = game.settings
+        loads = [[trace_load(trace_grid(r["kind"])[0], r["path"]) for r in [rnd, *spares]]
+                 for rnd, spares in zip(content["rounds"], content["spares"])]
+        clock = [0]
+
+        def choose(state, n):
+            at, tries = state["at"], state["tries"]
+            rnd = game._round(content, min(at, len(content["rounds"]) - 1), tries) or content["rounds"][-1]
+            before = game._before_ms(rnd, state["waived"])
+            ahead = state["since_ms"] + before
+            path, dots = rnd["path"], len(trace_grid(rnd["kind"])[0])
+            r = rng.random()
+            # when the stroke comes: in time, as early as allowed, a hair too early, as late as allowed, a hair late
+            when = state["since_ms"] + rng.choice([
+                before + rng.randint(0, rnd["limit_ms"]), before - 250, before - 251, before - 1500,
+                before + rnd["limit_ms"] + 2500, before + rnd["limit_ms"] + 2501])
+            when = when if r < 0.5 else ahead + rng.randint(0, rnd["limit_ms"])
+            good = list(path) if rng.random() < 0.5 else list(reversed(path))
+            off = [d for d in range(dots) if d not in path]
+            options = [
+                good, good, good, good[:-1], good[:1], good[1:], [*good, good[-1]], [*good, rng.randrange(dots)],
+                [good[0], rng.randrange(dots), *good[1:]], [*off[:1], *good], [*good[:2], *rnd["hazards"][:1], *good[2:]],
+                rnd["hazards"][:1] + good, [], [dots], [-1], [0] * 41, "abc", None, [True, 1], good + good,
+            ]
+            trail = rng.choice(options)
+            mv = {"round": at, "try": tries, "trail": trail}
+            if rng.random() < 0.07:
+                mv = rng.choice([{"round": at + 1, "try": tries, "trail": good}, {"round": at, "try": tries + 1, "trail": good},
+                                 {"round": at, "trail": good}, {"round": -1, "trail": good}, {"trail": good}, {}, None,
+                                 {"round": "0", "try": 0, "trail": good}])
+            clock[0] = when
+            return mv, when
+
+        played, final = _drive(game, content, choose, 140, drop_response=("score",))
+        for rec in [played, *played["steps"]]:  # the engine says `traced` where Python says `points`
+            for part in (rec.get("response"), rec.get("view")):
+                if part is not None and "points" in part:
+                    part["traced"] = part.pop("points")
+        cases.append({"settings": settings, "puzzle": {**content, "direction": s.direction, "lives": s.lives,
+                                                       "coal_ends_run": s.coal_ends_run},
+                      "loads": loads, "traced": final["points"], "lost": final["lost"], "why": final["why"],
+                      "reveal": game.reveal(content, final), **played})
     return cases
 
 
@@ -711,6 +874,8 @@ WRITERS = {
     "lone_tile_play": lone_tile_play,
     "number_chain_play": number_chain_play,
     "triples_play": triples_play,
+    "in_order": in_order,
+    "trace_play": trace_play,
     "cage_maths": cage_maths,
     "safe_sweep": safe_sweep,
     "unjam": unjam,

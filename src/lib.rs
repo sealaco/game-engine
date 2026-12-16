@@ -14,6 +14,7 @@ pub mod futoshiki;
 pub mod game;
 pub mod half_half;
 pub mod hitori;
+pub mod in_order;
 pub mod kakuro;
 pub mod light_toggle;
 pub mod light_up;
@@ -38,6 +39,7 @@ pub mod skyscrapers;
 pub mod sprint_2048;
 pub mod sudoku;
 pub mod tents;
+pub mod trace;
 pub mod trail;
 pub mod triples;
 pub mod tube_sort;
@@ -401,9 +403,11 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
     match game {
         "bridges" => bridges::call(call, args),
         "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
+        "in_order" => game::serve::<in_order::InOrder>(call, args),
         "lone_tile" => game::serve::<lone_tile::LoneTile>(call, args),
         "number_chain" => game::serve::<number_chain::NumberChain>(call, args),
         "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),
+        "trace" => game::serve::<trace::Trace>(call, args),
         "triples" => game::serve::<triples::Triples>(call, args),
         _ => None,
     }

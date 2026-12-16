@@ -1261,3 +1261,153 @@ export const triples = {
   reveal: (puzzle: TriplesPuzzle, state: TriplesState) =>
     call<{ found: number; wrong: number; hints: number; fastest_ms: number | null; average_ms: number | null }>('triples.reveal', { puzzle, state }),
 }
+
+export interface OrderItem {
+  label: string
+  /** The value shown after the round ("1943"). */
+  shown: string
+  /** What the order sorts by. */
+  key: number
+}
+
+/** One of the CRM's sets; a round takes `items` of them with the widest gaps. */
+export interface OrderSet {
+  id: string
+  prompt: string
+  category: string
+  difficulty: string
+  descending?: boolean
+  items: OrderItem[]
+}
+
+export interface InOrderPuzzle {
+  rounds: {
+    set_id: string
+    prompt: string
+    category: string
+    difficulty: string
+    /** In their right order. */
+    items: OrderItem[]
+    /** The right place of each item as it is shown. */
+    order: number[]
+    hint_slot: number
+  }[]
+  /** A round's clock, in seconds. */
+  clock_s: number
+}
+
+export interface InOrderState {
+  at: number
+  shown_ms: number
+  revealing: boolean
+  answered_ms: number | null
+  answers: { index: number; result: 'right' | 'partial' | 'timeout'; placed: number[] | null; right: number; ms: number }[]
+  finished: boolean
+  hints: { key: string; hint: { round: number; slot: number; item: number } }[]
+}
+
+export interface InOrderRound {
+  index: number
+  prompt: string
+  /** The items as shown, never their order. */
+  labels: string[]
+  locked: { slot: number; item: number } | null
+  shown_ms: number
+}
+
+export interface InOrderAnswered {
+  index: number
+  prompt: string
+  result: 'right' | 'partial' | 'timeout'
+  items: { label: string; shown: string; placed: number | null }[]
+  right: number
+  ms: number
+}
+
+export const inOrder = {
+  /** `sets`: the day's sets, one a round, in the order the rounds play. */
+  make: (seed: number, sets: OrderSet[], settings: { rounds?: number; items?: number; clock_s?: number } = {}) =>
+    call<InOrderPuzzle>('in_order.make', { seed, settings, content: { sets } }),
+  start: (puzzle: InOrderPuzzle) => call<InOrderState>('in_order.start', { puzzle }),
+  view: (puzzle: InOrderPuzzle, state: InOrderState) =>
+    call<{ count: number; position: number; round: InOrderRound | null; revealing: boolean; answered: InOrderAnswered[]; finished: boolean }>(
+      'in_order.view', { puzzle, state }),
+  /** `{order}`: the shown items' numbers by slot (null: the round's time ran out); `{type: 'next'}` ends the reveal. */
+  move: (puzzle: InOrderPuzzle, state: InOrderState, move: { order: number[] | null } | { type: 'next' }, elapsedMs: number) =>
+    call<Moved<InOrderState, InOrderAnswered & { correct?: boolean; finished?: boolean; round?: InOrderRound }> | Refused>(
+      'in_order.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** `place_one`: one item of the round on screen in its right slot, locked. */
+  hint: (puzzle: InOrderPuzzle, state: InOrderState, key: 'place_one') =>
+    call<{ state: InOrderState; hint: { round: number; slot: number; item: number } } | Refused>('in_order.hint', { puzzle, state, key }),
+  result: (puzzle: InOrderPuzzle, state: InOrderState) =>
+    call<{ rounds: number; items: number; right: number; answers: { index: number; result: string; right: number; ms: number }[] }>(
+      'in_order.result', { puzzle, state }),
+  reveal: (puzzle: InOrderPuzzle, state: InOrderState) =>
+    call<{ rounds: (InOrderAnswered & { category: string })[] }>('in_order.reveal', { puzzle, state }),
+}
+
+export type TraceKind = '3' | '4' | '5' | 'hex'
+
+export interface TraceRound {
+  kind: TraceKind
+  /** The dots, in order. */
+  path: number[]
+  /** Red dots. */
+  hazards: number[]
+  turn: { deg: number; mirror: boolean } | null
+  twists: string[]
+  back: boolean
+  ink: boolean
+  gap_ms: number
+  preview_ms: number
+  show_ms: number
+  limit_ms: number
+}
+
+export interface TracePuzzle {
+  rounds: TraceRound[]
+  /** For each place, the paths served after a miss. */
+  spares: TraceRound[][]
+  direction: 'either' | 'order' | 'reverse'
+  lives: number
+  coal_ends_run: boolean
+}
+
+export interface TraceState {
+  at: number
+  tries: number
+  lost: number
+  since_ms: number
+  waived: boolean
+  traced: number
+  finished: boolean
+  why: string | null
+}
+
+export type TraceServed = TraceRound & { index: number; try: number }
+
+/** La Promo's field names, all optional (see its Trace settings). */
+export type TraceSettings = Partial<{
+  target: number; grid: string; grid_4_from: number; grid_5_from: number; hex_from: number; direction: string; revisit: boolean
+  hazards: number; coal_ends_run: boolean; coal_near: boolean; lives: number; load_start: number; load_end: number
+  stretch_paths: number; stretch_step: number; preview: string; preview_base_ms: number; preview_per_line_ms: number
+  preview_per_line_end_ms: number; step_ms: number; turn: string; trace_base_s: number; trace_per_dot_ms: number
+  trace_per_loop_ms: number; twist_from: number; twist_odds: number; twist_max: number; twist_two: number
+  twist_quarter: boolean; twist_half: boolean; twist_mirror: boolean; twist_back: boolean; twist_ink: boolean
+}>
+
+export const trace = {
+  make: (seed: number, settings: TraceSettings = {}) => call<TracePuzzle>('trace.make', { seed, settings }),
+  start: (puzzle: TracePuzzle) => call<TraceState>('trace.start', { puzzle }),
+  view: (puzzle: TracePuzzle, state: TraceState) =>
+    call<{ target: number; traced: number; lives: number; lost: number; round: TraceServed | null; finished: boolean }>('trace.view', { puzzle, state }),
+  /** The stroke of the path on screen: the dots it passed, in order. */
+  move: (puzzle: TracePuzzle, state: TraceState, move: { round: number; try: number; trail: number[] }, elapsedMs: number) =>
+    call<Moved<TraceState,
+      | { result: 'ok'; traced: number; next: TraceServed | null }
+      | { result: 'fail'; why: string; traced: number; path: number[]; lives_left: number; next: TraceServed | null }> | Refused>(
+      'trace.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: TracePuzzle, state: TraceState) =>
+    call<{ rounds: number; traced: number; lost: number; why: string | null; lives: number }>('trace.result', { puzzle, state }),
+  reveal: (puzzle: TracePuzzle, state: TraceState) => call<{ why: string | null; lost: number }>('trace.reveal', { puzzle, state }),
+}
