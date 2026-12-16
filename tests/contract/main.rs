@@ -5,6 +5,8 @@
 mod bridges;
 mod flip_arrows;
 mod in_order;
+mod liftoff;
+mod link_chain;
 mod lone_tile;
 mod number_chain;
 mod one_to_25;
@@ -91,10 +93,11 @@ pub fn replay(
         compared += 1;
         if let Some(key) = rec.get("hint") {
             // a hint: refused where La Promo's rules lock it, else the same hint, recorded
-            let got = ok(
-                &format!("{game}.hint"),
-                json!({"puzzle": puzzle, "state": state, "key": key}),
-            );
+            let mut args = json!({"puzzle": puzzle, "state": state, "key": key});
+            for (field, value) in rec["request"].as_object().into_iter().flatten() {
+                args[field] = value.clone();
+            }
+            let got = ok(&format!("{game}.hint"), args);
             if rec.get("error").is_some() {
                 assert!(
                     got.get("error").is_some(),
@@ -111,8 +114,14 @@ pub fn replay(
             );
             continue;
         }
-        let args =
+        let mut args =
             json!({"puzzle": puzzle, "state": state, "move": rec["move"], "elapsed_ms": rec["ms"]});
+        if let Some(ask) = rec.get("ask") {
+            // a game with a judge: the question it asks before the move, and its verdict with it
+            let asked = ok(&format!("{game}.ask"), args.clone());
+            assert_eq!(asked, *ask, "{game}: step {n} question for the judge");
+            args["verdict"] = rec["verdict"].clone();
+        }
         let got = ok(&format!("{game}.move"), args);
         if let Some(code) = rec.get("error") {
             assert_eq!(got["error"]["code"], *code, "{game}: step {n} {rec}");

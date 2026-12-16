@@ -1411,3 +1411,132 @@ export const trace = {
     call<{ rounds: number; traced: number; lost: number; why: string | null; lives: number }>('trace.result', { puzzle, state }),
   reveal: (puzzle: TracePuzzle, state: TraceState) => call<{ why: string | null; lost: number }>('trace.reveal', { puzzle, state }),
 }
+
+export interface LiftoffAnswer {
+  en: string
+  fr: string[]
+  /** Other spellings. */
+  aka: string[]
+  /** `balloon`, `paper_plane`, `jet`, `stratosphere`, `satellite` or `space` (the day's gem). */
+  tier: string
+}
+
+export interface LiftoffPrompt {
+  id: string
+  category: string
+  en: string
+  fr: string
+  answers: LiftoffAnswer[]
+}
+
+export interface LiftoffPuzzle {
+  prompts: LiftoffPrompt[]
+  clock_s: number
+}
+
+export interface LiftoffState {
+  at: number
+  shown_ms: number
+  revealing: boolean
+  answered_ms: number | null
+  answers: { index: number; typed: string | null; ms: number; result: string; answer: string | null; tier: string | null }[]
+  finished: boolean
+}
+
+/** What the AI judge says of an answer off a prompt's list. */
+export interface LiftoffVerdict {
+  valid: boolean
+  /** One of the five tiers under the gem. */
+  tier?: string | null
+  /** The listed answer it spells, if any. */
+  matched?: string | null
+}
+
+export interface LiftoffAnswered {
+  index: number
+  /** `listed`, `judged`, `wrong`, `unchecked` or `timeout`. */
+  result: string
+  typed: string | null
+  answer: string | null
+  answer_fr: string | null
+  tier: string | null
+  gem: { en: string; fr: string }
+}
+
+export const liftoff = {
+  /** `prompts`: the day's prompts (the first `rounds` play). */
+  make: (prompts: LiftoffPrompt[], settings: { rounds?: number; clock_s?: number } = {}) =>
+    call<LiftoffPuzzle>('liftoff.make', { seed: 0, settings, content: { prompts } }),
+  start: (puzzle: LiftoffPuzzle) => call<LiftoffState>('liftoff.start', { puzzle }),
+  view: (puzzle: LiftoffPuzzle, state: LiftoffState) =>
+    call<{ count: number; position: number; prompt: { index: number; category: string; en: string; fr: string; shown_ms: number } | null; revealing: boolean; answered: LiftoffAnswered[]; finished: boolean }>(
+      'liftoff.view', { puzzle, state }),
+  /** The question for the judge when the move's answer isn't on the prompt's list; null when it needs none. */
+  ask: (puzzle: LiftoffPuzzle, state: LiftoffState, move: object) =>
+    call<{ game: string; item: string; answer: string; typed: string; question: string; known: [string, string][]; tiers: string[] } | null>(
+      'liftoff.ask', { puzzle, state, move }),
+  /** `{index, answer}`, `{index, timeout: true}` or `{type: 'next'}`; `verdict` is the judge's, for an answer off the list. */
+  move: (puzzle: LiftoffPuzzle, state: LiftoffState, move: object, elapsedMs: number, verdict: LiftoffVerdict | null = null) =>
+    call<Moved<LiftoffState, LiftoffAnswered & { finished?: boolean }> | Refused>('liftoff.move', { puzzle, state, move, elapsed_ms: elapsedMs, verdict }),
+  result: (puzzle: LiftoffPuzzle, state: LiftoffState) =>
+    call<{ prompts: number; right: number; answers: { index: number; result: string; tier: string | null; ms: number }[] }>('liftoff.result', { puzzle, state }),
+  reveal: (puzzle: LiftoffPuzzle, state: LiftoffState) => call<{ prompts: Record<string, unknown>[] }>('liftoff.reveal', { puzzle, state }),
+}
+
+/** The day's row of La Promo's weekday table. */
+export interface LinkChainRow {
+  links: number
+  mode: 'tiles' | 'keys'
+  decoys?: number
+  first_letter?: boolean
+}
+
+export interface LinkChainPuzzle {
+  chain_id: string
+  /** The first and last word are shown; the ones between are found. */
+  words: string[]
+  clues: (string | null)[]
+  links: number
+  mode: 'tiles' | 'keys'
+  decoys: number
+  first_letter: boolean
+  tiles: string[][]
+  decoy_letters: string[][]
+  order: 'top' | 'any'
+  show_compound: boolean
+  passes: number
+  wrong_per_link: number
+}
+
+export interface LinkChainState {
+  outcomes: (string | null)[]
+  wrong: number[]
+  tried: string[][]
+  passes: number
+  done_ms: number | null
+  finished: boolean
+  hints: { key: string; hint: Record<string, unknown> }[]
+}
+
+export const linkChain = {
+  /** The chain's words upper case, a clue for each word to find, the compound word list and the day's row. */
+  make: (
+    seed: number,
+    content: { id?: string; words: string[]; clues?: (string | null)[]; compounds: [string, string][]; row: LinkChainRow },
+    settings: { order?: 'top' | 'any'; show_compound?: boolean; passes?: number; wrong_per_link?: number } = {},
+  ) => call<LinkChainPuzzle>('link_chain.make', { seed, settings, content }),
+  /** Why a chain can't be played with this compound list (empty: it can). */
+  problems: (words: string[], compounds: [string, string][]) => call<string[]>('link_chain.problems', { words, compounds }),
+  start: (puzzle: LinkChainPuzzle) => call<LinkChainState>('link_chain.start', { puzzle }),
+  view: (puzzle: LinkChainPuzzle, state: LinkChainState) => call<Record<string, unknown>>('link_chain.view', { puzzle, state }),
+  /** `{word?, guess}` or `{word?, action: 'pass'}`. */
+  move: (puzzle: LinkChainPuzzle, state: LinkChainState, move: { word?: number; guess?: string; action?: 'pass' }, elapsedMs: number) =>
+    call<Moved<LinkChainState, Record<string, unknown>> | Refused>('link_chain.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** `first_letter`, `remove_decoys` or `clue`, for `word` (by default the first still to find). */
+  hint: (puzzle: LinkChainPuzzle, state: LinkChainState, key: 'first_letter' | 'remove_decoys' | 'clue', word?: number) =>
+    call<{ state: LinkChainState; hint: Record<string, unknown> } | Refused>('link_chain.hint', { puzzle, state, key, word }),
+  result: (puzzle: LinkChainPuzzle, state: LinkChainState) =>
+    call<{ links: number; found: number; passed: number; auto_passed: number; wrong: number; passes: number; done_ms: number | null; hints: number }>(
+      'link_chain.result', { puzzle, state }),
+  reveal: (puzzle: LinkChainPuzzle, state: LinkChainState) => call<{ chain: string[]; joined: string[] }>('link_chain.reveal', { puzzle, state }),
+}

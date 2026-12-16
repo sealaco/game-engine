@@ -219,3 +219,13 @@ pub fn int_list(value: &Value, lo: i64, hi: i64, max_len: usize) -> Option<Vec<i
 pub fn whole(value: Option<&Value>, lo: i64, hi: i64) -> Option<i64> {
     value?.as_i64().filter(|n| (lo..=hi).contains(n))
 }
+
+/// Python's `round` of a float: halves go to the even number (3.5 → 4, 2.5 → 2). Written out
+/// because `f64::round_ties_even` and a cast of its result to `i64` don't build to plain JS
+/// (`build-js.sh`'s wasm2js), and the answers are milliseconds: well inside an `i32`.
+pub fn round_half_even(x: f64) -> i64 {
+    let floor = x.floor();
+    let rest = x - floor;
+    let up = rest > 0.5 || (rest == 0.5 && (floor as i32) % 2 != 0);
+    i64::from((if up { floor + 1.0 } else { floor }) as i32)
+}

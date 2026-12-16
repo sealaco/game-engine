@@ -4,7 +4,7 @@
 //! `apps/api/app/games/number_chain/game.py` (tests/contract/number_chain.rs checks them against
 //! it). A chain's points are the caller's.
 
-use crate::game::{Game, Moved, Refused, Step, playing, refuse, whole};
+use crate::game::{Game, Moved, Refused, Step, playing, refuse, round_half_even, whole};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -102,7 +102,7 @@ pub struct State {
 /// A start number and `length` steps, every running total a whole number from 1 to `top`; an
 /// operation never twice in a row while another is possible.
 fn make_chain(rng: &mut Rng, length: usize, top: i64, ops: &str) -> Chain {
-    let add_max = 5.max((top as f64 * 0.3).round_ties_even() as i64);
+    let add_max = 5.max(round_half_even(top as f64 * 0.3));
     let mut cur = rng.between(2, 3.max(top / 3));
     let start = cur;
     let mut steps = vec![];

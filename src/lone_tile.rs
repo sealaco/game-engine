@@ -73,13 +73,37 @@ pub struct State {
     pub finished: bool,
 }
 
+/// A square turned 45° is a diamond and tiles turn up to 40°: a square and a diamond of one colour
+/// could pass for twins, so a board never holds both (shapes by their place in `SHAPES`).
+const LOOKALIKES: [usize; 2] = [1, 3];
+
+/// `count` different glyphs (shape, colour), never two look-alikes of one colour. The most a board
+/// asks (27) is well under what there are (36).
+fn glyphs(rng: &mut Rng, count: usize) -> Vec<(usize, usize)> {
+    let mut pool: Vec<(usize, usize)> = (0..SHAPES.len())
+        .flat_map(|s| (0..COLORS.len()).map(move |c| (s, c)))
+        .collect();
+    rng.shuffle(&mut pool);
+    let mut picked: Vec<(usize, usize)> = vec![];
+    for (shape, color) in pool {
+        let clash = LOOKALIKES.contains(&shape)
+            && picked
+                .iter()
+                .any(|&(s, c)| c == color && LOOKALIKES.contains(&s) && s != shape);
+        if !clash {
+            picked.push((shape, color));
+            if picked.len() == count {
+                break;
+            }
+        }
+    }
+    picked
+}
+
 /// A board of `pairs` glyphs twice each and one alone, shuffled, each tile turned and sized on its
 /// own.
 fn make_round(rng: &mut Rng, pairs: usize) -> Round {
-    let all: Vec<(usize, usize)> = (0..SHAPES.len())
-        .flat_map(|s| (0..COLORS.len()).map(move |c| (s, c)))
-        .collect();
-    let glyphs = rng.sample(&all, pairs + 1);
+    let glyphs = glyphs(rng, pairs + 1);
     let lone = glyphs[pairs];
     let mut tiles: Vec<(usize, usize)> = glyphs[..pairs].iter().flat_map(|&g| [g, g]).collect();
     tiles.push(lone);

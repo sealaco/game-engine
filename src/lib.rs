@@ -16,8 +16,10 @@ pub mod half_half;
 pub mod hitori;
 pub mod in_order;
 pub mod kakuro;
+pub mod liftoff;
 pub mod light_toggle;
 pub mod light_up;
+pub mod link_chain;
 pub mod lone_tile;
 pub mod make_24;
 pub mod mini_golf;
@@ -404,6 +406,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "bridges" => bridges::call(call, args),
         "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
         "in_order" => game::serve::<in_order::InOrder>(call, args),
+        "liftoff" => liftoff::call(call, args),
+        "link_chain" => link_chain::call(call, args),
         "lone_tile" => game::serve::<lone_tile::LoneTile>(call, args),
         "number_chain" => game::serve::<number_chain::NumberChain>(call, args),
         "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),

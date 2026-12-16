@@ -7,7 +7,7 @@
 //! The deck is reshuffled when it runs out (from the seed, with the engine's own random numbers:
 //! the order after a reshuffle is not La Promo's).
 
-use crate::game::{Game, Moved, Step, playing, refuse, whole};
+use crate::game::{Game, Moved, Step, playing, refuse, round_half_even, whole};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -258,7 +258,7 @@ impl Game for Triples {
         json!({"found": s.found, "wrong": s.wrong, "hints": s.hints,
                "fastest_ms": gaps.iter().min(),
                "average_ms": (!gaps.is_empty())
-                   .then(|| (gaps.iter().sum::<i64>() as f64 / gaps.len() as f64).round_ties_even() as i64)})
+                   .then(|| round_half_even(gaps.iter().sum::<i64>() as f64 / gaps.len() as f64))})
     }
 }
 

@@ -9,7 +9,7 @@
 //! it was served (never sooner than the path took to show, never later than the tracing time); a
 //! twist's warning, the board turning and a miss's reveal are taken off the clock (`pause_ms`).
 
-use crate::game::{Game, Moved, Step, int_list, playing, refuse, whole};
+use crate::game::{Game, Moved, Step, int_list, playing, refuse, round_half_even, whole};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -214,7 +214,7 @@ impl Settings {
             self.preview_per_line_end_ms as f64,
         );
         let per = a + (b - a) * self.share(index);
-        (self.preview_base_ms as f64 + per * lines.max(1) as f64).round_ties_even() as i64
+        round_half_even(self.preview_base_ms as f64 + per * lines.max(1) as f64)
     }
 
     /// How long a path shows (the screen's clock for it): `steps` is its dot-to-dot lines.
@@ -377,10 +377,10 @@ fn walk(
                 pts[at].0 + (pts[at].0 - pts[prev].0),
                 pts[at].1 + (pts[at].1 - pts[prev].1),
             );
-            options
-                .iter()
-                .copied()
-                .find(|&j| (pts[j].0 - ahead.0).hypot(pts[j].1 - ahead.1) < 1e-6)
+            options.iter().copied().find(|&j| {
+                let (dx, dy) = (pts[j].0 - ahead.0, pts[j].1 - ahead.1);
+                dx * dx + dy * dy < 1e-12
+            })
         });
         let back: Vec<usize> = if revisit {
             options

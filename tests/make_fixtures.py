@@ -11,12 +11,22 @@ import sys
 from pathlib import Path
 
 from app.games import hints as hint_rules
-from app.games.base import MoveError
+import csv
+import dataclasses
+import unicodedata
+
+from app.games.base import MoveError, Verdict
 from app.games.in_order.bank import BankItem, BankSet
 from app.games.in_order.game import InOrder, _round as order_round
 from app.games.in_order.settings import Settings as OrderSettings
 from app.games.flip_arrows.game import DIRS as ARROW_DIRS, FlipArrows, expected as arrow_expected
 from app.games.flip_arrows.settings import Settings as FlipSettings
+from app.games.liftoff import answers as lift_answers
+from app.games.link_chain.chains import BankChain, ChainBank, Compounds, chain_problems, split_words, word_errors
+from app.games.link_chain.game import LinkChain, _content as chain_content, _tiles as chain_tiles
+from app.games.link_chain.settings import ChainDay, Settings as ChainRules
+from app.games.liftoff.game import Liftoff
+from app.games.liftoff.settings import Settings as LiftSettings
 from app.games.lone_tile.game import LoneTile
 from app.games.lone_tile.settings import Settings as LoneSettings
 from app.games.number_chain.game import NumberChain
@@ -285,6 +295,16 @@ def bridges_play() -> list[dict]:
     return cases
 
 
+class _Judge:
+    """The context a move gets: the AI judge's verdict (or none)."""
+
+    def __init__(self, verdict):
+        self._verdict = verdict
+
+    def verdict(self, ask):
+        return self._verdict
+
+
 def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", "score")):
     """Plays a step game through Python's own `move`: `choose(state, n)` gives each move and the
     clock it comes at. Each step records the move, Python's answer (or the code it refused with),
@@ -294,24 +314,33 @@ def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", 
     first = game.public_view(content, state)
     out, over = [], 0
     for n in range(steps):
-        mv, ms = choose(state, n)
+        mv, ms, *rest = choose(state, n)
+        verdict = rest[0] if rest else None
         if isinstance(mv, dict) and "__hint" in mv:  # a hint, as the server gives and records it
-            key = mv["__hint"]
+            key, request = mv["__hint"], {k: v for k, v in mv.items() if k != "__hint"}
             lock = game.hint_lock(content, state, ms)
             if lock is not None and lock.get("code") == "time_up":
                 continue  # a clock rule: the caller's
-            if game.hint_unavailable(content, state, key) is not None or lock is not None:
-                out.append({"hint": key, "ms": ms, "error": True})
+            rec = {"hint": key, "request": request, "ms": ms}
+            try:
+                if game.hint_unavailable(content, state, key) is not None or lock is not None:
+                    raise MoveError("unavailable")
+                hint = game.give_hint(content, state, key, request, None)
+            except MoveError:
+                out.append({**rec, "error": True})
                 continue
-            hint = game.give_hint(content, state, key, {}, None)
             state = hint_rules.recorded(state, {"key": key, "cost": 7, "at_ms": ms, "hint": hint})
             view = game.public_view(content, state)
-            out.append({"hint": key, "ms": ms, "given": hint,
+            out.append({**rec, "given": hint,
                         "view": {k: v for k, v in view.items() if k not in ("score", *drop_view)}})
             continue
         rec = {"move": mv, "ms": ms}
+        if rest:  # Liftoff: the question the judge is asked, and what it says
+            ask = game.judge_ask(content, state, mv)
+            rec["ask"] = dataclasses.asdict(ask) if ask else None
+            rec["verdict"] = dataclasses.asdict(verdict) if verdict else None
         try:
-            res = game.move(content, state, mv, ms, None)
+            res = game.move(content, state, mv, ms, _Judge(verdict))
         except MoveError as e:
             rec["error"] = e.code
             out.append(rec)
@@ -655,6 +684,176 @@ def trace_play() -> list[dict]:
     return cases
 
 
+def liftoff() -> dict:
+    """Liftoff: how a typed answer is found on a prompt's list (names, accents, plurals, a letter
+    off), and whole days played with and without the judge's verdicts."""
+    rng = random.Random(77)
+    listed = lift_answers.prompts()
+    prompts = {p["id"]: p for p in rng.sample(listed, 12)}
+
+    def typos(name):
+        out = [name, name.upper(), name.lower(), f"  {name}  ", f"the {name}", f"le {name}", f"{name}s", f"{name}es", name[:-1], name + "x",
+               name.replace(" ", ""), f"{name}!", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()]
+        if len(name) > 3:
+            i = rng.randrange(len(name) - 1)
+            out += [name[:i] + name[i + 1] + name[i] + name[i + 2:], name[:i] + "q" + name[i + 1:], name[:i] + name[i + 1:], name[:i] + "z" + name[i:]]
+        return out
+
+    finds = []
+    for pid, prompt in prompts.items():
+        for answer in prompt["answers"]:
+            names = [answer["en"], *answer["fr"], *answer["aka"]]
+            for name in rng.sample(names, min(2, len(names))):
+                for typed in typos(name):
+                    finds.append({"prompt": pid, "typed": typed, "index": lift_answers.find(pid, typed)})
+        for typed in ["", " ", "???", "the", "a b c", "zzzzzzzz", "x" * 70, "ça"]:
+            finds.append({"prompt": pid, "typed": typed, "index": lift_answers.find(pid, typed)})
+    hits = [f for f in finds if f["index"] is not None]
+    finds = [f for f in finds if f["index"] is None] + rng.sample(hits, min(len(hits), 3500))
+    norms = ["Crème brûlée", "L'Éléphant", "The  Ocean!", "Ça va?", "İstanbul", "ǅ", "ﬁsh", "Ｔｏｋｙｏ", "Æsir", "straße", "Ørsted",
+             "Łódź", "the", "an apple", "an  ", "A-1", "l'eau", "Al-Mina", "El Salvador", "Sao Tomé & Príncipe", "Zürich", "Đà Nẵng",
+             "ñandú", "naïve café", "ǆ", "½", "x²", "Ǳ", "Ὀδυσσεύς", "日本", "مرحبا", "Lac Léman", "Dr. Who?", "UN", "une idée"]
+    norms += [n for p in prompts.values() for a in p["answers"][:6] for n in (a["en"], *a["fr"], *a["aka"])]
+    norms = [{"text": t, "norm": lift_answers.norm(t)} for t in norms]
+
+    plays = []
+    for seed in range(20):
+        rng = random.Random(4000 + seed)
+        rounds, clock = 3 + seed % 5, (10, 20, 45, 60)[seed % 4]
+        game = Liftoff(LiftSettings(rounds=rounds, clock_s=clock))
+        ids = rng.sample(list(prompts), rounds) if rounds <= len(prompts) else list(prompts)[:rounds]
+        content = {"day": 1, "prompts": ids}
+        window, now = clock * 1000, [0]
+
+        def choose(state, n):
+            at = min(state["at"], rounds - 1)
+            prompt = prompts[ids[at]]
+            r = rng.random()
+            if state["revealing"]:
+                now[0] = (state["answered_ms"] or 0) + rng.choice([400, 2500, 40000])
+                if r < 0.85:
+                    return {"type": "next"}, now[0]
+                return {"index": at, "answer": "anything"}, now[0]
+            inside = state["shown_ms"] + rng.randint(300, window - 1500)
+            known = rng.choice(prompt["answers"])
+            name = rng.choice(typos(rng.choice([known["en"], *known["fr"], *known["aka"]])))
+            verdicts = [None, Verdict(False), Verdict(True, "jet"), Verdict(True, "satellite", "x"), Verdict(True, "space"),
+                        Verdict(True), Verdict(True, "balloon", rng.choice(prompt["answers"])["en"]),
+                        Verdict(True, "paper_plane", known["en"]), Verdict(True, "stratosphere", "no such answer")]
+            if r < 0.5:
+                now[0] = inside
+                return {"index": at, "answer": name}, now[0], rng.choice(verdicts)
+            if r < 0.68:
+                now[0] = inside
+                return {"index": at, "answer": rng.choice(["Zorblax", "xx yy", "Mount Nothing", "a" * 59, "Fiji Islands 2"])}, now[0], rng.choice(verdicts)
+            if r < 0.76:
+                now[0] = state["shown_ms"] + window + rng.choice([-1500, -1001, -999, 0, 1000, 1500, 1501, 3000])
+                return {"index": at, "timeout": True}, now[0]
+            if r < 0.82:
+                now[0] = state["shown_ms"] + window + rng.choice([1400, 1501, 2000, 40000])
+                return {"index": at, "answer": name}, now[0], rng.choice(verdicts)
+            now[0] = inside
+            return rng.choice([{"index": at + 1, "answer": name}, {"index": at, "answer": ""}, {"index": at, "answer": "  "},
+                               {"index": at, "answer": "b" * 61}, {"index": at, "answer": 5}, {"index": at}, {}, None,
+                               {"index": "0", "answer": name}, {"type": "skip"}]), now[0], rng.choice(verdicts)
+
+        played, final = _drive(game, content, choose, 120)
+        played = _strip(played, ("points", "score", "km", "band"))
+        reveal = _strip(game.reveal(content, final), ("points", "score", "km", "band"))
+        answers = [{k: a[k] for k in ("index", "result", "tier", "ms")} for a in final["answers"]]
+        plays.append({"puzzle": {"day": 1, "prompts": [prompts[i] for i in ids], "clock_s": clock},
+                      "answers": answers, "reveal": {"prompts": reveal["prompts"]}, **played})
+    return {"prompts": list(prompts.values()), "finds": finds, "norms": norms, "plays": plays}
+
+
+def _chain_rows() -> tuple[Compounds, list[tuple[list[str], list[str | None]]], list[list[str]]]:
+    pairs = [(r["first"], r["second"]) for r in csv.DictReader(open("scripts/data/link_compounds.csv", encoding="utf-8"))]
+    chains = []
+    for r in csv.DictReader(open("scripts/data/link_chains.csv", encoding="utf-8")):
+        clues = [c or None for c in (r["clues"] or "").split("|")]
+        chains.append((split_words(r["words"]), clues))
+    return Compounds.of(pairs), chains, [list(p) for p in pairs]
+
+
+def link_chain() -> dict:
+    """Link Chain: which chains can't be played (the compound list, a word that fits twice), the tiles
+    a day's chain is made with, and whole games through Python's own `move` and hints."""
+    compounds, chains, pairs = _chain_rows()
+    rng = random.Random(5150)
+    candidates = [words for words, _ in chains]
+    for words in rng.sample(candidates, 120):  # a word swapped, or the chain cut or stretched: often no longer a chain
+        swapped = list(words)
+        swapped[rng.randrange(len(words))] = rng.choice(rng.choice(candidates))
+        candidates.append(swapped)
+        candidates.append(words[: rng.randint(2, len(words))])
+    candidates += [["A"], ["CROSS", "WIND"], ["CROSS", "WIND", "MILL", "STONE", "AGE", "LONG", "TIME", "OUT", "BACK"],
+                   ["CROSS", "W1ND", "MILL"], ["CROSS", "WINDOWSILLS", "MILL"], ["cross", "wind", "mill"], ["", "WIND", "MILL"]]
+    problems = []
+    for words in candidates:
+        why = word_errors(words) or [p.message for p in chain_problems(words, compounds)]
+        problems.append({"words": words, "why": why})
+
+    # the playable chains, one of each size and then more, with a row each
+    playable = [(w, c) for w, c in chains if not chain_problems(w, compounds)]
+    made, plays = [], []
+    for k, (words, clues) in enumerate(rng.sample(playable, 60)):
+        links = len(words) - 2
+        mode = ("tiles", "tiles", "keys")[k % 3]
+        row = ChainDay(links=links, mode=mode, decoys=k % 5, first_letter=k % 4 == 1, fast_s=60)
+        chain = BankChain(f"c{k}", tuple(words), "everyday", tuple(clues))
+        bank = ChainBank((chain,), compounds)
+        tiles = chain_tiles(random.Random(k), chain, row, bank)
+        if tiles is None:
+            continue
+        content = chain_content(chain, row, tiles, "auto")
+        made.append({"content": {"id": chain.id, "words": words, "clues": clues,
+                                 "row": {"links": links, "mode": mode, "decoys": row.decoys, "first_letter": row.first_letter}},
+                     "python": content})
+        if len(plays) >= 30:
+            continue
+        rules = {"order": ("top", "any")[k % 2], "show_compound": k % 3 != 2, "passes": k % 4, "wrong_per_link": (0, 1, 3, 5)[k % 4]}
+        game = LinkChain(ChainRules(**rules))
+        clock = [0]
+
+        def choose(state, n, words=words, content=content, game=game, k=k):
+            can = game.can_solve(state) or [0]
+            clock[0] += rng.randint(500, 9000)
+            i = rng.choice(can) if rng.random() < 0.6 else min(can[0], len(content["tiles"]) - 1)
+            word = words[i + 1]
+            tiles_here = list(content["tiles"][i]) or [rng.choice("ABCDEFGHIKLMNOPRSTUWY") for _ in word]
+            shuffled = rng.sample(tiles_here, len(tiles_here))
+            near = "".join(shuffled[: len(word)])
+            if len(near) < len(word):
+                near += "".join(rng.choice("ABCDEFGHIKLMNOPRSTUWY") for _ in range(len(word) - len(near)))
+            ask = {"word": i} if rng.random() < 0.5 else {}
+            r = rng.random()
+            if r < 0.30:
+                return {**ask, "guess": rng.choice([word, word.lower(), f" {word} "])}, clock[0]
+            if r < 0.50:
+                return {**ask, "guess": near}, clock[0]
+            if r < 0.58:
+                return {**ask, "guess": rng.choice(["", "A", word + "S", "12", 5, None, "é" * len(word), word[:-1] + "1"])}, clock[0]
+            if r < 0.64:
+                return {**ask, "action": "pass"}, clock[0]
+            if r < 0.68:
+                return {**ask, "action": rng.choice(["guess", "skip", None, 5]), "guess": near}, clock[0]
+            if r < 0.80:
+                return {"__hint": rng.choice(["first_letter", "remove_decoys", "clue"]), **ask}, clock[0]
+            if r < 0.84:
+                return {"word": rng.choice([-1, 99, "0", True, links]), "guess": word}, clock[0]
+            if r < 0.88:
+                return rng.choice([{}, None, {"guess": near, "word": None}]), clock[0]
+            return {**ask, "guess": near}, clock[0]
+
+        played, final = _drive(game, content, choose, 90, drop_response=("points", "score", "hints", "cost"))
+        facts = {"links": links, "found": sum(o == "found" for o in final["outcomes"]),
+                 "passed": sum(o == "passed" for o in final["outcomes"]), "auto_passed": sum(o == "auto" for o in final["outcomes"]),
+                 "wrong": sum(final["wrong"]), "passes": final["passes"], "done_ms": final["done_ms"],
+                 "hints": len(final.get("hints") or [])}
+        plays.append({"puzzle": {**content, **rules}, "facts": facts, "reveal": game.reveal(content, final), **played})
+    return {"compounds": pairs, "problems": problems, "made": made, "plays": plays}
+
+
 def cage_maths() -> list[dict]:
     cases = []
     for seed in range(16):
@@ -875,6 +1074,8 @@ WRITERS = {
     "number_chain_play": number_chain_play,
     "triples_play": triples_play,
     "in_order": in_order,
+    "liftoff": liftoff,
+    "link_chain": link_chain,
     "trace_play": trace_play,
     "cage_maths": cage_maths,
     "safe_sweep": safe_sweep,
