@@ -21,7 +21,9 @@ wrong argument, a puzzle that doesn't hold together) is `{"error": "…"}`.
 | `<game>.hint {puzzle, state, key, …}` | Where a game has hints: `{state, hint}` with the hint recorded in the state, or `{error}`. What a hint costs, when it unlocks and how many are allowed stay the caller's. | `give_hint` |
 
 A game offers the calls its La Promo version has (a call a game doesn't offer is "no function").
-Mossgrid's conveniences stay beside them: `level`, `daily`, `stars`.
+Mossgrid's conveniences stay beside them: `level`, `daily`, `stars`. A game may add a call of its own
+where its La Promo version needs one the table doesn't name (`liftoff.ask`, the question for the
+AI judge; `link_chain.problems`, why a chain can't play): `STATUS.md` says which.
 
 ### Step games and submit games
 - **Step** (La Promo `Mode.steps`): the state grows through `move`; `result` reads it.
