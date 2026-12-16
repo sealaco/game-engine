@@ -1989,3 +1989,551 @@ export const wordSearch = {
   reveal: (puzzle: WordSearchPuzzle, state: WordSearchState) =>
     call<{ theme: string; words: { word: string; a: number; b: number; bonus: boolean; found: boolean }[] }>('word_search.reveal', { puzzle, state }),
 }
+
+// ---------------------------------------------------------------- the speed and memory games
+// Time comes in as `elapsedMs` (the caller's clock, less the `pause_ms` of the moves before); the
+// engine never reads one. A negative `pause_ms` puts time on the clock (Anagram Rush's skip).
+
+/** Why a hint can't be taken now (CONTRACT.md, "Beyond play"): the game's own codes, or `max`. */
+export interface HintWhy {
+  code: string
+  [key: string]: unknown
+}
+
+/** `<game>.hints`: which of a game's hints can be taken now. */
+export interface HintsNow {
+  /** The try being played (1 where a game has none). */
+  try: number
+  /** The game's own reason no hint can be given yet. */
+  lock: HintWhy | null
+  /** The hints the state holds. */
+  given: number
+  hints: { key: string; state: 'available' | 'used' | 'locked'; why: HintWhy | null }[]
+}
+
+/** `<game>.timing`: the least a person takes (0: no floor) and what was quicker than a person plays: `{kind: what was seen}`. */
+export interface Timing {
+  min_time_ms: number
+  fast_play: Record<string, string>
+}
+
+/** One `issues` entry: what is wrong with a day's puzzle now. */
+export interface Issue {
+  code: string
+  level: 'bad' | 'warn' | 'info'
+  message: string
+  field: string | null
+}
+
+export interface AnagramRushPuzzle {
+  decks: Record<string, { word: string; tiles: string[]; anagrams: string[] }[]>
+  draws: number[]
+  time_limit_s: number
+  min_len: number
+  max_len: number
+  increasing: boolean
+  skip_s: number
+}
+
+export interface AnagramRushWord {
+  index: number
+  word: string
+  result: 'solved' | 'skipped'
+  guess: string | null
+}
+
+export interface AnagramRushState {
+  at: number
+  taken: Record<string, number>
+  solved: number
+  letters: number
+  log: AnagramRushWord[]
+  finished: boolean
+  word: [number, number]
+  word_at: number
+  hints: { key: string; hint: { index: number; letter: string } }[]
+}
+
+export interface AnagramRushView {
+  index: number
+  length: number
+  tiles: string[]
+  first: string | null
+}
+
+export const anagramRush = {
+  /** `content`: `answers` (the everyday words a day draws from) and `valid` (every word a guess may be), lower case a-z, by length: `{"5": [...]}`. */
+  make: (
+    seed: number,
+    content: { answers: Record<string, string[]>; valid: Record<string, string[]> },
+    settings: { time_limit_s?: number; min_len?: number; max_len?: number; increasing?: boolean; skip_s?: number } = {},
+  ) => call<AnagramRushPuzzle>('anagram_rush.make', { seed, settings, content }),
+  start: (puzzle: AnagramRushPuzzle) => call<AnagramRushState>('anagram_rush.start', { puzzle }),
+  view: (puzzle: AnagramRushPuzzle, state: AnagramRushState) =>
+    call<{ word: AnagramRushView | null; solved: number; skipped: number; letters: number; finished: boolean }>('anagram_rush.view', { puzzle, state }),
+  /** `{index, guess}` or `{index, skip: true}`; a skip's `pause_ms` is negative: its seconds go on the clock. */
+  move: (puzzle: AnagramRushPuzzle, state: AnagramRushState, move: { index: number; guess?: string; skip?: boolean }, elapsedMs: number) =>
+    call<Moved<AnagramRushState, { result?: 'solved' | 'skipped'; answer?: string; guess?: string; letters: number; next?: AnagramRushView | null; time_up?: boolean; index?: number }> | Refused>(
+      'anagram_rush.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** `first_letter`, once a word; what it costs and how many a run may take are the caller's. */
+  hint: (puzzle: AnagramRushPuzzle, state: AnagramRushState, index?: number) =>
+    call<{ state: AnagramRushState; hint: { index: number; letter: string } } | Refused>('anagram_rush.hint', { puzzle, state, key: 'first_letter', index }),
+  /** Which hints can be taken now; `max` is the caller's most. */
+  hints: (puzzle: AnagramRushPuzzle, state: AnagramRushState, max?: number) => call<HintsNow>('anagram_rush.hints', { puzzle, state, max }),
+  result: (puzzle: AnagramRushPuzzle, state: AnagramRushState) =>
+    call<{ solved: number; skipped: number; letters: number; words: AnagramRushWord[]; hints: number }>('anagram_rush.result', { puzzle, state }),
+  reveal: (puzzle: AnagramRushPuzzle, state: AnagramRushState) =>
+    call<{ words: { word: string; result: 'solved' | 'skipped' | 'open'; guess: string | null }[] }>('anagram_rush.reveal', { puzzle, state }),
+}
+
+export interface BacSprintQuestion {
+  subject: 'math' | 'science' | 'geo' | 'vocab'
+  key: string
+  prompt: string
+  options: string[]
+  /** The right option's place. */
+  answer: number
+}
+
+export interface BacSprintPuzzle {
+  questions: BacSprintQuestion[]
+  time_limit_s: number
+}
+
+export interface BacSprintAnswered {
+  index: number
+  choice: number
+  right: boolean
+  ms: number
+}
+
+export interface BacSprintState {
+  at: number
+  shown_ms: number
+  log: BacSprintAnswered[]
+  finished: boolean
+}
+
+export interface BacSprintBanks {
+  elements?: [string, string, number, boolean][]
+  units?: [string, string, string][]
+  easy_capitals?: string[]
+  vocab?: [string, string][]
+  false_friends?: [string, string, string][]
+  countries?: { name: string; capital: string; continent: string; mena: boolean; quiz: boolean }[]
+}
+
+export const bacSprint = {
+  /** `content`: the banks of the subjects that are on (the maths needs none), or `{questions}`: a day's questions made elsewhere, played as they are. */
+  make: (
+    seed: number,
+    content: BacSprintBanks | { questions: BacSprintQuestion[] } = {},
+    settings: { time_limit_s?: number; math?: boolean; science?: boolean; geo?: boolean; vocab?: boolean; level?: 'easy' | 'medium' | 'hard'; choices?: number } = {},
+  ) => call<BacSprintPuzzle>('bac_sprint.make', { seed, settings, content }),
+  start: (puzzle: BacSprintPuzzle) => call<BacSprintState>('bac_sprint.start', { puzzle }),
+  view: (puzzle: BacSprintPuzzle, state: BacSprintState) =>
+    call<{ question: { index: number; subject: string; prompt: string; options: string[]; shown_ms: number } | null; right: number; wrong: number; finished: boolean }>(
+      'bac_sprint.view', { puzzle, state }),
+  move: (puzzle: BacSprintPuzzle, state: BacSprintState, move: { index: number; choice: number }, elapsedMs: number) =>
+    call<Moved<BacSprintState, { question: Record<string, unknown> | null; right: number; wrong: number; finished: boolean; answered?: { index: number; right: boolean; correct_choice: number }; time_up?: boolean }> | Refused>(
+      'bac_sprint.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** What was quicker than a person plays, from a finished game's state (none: `{min_time_ms: 0, fast_play: {}}`). */
+  timing: (puzzle: BacSprintPuzzle, state?: BacSprintState) => call<Timing>('bac_sprint.timing', { puzzle, state }),
+  /** One player's own copy of the day: the options of each question in an order of their own. */
+  copy: (puzzle: BacSprintPuzzle, seed: number) => call<BacSprintPuzzle>('bac_sprint.copy', { puzzle, seed }),
+  result: (puzzle: BacSprintPuzzle, state: BacSprintState) =>
+    call<{ right: number; wrong: number; answered: number; questions: number; log: BacSprintAnswered[] }>('bac_sprint.result', { puzzle, state }),
+  reveal: (puzzle: BacSprintPuzzle, state: BacSprintState) =>
+    call<{ questions: { prompt: string; answer: string; given: string; right: boolean }[] }>('bac_sprint.reveal', { puzzle, state }),
+}
+
+export interface MemoryLaneLevel {
+  tiles: number
+  word: string | null
+  meaning: string | null
+  /** A layout a life: the cells of the tiles, tile 1 first. */
+  layouts: number[][]
+  look_ms: number | null
+}
+
+export interface MemoryLanePuzzle {
+  cols: number
+  rows: number
+  mode: 'num' | 'down' | 'word'
+  levels: MemoryLaneLevel[]
+  end: Record<string, unknown> | null
+  time_limit_s: number
+  lives: number
+  after_wrong: 'same' | 'back'
+  hide_mode: 'tap' | 'timer'
+}
+
+export interface MemoryLaneState {
+  level: number
+  layout: number
+  served: number[]
+  shown_ms: number
+  taken: number[]
+  cleared: number
+  lives_lost: number
+  wrong_taps: number
+  between: { result: 'cleared' | 'wrong'; level: number; cell: number | null; next: number; at_ms: number } | null
+  first_tap_ms: number | null
+  first_tap_n: number
+  log: { level: number; layout: number; result: string; ms: number; tiles: number; look_ms: number | null; gap_taps: number; gap_ms: number | null }[]
+  finished: boolean
+  end: 'cleared' | 'lives' | 'time' | null
+  hints: { key: string; hint: Record<string, unknown> }[]
+}
+
+export const memoryLane = {
+  /** `content` (optional): `{mode, words: [{word, meaning}], end}`: what the tiles show (`num`, `down` or `word`), the words a word day picks from and the day's end message. */
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; start_tiles?: number; max_tiles?: number; lives?: number; after_wrong?: 'same' | 'back'; grid_cols?: number; grid_rows?: number; hide_mode?: 'tap' | 'timer'; look_s_per_tile?: number } = {},
+    content: { mode?: 'num' | 'down' | 'word'; words?: { word: string; meaning?: string | null }[]; end?: Record<string, unknown> | null } = {},
+  ) => call<MemoryLanePuzzle>('chimp_test.make', { seed, settings, content }),
+  start: (puzzle: MemoryLanePuzzle) => call<MemoryLaneState>('chimp_test.start', { puzzle }),
+  view: (puzzle: MemoryLanePuzzle, state: MemoryLaneState) => call<Record<string, unknown>>('chimp_test.view', { puzzle, state }),
+  /** `{type: 'taps', level, layout, taps}` (a batch of cells) or `{type: 'next'}` (its `pause_ms` is the level's end showing, up to 10 s). */
+  move: (puzzle: MemoryLanePuzzle, state: MemoryLaneState, move: { type: 'taps'; level: number; layout: number; taps: number[] } | { type: 'next' }, elapsedMs: number) =>
+    call<Moved<MemoryLaneState, Record<string, unknown>> | Refused>('chimp_test.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** `peek` or `next_tile`, once the tiles are hidden (`elapsedMs` says when, for a layout that hides after a look). */
+  hint: (puzzle: MemoryLanePuzzle, state: MemoryLaneState, key: 'peek' | 'next_tile', elapsedMs: number) =>
+    call<{ state: MemoryLaneState; hint: Record<string, unknown> } | Refused>('chimp_test.hint', { puzzle, state, key, elapsed_ms: elapsedMs }),
+  /** Which hints can be taken now (`elapsedMs` says when, for a layout that hides after a look); `max` is the caller's most. */
+  hints: (puzzle: MemoryLanePuzzle, state: MemoryLaneState, elapsedMs: number, max?: number) =>
+    call<HintsNow>('chimp_test.hints', { puzzle, state, elapsed_ms: elapsedMs, max }),
+  timing: (puzzle: MemoryLanePuzzle, state?: MemoryLaneState) => call<Timing>('chimp_test.timing', { puzzle, state }),
+  /** The day checked against the words as they are now: `content.words` and `content.end`, the end message built now (compared with the day's). */
+  issues: (puzzle: MemoryLanePuzzle, content: { words: { word: string; meaning?: string | null }[]; end?: Record<string, unknown> | null }) =>
+    call<Issue[]>('chimp_test.issues', { puzzle, content }),
+  result: (puzzle: MemoryLanePuzzle, state: MemoryLaneState) =>
+    call<{ cleared: number; levels: number; tiles: number; all_cleared: boolean; lives_lost: number; wrong_taps: number; end: string | null; log: MemoryLaneState['log']; hints: number }>('chimp_test.result', { puzzle, state }),
+  reveal: (puzzle: MemoryLanePuzzle, state: MemoryLaneState) => call<Record<string, unknown>>('chimp_test.reveal', { puzzle, state }),
+}
+
+export interface ColorClashCard {
+  word: number
+  ink: number
+  rule: 'ink' | 'word'
+  order: number[]
+  label_ink: number[]
+}
+
+export interface ColorClashPuzzle {
+  cards: ColorClashCard[]
+  time_limit_s: number
+  colors: number
+  rule: 'ink' | 'word' | 'switch'
+  buttons: 'swatch' | 'names' | 'tricky'
+  speed_up: 'off' | 'gentle' | 'steep'
+  penalty: 'none' | 'time' | 'points' | 'both'
+}
+
+export interface ColorClashState {
+  at: number
+  right: number
+  wrong: number
+  timeouts: number
+  streak: number
+  best_streak: number
+  penalty_ms: number
+  last_ms: number
+  log: [number, 0 | 1][]
+  finished: boolean
+  end: 'cards' | 'time' | null
+}
+
+export const colorClash = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; colors?: number; rule?: 'ink' | 'word' | 'switch'; buttons?: 'swatch' | 'names' | 'tricky'; congruent?: number; speed_up?: 'off' | 'gentle' | 'steep'; shuffle_buttons?: boolean; penalty?: 'none' | 'time' | 'points' | 'both' } = {},
+  ) => call<ColorClashPuzzle>('color_clash.make', { seed, settings }),
+  start: (puzzle: ColorClashPuzzle) => call<ColorClashState>('color_clash.start', { puzzle }),
+  view: (puzzle: ColorClashPuzzle, state: ColorClashState) =>
+    call<{ colors: number; rule: string; buttons: string; cost_ms: number; at: number; cards: (ColorClashCard & { index: number; limit_ms: number | null })[]; right: number; wrong: number; streak: number; best_streak: number; timeouts: number; taken_ms: number; finished: boolean }>(
+      'color_clash.view', { puzzle, state }),
+  /** `{index, answer}` (`answer` null: the card's own time ran out) or `{index, action: 'ready'}`. A wrong answer's 2 s are in `state.penalty_ms`: the game's clock is the limit less it. */
+  move: (puzzle: ColorClashPuzzle, state: ColorClashState, move: { index: number; answer?: number | null; action?: 'ready' }, elapsedMs: number) =>
+    call<Moved<ColorClashState, { index: number; result?: 'right' | 'slow' | 'wrong'; answer?: number; penalty_ms?: number; right?: number; wrong?: number; next?: Record<string, unknown> | null; end?: string; ready?: boolean; time_up?: boolean }> | Refused>(
+      'color_clash.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  timing: (puzzle: ColorClashPuzzle, state?: ColorClashState) => call<Timing>('color_clash.timing', { puzzle, state }),
+  result: (puzzle: ColorClashPuzzle, state: ColorClashState) =>
+    call<{ right: number; wrong: number; answers: number; timeouts: number; best_streak: number; penalty_ms: number; end: string | null; log: [number, 0 | 1][] }>('color_clash.result', { puzzle, state }),
+  reveal: (puzzle: ColorClashPuzzle, state: ColorClashState) =>
+    call<{ right: number; wrong: number; timeouts: number; best_streak: number; penalty_ms: number }>('color_clash.reveal', { puzzle, state }),
+}
+
+export interface GoNoGoShape {
+  shape: string
+  color: string
+  x: number
+  y: number
+}
+
+export interface GoNoGoPuzzle {
+  trials: { go: boolean; shapes: GoNoGoShape[]; delay: number }[]
+  time_limit_s: number
+  display_ms: number
+  decoys: 'easy' | 'shapes' | 'tricky'
+  random_pos: boolean
+}
+
+export interface GoNoGoState {
+  at: number
+  served_at: number | null
+  lead_ms: number
+  hits: number
+  misses: number
+  stops: number
+  commissions: number
+  early: number
+  /** `[clock, result, the server's reaction, the reaction its speed points use]`. */
+  log: [number, 'hit' | 'miss' | 'stop' | 'commission', number, number][]
+  finished: boolean
+  end: 'trials' | 'time' | null
+}
+
+export const goNoGo = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; trials?: number; nogo_share?: number; min_delay?: number; max_delay?: number; display_ms?: number; decoys?: 'easy' | 'shapes' | 'tricky'; random_pos?: boolean; double_share?: number } = {},
+  ) => call<GoNoGoPuzzle>('go_no_go.make', { seed, settings }),
+  start: (puzzle: GoNoGoPuzzle) => call<GoNoGoState>('go_no_go.start', { puzzle }),
+  view: (puzzle: GoNoGoPuzzle, state: GoNoGoState) => call<Record<string, unknown>>('go_no_go.view', { puzzle, state }),
+  /** `ready` (re)starts the trial, `early` a tap in its wait, `tap` a tap while its shapes show (`target`: the shape tapped, null beside them; `rt`: the phone's reaction), `hold` no tap until they went. */
+  move: (puzzle: GoNoGoPuzzle, state: GoNoGoState, move: { index: number; action: 'ready' | 'early' | 'tap' | 'hold'; target?: number | null; rt?: number }, elapsedMs: number) =>
+    call<Moved<GoNoGoState, { index: number; result?: 'ready' | 'early' | 'hit' | 'miss' | 'stop' | 'commission'; next?: Record<string, unknown> | null; lead_ms?: number; streak?: number; end?: string; time_up?: boolean }> | Refused>(
+      'go_no_go.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  timing: (puzzle: GoNoGoPuzzle, state?: GoNoGoState) => call<Timing>('go_no_go.timing', { puzzle, state }),
+  /** `runs` are the lengths of the runs of right answers (a streak pays from the settings' nth), `hit_rts` each hit's reaction. */
+  result: (puzzle: GoNoGoPuzzle, state: GoNoGoState) =>
+    call<{ hits: number; misses: number; stops: number; commissions: number; early: number; trials: number; go_trials: number; nogo_trials: number; best_streak: number; runs: number[]; hit_rts: number[]; log: GoNoGoState['log']; end: string | null }>('go_no_go.result', { puzzle, state }),
+  reveal: (puzzle: GoNoGoPuzzle, state: GoNoGoState) => call<Record<string, unknown>>('go_no_go.reveal', { puzzle, state }),
+}
+
+export interface KeepTrackPuzzle {
+  board: number
+  radius: number
+  frame_ms: number
+  reveal_ms: number
+  rounds: { targets: number[]; speed: number; look_ms: number; move_ms: number; paths: [number, number][][] }[]
+  time_limit_s: number
+}
+
+export interface KeepTrackState {
+  round: number
+  shown_ms: number
+  results: { picks: number[]; hits: number; ms: number }[]
+  finished: boolean
+  end: 'rounds' | 'time' | null
+}
+
+export const keepTrack = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; look_s?: number; rounds?: { balls: number; targets: number; speed: number; seconds: number }[] } = {},
+  ) => call<KeepTrackPuzzle>('keep_track.make', { seed, settings }),
+  start: (puzzle: KeepTrackPuzzle) => call<KeepTrackState>('keep_track.start', { puzzle }),
+  view: (puzzle: KeepTrackPuzzle, state: KeepTrackState) => call<Record<string, unknown>>('keep_track.view', { puzzle, state }),
+  /** `{round, picks}`: as many balls as the round lit. The round's wait (its look and motion, and the result before it) comes off the clock: `pause_ms`. */
+  move: (puzzle: KeepTrackPuzzle, state: KeepTrackState, move: { round: number; picks: number[] }, elapsedMs: number) =>
+    call<Moved<KeepTrackState, { round: number; picks?: number[]; targets?: number[]; hits?: number; next?: Record<string, unknown>; end?: string; time_up?: boolean }> | Refused>(
+      'keep_track.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** How much of the round on screen's wait has gone by at `elapsedMs` (the clock less what the moves already took off) and the time played. */
+  waits: (puzzle: KeepTrackPuzzle, state: KeepTrackState, elapsedMs: number) =>
+    call<{ waiting_ms: number; played_ms: number }>('keep_track.waits', { puzzle, state, elapsed_ms: elapsedMs }),
+  result: (puzzle: KeepTrackPuzzle, state: KeepTrackState) =>
+    call<{ rounds: number; played: number; lit: number; hits: number; results: KeepTrackState['results']; end: string | null }>('keep_track.result', { puzzle, state }),
+  reveal: (puzzle: KeepTrackPuzzle, state: KeepTrackState) =>
+    call<{ rounds: { targets: number[]; picks: number[]; hits: number }[] }>('keep_track.reveal', { puzzle, state }),
+}
+
+export interface MathSprintStep {
+  to: number
+  ops: ('+' | '−' | '×' | '÷')[]
+  lo: number
+  hi: number
+  mul: number
+  fast_window_s: number
+}
+
+export interface MathSprintQuestion {
+  a: number
+  op: string
+  b: number
+  answer: number
+  step: number
+}
+
+export interface MathSprintPuzzle {
+  steps: MathSprintStep[]
+  questions?: MathSprintQuestion[]
+  /** With the tracks split: a round for each of GS, LS, ES and LH. */
+  tracks?: Record<string, MathSprintQuestion[]>
+  time_limit_s: number
+  after_wrong: 'next' | 'retry'
+  allow_skip: boolean
+}
+
+export interface MathSprintState {
+  /** Which round a player has (with the tracks split; set it to the student's before the first move). */
+  track: string | null
+  at: number
+  shown_ms: number
+  tries: number
+  log: { index: number; given: number | null; result: 'right' | 'wrong' | 'skipped'; ms: number }[]
+  finished: boolean
+  end_ms: number | null
+}
+
+export const mathSprint = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; question_count?: number; after_wrong?: 'next' | 'retry'; allow_skip?: boolean; steps?: MathSprintStep[]; tracks_split?: boolean } = {},
+  ) => call<MathSprintPuzzle>('math_sprint.make', { seed, settings }),
+  start: (puzzle: MathSprintPuzzle) => call<MathSprintState>('math_sprint.start', { puzzle }),
+  view: (puzzle: MathSprintPuzzle, state: MathSprintState) => call<Record<string, unknown>>('math_sprint.view', { puzzle, state }),
+  /** `{index, answer}` (a number, or text of digits) or `{index, skip: true}`; an empty answer changes nothing (`ignored`). */
+  move: (puzzle: MathSprintPuzzle, state: MathSprintState, move: { index: number; answer?: number | string | null; skip?: boolean }, elapsedMs: number) =>
+    call<Moved<MathSprintState, Record<string, unknown>> | Refused>('math_sprint.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  timing: (puzzle: MathSprintPuzzle, state?: MathSprintState) => call<Timing>('math_sprint.timing', { puzzle, state }),
+  /** Questions that come twice in a round (a step too small for its questions). */
+  issues: (puzzle: MathSprintPuzzle) => call<Issue[]>('math_sprint.issues', { puzzle }),
+  /** `seconds_left`: the whole seconds left when every question was over before the clock (a round counted as taking 800 ms a question at least), else null. */
+  result: (puzzle: MathSprintPuzzle, state: MathSprintState) =>
+    call<{ right: number; wrong: number; skipped: number; done: number; count: number; answers: MathSprintState['log']; end_ms: number | null; seconds_left: number | null }>('math_sprint.result', { puzzle, state }),
+  reveal: (puzzle: MathSprintPuzzle, state: MathSprintState) =>
+    call<{ questions: { index: number; a: number; op: string; b: number; answer: number }[] }>('math_sprint.reveal', { puzzle, state }),
+}
+
+export interface NBackPuzzle {
+  pos: number[]
+  let: string[]
+  n: number
+  trials: number
+  interval: number
+  /** How long a stimulus stays (never the whole interval). */
+  show_ms: number
+  stimuli: 'position' | 'letter' | 'dual'
+  feedback: boolean
+  time_limit_s: number
+}
+
+export interface NBackState {
+  at: number
+  served_at: number | null
+  lead_ms: number
+  tally: Record<string, { hits: number; misses: number; fa: number; cr: number }>
+  log: [number, boolean, boolean][]
+  finished: boolean
+  end: 'trials' | 'time' | null
+}
+
+export const nBack = {
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; n?: number; trials?: number; interval?: number; show_ms?: number; stimuli?: 'position' | 'letter' | 'dual'; match_share?: number; lures?: boolean; feedback?: boolean } = {},
+  ) => call<NBackPuzzle>('n_back.make', { seed, settings }),
+  start: (puzzle: NBackPuzzle) => call<NBackState>('n_back.start', { puzzle }),
+  view: (puzzle: NBackPuzzle, state: NBackState) => call<Record<string, unknown>>('n_back.view', { puzzle, state }),
+  /** `{index, action: 'ready'}` starts the stimulus on screen; `{index, pos, let}` ends it with its presses once its interval is over. */
+  move: (puzzle: NBackPuzzle, state: NBackState, move: { index: number; action?: 'ready'; pos?: boolean; let?: boolean }, elapsedMs: number) =>
+    call<Moved<NBackState, { index: number; verdicts?: Record<string, 'hits' | 'misses' | 'fa' | 'cr'>; next?: Record<string, unknown> | null; lead_ms?: number; end?: string; time_up?: boolean }> | Refused>(
+      'n_back.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  result: (puzzle: NBackPuzzle, state: NBackState) =>
+    call<{ n: number; trials: number; answered: number; channels: { channel: 'pos' | 'let'; hits: number; misses: number; false_alarms: number; correct_rejections: number; matches: number; non_matches: number }[]; end: string | null; log: NBackState['log'] }>('n_back.result', { puzzle, state }),
+  reveal: (puzzle: NBackPuzzle, state: NBackState) => call<Record<string, unknown>>('n_back.reveal', { puzzle, state }),
+}
+
+export interface NumberRecallPuzzle {
+  cards: { name: string; role: string; number: string; show_ms: number }[]
+  time_limit_s: number
+}
+
+export interface NumberRecallState {
+  at: number
+  showing: boolean
+  shown_ms: number | null
+  answered_ms: number | null
+  log: { card: number; typed: string; number: string; right: number; ms: number }[]
+  finished: boolean
+  end: 'done' | 'time' | null
+}
+
+export const numberRecall = {
+  /** `content` (optional): `{first, last, roles}`, the names and trades the contacts are made of. */
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; cards?: number[]; show_s_base?: number; show_s_per_digit?: number } = {},
+    content: { first?: string[]; last?: string[]; roles?: string[] } = {},
+  ) => call<NumberRecallPuzzle>('number_recall.make', { seed, settings, content }),
+  start: (puzzle: NumberRecallPuzzle) => call<NumberRecallState>('number_recall.start', { puzzle }),
+  view: (puzzle: NumberRecallPuzzle, state: NumberRecallState) => call<Record<string, unknown>>('number_recall.view', { puzzle, state }),
+  /** `{type: 'next'}` serves the next card with its number (its `pause_ms` is the last answer showing, up to 10 s); `{card, typed}` answers the card on screen. */
+  move: (puzzle: NumberRecallPuzzle, state: NumberRecallState, move: { type: 'next' } | { card: number; typed: string }, elapsedMs: number) =>
+    call<Moved<NumberRecallState, Record<string, unknown>> | Refused>('number_recall.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  timing: (puzzle: NumberRecallPuzzle, state?: NumberRecallState) => call<Timing>('number_recall.timing', { puzzle, state }),
+  result: (puzzle: NumberRecallPuzzle, state: NumberRecallState) =>
+    call<{ cards: number; typed: number; whole: number; right_digits: number; answers: NumberRecallState['log']; end: string | null }>('number_recall.result', { puzzle, state }),
+  reveal: (puzzle: NumberRecallPuzzle, state: NumberRecallState) =>
+    call<{ cards: { name: string; role: string; number: string; typed: string | null; right: number }[] }>('number_recall.reveal', { puzzle, state }),
+}
+
+export interface SignalItem {
+  n: string
+  colour: string | null
+  flash: boolean
+  at: number
+}
+
+export interface SignalRound {
+  rule: 'all' | 'colour' | 'flash' | 'except' | 'pick' | 'cue' | 'mix'
+  colour: string | null
+  backwards: boolean
+  screens: { items: SignalItem[]; cue: string | null }[]
+  screen_ms: number
+  gap_ms: number
+  cue_lead_ms: number
+  /** The digits to type. */
+  answer: string
+}
+
+export interface SignalPuzzle {
+  level: 'easy' | 'medium' | 'hard'
+  rule_ms: number
+  reveal_ms: number
+  rounds: SignalRound[]
+  time_limit_s: number
+}
+
+export interface SignalState {
+  round: number
+  shown_ms: number
+  results: { typed: string; right: number; ms: number; early: boolean }[]
+  finished: boolean
+  end: 'rounds' | 'time' | null
+}
+
+export const signal = {
+  /** `settings.level` is the level the day plays (La Promo's weekday table is the caller's); `rounds` and `levels` are La Promo's rows. */
+  make: (
+    seed: number,
+    settings: { time_limit_s?: number; rule_ms?: number; level?: 'easy' | 'medium' | 'hard'; rounds?: { rule: string; screens: number }[]; levels?: Record<string, number>[] } = {},
+  ) => call<SignalPuzzle>('signal.make', { seed, settings }),
+  start: (puzzle: SignalPuzzle) => call<SignalState>('signal.start', { puzzle }),
+  view: (puzzle: SignalPuzzle, state: SignalState) => call<Record<string, unknown>>('signal.view', { puzzle, state }),
+  /** `{round, typed}`: the digits typed for the round on screen. The round's wait (the result before it, its rule card and screens) comes off the clock: `pause_ms`. */
+  move: (puzzle: SignalPuzzle, state: SignalState, move: { round: number; typed: string }, elapsedMs: number) =>
+    call<Moved<SignalState, { round: number; typed?: string; answer?: string; right?: number; digits?: number; next?: Record<string, unknown>; end?: string; time_up?: boolean }> | Refused>(
+      'signal.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
+  /** How much of the round on screen's wait has gone by at `elapsedMs` (the clock less what the moves already took off) and the time played. */
+  waits: (puzzle: SignalPuzzle, state: SignalState, elapsedMs: number) =>
+    call<{ waiting_ms: number; played_ms: number }>('signal.waits', { puzzle, state, elapsed_ms: elapsedMs }),
+  timing: (puzzle: SignalPuzzle, state?: SignalState) => call<Timing>('signal.timing', { puzzle, state }),
+  result: (puzzle: SignalPuzzle, state: SignalState) =>
+    call<{ rounds: number; typed: number; whole: number; right_digits: number; results: SignalState['results']; end: string | null }>('signal.result', { puzzle, state }),
+  reveal: (puzzle: SignalPuzzle, state: SignalState) =>
+    call<{ rounds: { rule: string; colour: string | null; backwards: boolean; answer: string; typed: string | null; right: number }[] }>('signal.reveal', { puzzle, state }),
+}
