@@ -2135,7 +2135,7 @@ def go_no_go_play() -> list[dict]:
                 elif kind < 0.8:
                     move["target"] = None
                 elif kind < 0.9:
-                    move["target"] = rng.choice([-1, n_shapes, "0", True, 0.0])
+                    move["target"] = rng.choice([-1, n_shapes, "0", True, 1.5])
                 if rng.random() < 0.6:
                     move["rt"] = rng.choice([150, 250, 99, 100, 5000, clock[0] - shows, clock[0] - shows + 1, True, 1.5, None, "200"])
                 return move, clock[0]
