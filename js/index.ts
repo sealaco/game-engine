@@ -248,6 +248,10 @@ export const bridges = {
   result: (puzzle: BridgesPuzzle, state: BridgesState) =>
     call<{ valid: boolean; built: number; legal: boolean; solved: boolean; islands: number; islands_done: number; moves: number }>(
       'bridges.result', { puzzle, state }),
+  /** The least a person takes at the puzzle: 600 ms an island. */
+  timing: (puzzle: BridgesPuzzle, state?: BridgesState) => call<Timing>('bridges.timing', { puzzle, state }),
+  /** A board that may have more than one solution (`not_unique`). */
+  issues: (puzzle: BridgesPuzzle) => call<Issue[]>('bridges.issues', { puzzle }),
   reveal: (puzzle: BridgesPuzzle, state: BridgesState) => call<{ solution: number[] }>('bridges.reveal', { puzzle, state }),
   /** A solution found from the numbers, the taps it takes (the par) and whether it is the only one. */
   solve: (puzzle: BridgesPuzzle) =>
@@ -1075,6 +1079,8 @@ export const oneTo25 = {
   view: (puzzle: OneTo25Puzzle, state: { answers: unknown }) => call<OneTo25Puzzle>('one_to_25.view', { puzzle, state }),
   /** The cells tapped, in order, marked one by one. */
   check: (puzzle: OneTo25Puzzle, answers: number[]) => call<OneTo25Marks>('one_to_25.check', { puzzle, answers }),
+  /** The least a person takes at the grid: 200 ms a number. */
+  timing: (puzzle: OneTo25Puzzle, state?: { answers: unknown }) => call<Timing>('one_to_25.timing', { puzzle, state }),
   result: (puzzle: OneTo25Puzzle, state: { answers: unknown }) =>
     call<Omit<OneTo25Marks, 'valid' | 'taps'>>('one_to_25.result', { puzzle, state }),
   /** The cells that solve the grid, in order. */
@@ -1113,6 +1119,8 @@ export const flipArrows = {
   result: (puzzle: FlipArrowsPuzzle, state: FlipArrowsState) =>
     call<{ right: number; wrong: number; answers: number; best_streak: number; end: string | null; log: [number, number][] }>(
       'flip_arrows.result', { puzzle, state }),
+  /** No floor; `fast_play`: 40 answers or more under 200 ms apart on average. */
+  timing: (puzzle: FlipArrowsPuzzle, state?: FlipArrowsState) => call<Timing>('flip_arrows.timing', { puzzle, state }),
   reveal: (puzzle: FlipArrowsPuzzle, state: FlipArrowsState) =>
     call<{ right: number; wrong: number; best_streak: number }>('flip_arrows.reveal', { puzzle, state }),
 }
@@ -1258,6 +1266,8 @@ export const triples = {
     call<Moved<TriplesState, Record<string, unknown>> | Refused>('triples.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
   result: (puzzle: TriplesPuzzle, state: TriplesState) =>
     call<{ found: number; wrong: number; hints: number; picks: number; at_ms: number[]; end: string | null }>('triples.result', { puzzle, state }),
+  /** No floor; `fast_play`: three triples or more under 500 ms after the last. */
+  timing: (puzzle: TriplesPuzzle, state?: TriplesState) => call<Timing>('triples.timing', { puzzle, state }),
   reveal: (puzzle: TriplesPuzzle, state: TriplesState) =>
     call<{ found: number; wrong: number; hints: number; fastest_ms: number | null; average_ms: number | null }>('triples.reveal', { puzzle, state }),
 }
@@ -1281,6 +1291,8 @@ export interface OrderSet {
 }
 
 export interface InOrderPuzzle {
+  /** What the build gave up (`level`, `repeat`), from the day's content. */
+  relaxed?: string[]
   rounds: {
     set_id: string
     prompt: string
@@ -1342,6 +1354,14 @@ export const inOrder = {
   result: (puzzle: InOrderPuzzle, state: InOrderState) =>
     call<{ rounds: number; items: number; right: number; answers: { index: number; result: string; right: number; ms: number }[] }>(
       'in_order.result', { puzzle, state }),
+  /** Which hints can be taken now (`elapsedMs` says when: a round's time runs out); `max` is the caller's most. */
+  hints: (puzzle: InOrderPuzzle, state: InOrderState, elapsedMs: number, max?: number) =>
+    call<HintsNow>('in_order.hints', { puzzle, state, elapsed_ms: elapsedMs, max }),
+  /** One player's own copy of the day: the rounds in an order of their own, each round's items shown in a new order. */
+  copy: (puzzle: InOrderPuzzle, seed: number) => call<InOrderPuzzle>('in_order.copy', { puzzle, seed }),
+  /** The day's sets against the bank as it is now (`set_gone`, `set_changed`, `relaxed_*`). */
+  issues: (puzzle: InOrderPuzzle, content?: { sets: { id: string; items: { label: string; shown: string; key: number }[] }[] }) =>
+    call<Issue[]>('in_order.issues', { puzzle, content }),
   reveal: (puzzle: InOrderPuzzle, state: InOrderState) =>
     call<{ rounds: (InOrderAnswered & { category: string })[] }>('in_order.reveal', { puzzle, state }),
 }
@@ -1480,6 +1500,8 @@ export const liftoff = {
     call<Moved<LiftoffState, LiftoffAnswered & { finished?: boolean }> | Refused>('liftoff.move', { puzzle, state, move, elapsed_ms: elapsedMs, verdict }),
   result: (puzzle: LiftoffPuzzle, state: LiftoffState) =>
     call<{ prompts: number; right: number; answers: { index: number; result: string; tier: string | null; ms: number }[] }>('liftoff.result', { puzzle, state }),
+  /** The day's prompts no longer on the list (`prompt_gone`); `content` is the list now. */
+  issues: (puzzle: LiftoffPuzzle, content?: { prompts: { id: string }[] }) => call<Issue[]>('liftoff.issues', { puzzle, content }),
   reveal: (puzzle: LiftoffPuzzle, state: LiftoffState) => call<{ prompts: Record<string, unknown>[] }>('liftoff.reveal', { puzzle, state }),
 }
 
@@ -1492,6 +1514,9 @@ export interface LinkChainRow {
 }
 
 export interface LinkChainPuzzle {
+  /** The chain's tag in the bank (`prom`) and whether the day wants a Prom chain. */
+  tag?: string
+  prom_day?: boolean
   chain_id: string
   /** The first and last word are shown; the ones between are found. */
   words: string[]
@@ -1538,6 +1563,11 @@ export const linkChain = {
   result: (puzzle: LinkChainPuzzle, state: LinkChainState) =>
     call<{ links: number; found: number; passed: number; auto_passed: number; wrong: number; passes: number; done_ms: number | null; hints: number }>(
       'link_chain.result', { puzzle, state }),
+  /** Which hints a day offers and which are used (`elapsedMs` is not read: no lock); `max` is the caller's most. */
+  hints: (puzzle: LinkChainPuzzle, state: LinkChainState, max?: number) => call<HintsNow>('link_chain.hints', { puzzle, state, max }),
+  /** The day's chain against the bank as it is now (`chain_gone`, `chain_changed`, `chain_unplayable`, `tiles_lay_other`, `no_prom_chain`). */
+  issues: (puzzle: LinkChainPuzzle, content?: { chains: { id: string; words: string[] }[]; compounds: [string, string][] }) =>
+    call<Issue[]>('link_chain.issues', { puzzle, content }),
   reveal: (puzzle: LinkChainPuzzle, state: LinkChainState) => call<{ chain: string[]; joined: string[] }>('link_chain.reveal', { puzzle, state }),
 }
 
@@ -1656,6 +1686,8 @@ export const oddOneOut = {
       'odd_one_out.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
   result: (puzzle: OddOneOutPuzzle, state: OddOneOutState) =>
     call<{ found: number; wrong: number; took_ms: number[]; level: number; max_grid: number; end: string | null }>('odd_one_out.result', { puzzle, state }),
+  /** No floor; `fast_play`: three finds or more under 250 ms. */
+  timing: (puzzle: OddOneOutPuzzle, state?: OddOneOutState) => call<Timing>('odd_one_out.timing', { puzzle, state }),
   reveal: (puzzle: OddOneOutPuzzle, state: OddOneOutState) =>
     call<{ found: number; wrong: number; level: number; max_grid: number; fastest_ms: number | null; average_ms: number | null }>('odd_one_out.reveal', { puzzle, state }),
 }
@@ -1738,6 +1770,8 @@ export const whatComesNext = {
       'what_comes_next.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
   result: (puzzle: WhatComesNextPuzzle, state: WhatComesNextState) =>
     call<{ rounds: number; right: number; log: WhatComesNextState['log']; end: string | null }>('what_comes_next.result', { puzzle, state }),
+  /** No floor; `fast_play`: an answer under 800 ms. */
+  timing: (puzzle: WhatComesNextPuzzle, state?: WhatComesNextState) => call<Timing>('what_comes_next.timing', { puzzle, state }),
   reveal: (puzzle: WhatComesNextPuzzle, state: WhatComesNextState) =>
     call<{ puzzles: Record<string, unknown>[] }>('what_comes_next.reveal', { puzzle, state }),
 }
@@ -1770,6 +1804,10 @@ export const nerdle = {
     call<Moved<NerdleState, { marks: Mark[]; tries_left: number; solved: boolean; rearranged: boolean; finished: boolean }> | Refused>(
       'nerdle.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
   result: (puzzle: NerdlePuzzle, state: NerdleState) => call<{ solved: boolean; tries: number; greens: number }>('nerdle.result', { puzzle, state }),
+  /** Only the try being played (Nerdle has no hints). */
+  hints: (puzzle: NerdlePuzzle, state: NerdleState) => call<HintsNow>('nerdle.hints', { puzzle, state }),
+  /** A day that plays the plain equation (`fallback`). */
+  issues: (puzzle: NerdlePuzzle) => call<Issue[]>('nerdle.issues', { puzzle }),
   reveal: (puzzle: NerdlePuzzle, state: NerdleState) => call<{ equation: string }>('nerdle.reveal', { puzzle, state }),
 }
 
@@ -1780,6 +1818,11 @@ export interface EquationRow {
 }
 
 export interface EquationPuzzle {
+  /** The team's equations the day's equation and first guess are (ids), whether the CRM picked the day's, and a promo year no equation could make. */
+  mine_id?: string
+  starter_id?: string
+  picked?: boolean
+  promo_skipped?: number
   length: number
   max_tries: number
   ops: string[]
@@ -1823,10 +1866,17 @@ export const equation = {
     call<{ state: EquationState; hint: Record<string, unknown> } | Refused>('equation.hint', { puzzle, state, key }),
   result: (puzzle: EquationPuzzle, state: EquationState) =>
     call<{ solved: boolean; tries: number; given: number; hints: string[]; greens: number; yellows: number }>('equation.result', { puzzle, state }),
+  /** Which hints can be taken now (`eq_spot` left out on a day that shows `=`); `max` is the caller's most. */
+  hints: (puzzle: EquationPuzzle, state: EquationState, max?: number) => call<HintsNow>('equation.hints', { puzzle, state, max }),
+  /** The day against the team's equations as they are now (`mine_removed`, `starter_removed`, `promo_skipped`). */
+  issues: (puzzle: EquationPuzzle, content?: { equations: { id: string | number }[] }) => call<Issue[]>('equation.issues', { puzzle, content }),
   reveal: (puzzle: EquationPuzzle, state: EquationState) => call<{ equation: string; message?: string }>('equation.reveal', { puzzle, state }),
 }
 
 export interface HoneycombPuzzle {
+  /** The fewest and most words the settings wanted. */
+  target_min?: number
+  target_max?: number
   center: string
   outer: string[]
   answers: string[]
@@ -1861,6 +1911,8 @@ export const honeycomb = {
       'honeycomb.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
   result: (puzzle: HoneycombPuzzle, state: HoneycombState) =>
     call<{ found: string[]; words: number; pangrams: number; pangrams_found: number; end: string | null }>('honeycomb.result', { puzzle, state }),
+  /** A day with more or fewer words than the settings wanted (`answers_count`). */
+  issues: (puzzle: HoneycombPuzzle) => call<Issue[]>('honeycomb.issues', { puzzle }),
   reveal: (puzzle: HoneycombPuzzle, state: HoneycombState) => call<Record<string, unknown>>('honeycomb.reveal', { puzzle, state }),
 }
 
@@ -1947,10 +1999,14 @@ export const waffle = {
   solve: (puzzle: WafflePuzzle) => call<{ moves: number; plan: [number, number][] }>('waffle.solve', { puzzle }),
   result: (puzzle: WafflePuzzle, state: WaffleState) =>
     call<{ solved: boolean; finished: boolean; used: number; budget: number; optimal: number; wrong_at_start: number; wrong_now: number; ended_ms: number | null }>('waffle.result', { puzzle, state }),
+  /** The least a person takes: 600 ms a swap of the fewest. */
+  timing: (puzzle: WafflePuzzle, state?: WaffleState) => call<Timing>('waffle.timing', { puzzle, state }),
   reveal: (puzzle: WafflePuzzle, state: WaffleState) => call<{ rows: string[]; cols: string[]; solution: string[] }>('waffle.reveal', { puzzle, state }),
 }
 
 export interface WordSearchPuzzle {
+  /** Bonus words the settings wanted hidden. */
+  bonus_words?: number
   size: number
   /** The letters, row by row. */
   grid: string
@@ -1986,6 +2042,10 @@ export const wordSearch = {
       'word_search.move', { puzzle, state, move, elapsed_ms: elapsedMs }),
   result: (puzzle: WordSearchPuzzle, state: WordSearchState) =>
     call<{ listed: number; found: number; bonus_found: number; words: { word: string; bonus: boolean; ms: number }[]; done_ms: number | null; end: string | null }>('word_search.result', { puzzle, state }),
+  /** 1.5 s a listed word; `fast_play`: a word under 400 ms after the last. */
+  timing: (puzzle: WordSearchPuzzle, state?: WordSearchState) => call<Timing>('word_search.timing', { puzzle, state }),
+  /** The words that did not fit the grid (`short_list`, `short_bonus`). */
+  issues: (puzzle: WordSearchPuzzle) => call<Issue[]>('word_search.issues', { puzzle }),
   reveal: (puzzle: WordSearchPuzzle, state: WordSearchState) =>
     call<{ theme: string; words: { word: string; a: number; b: number; bonus: boolean; found: boolean }[] }>('word_search.reveal', { puzzle, state }),
 }

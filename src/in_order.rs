@@ -9,7 +9,8 @@
 //! `{sets: [{id, prompt, category, difficulty, descending, items: [{label, shown, key}]}]}`. Which
 //! sets play on which day (levels by weekday, the no-repeat window) is the CRM's, not the rules'.
 
-use crate::game::{Game, Moved, Refused, Step, playing, refuse};
+use crate::game::{Game, HintKind, HintKinds, Moved, Refused, Step, playing, refuse};
+use crate::quiz;
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -57,6 +58,9 @@ struct BankSet {
 #[derive(Deserialize)]
 struct Content {
     sets: Vec<BankSet>,
+    /// What the build gave up, as La Promo's content keeps it (`level`, `repeat`): `issues` warns.
+    #[serde(default)]
+    relaxed: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -87,6 +91,10 @@ pub struct Puzzle {
     /// A round's clock, in seconds.
     #[serde(default = "forty_five")]
     pub clock_s: i64,
+    /// What the build gave up (`level`: some sets of another level, `repeat`: a set back within
+    /// the no-repeat days), from the day's content.
+    #[serde(default)]
+    pub relaxed: Vec<String>,
 }
 
 fn forty_five() -> i64 {
@@ -193,6 +201,15 @@ fn placed(rnd: &Round, order: &[usize]) -> Vec<usize> {
     out
 }
 
+/// Why a hint can't be taken now: between rounds (the answer shows, or the game is over) or once
+/// the round's own time is up (La Promo's `RevealSteps.hint_lock`).
+fn hint_lock(p: &Puzzle, s: &State, elapsed_ms: i64) -> Option<Value> {
+    if s.finished || s.revealing || s.at >= p.rounds.len() {
+        return Some(json!({"code": "between_rounds"}));
+    }
+    (elapsed_ms - s.shown_ms > p.clock_s * 1000 + ITEM_GRACE_MS).then(|| json!({"code": "time_up"}))
+}
+
 /// The hint `place_one` given for round `at`, if any.
 fn hinted(s: &State, at: usize) -> Option<&Value> {
     s.hints
@@ -261,6 +278,7 @@ impl Game for InOrder {
                 .map(|set| make_round(&mut rng, set, s.items))
                 .collect(),
             clock_s: s.clock_s,
+            relaxed: content.relaxed,
         })
     }
 
@@ -369,25 +387,114 @@ impl Game for InOrder {
         json!({"rounds": rounds})
     }
 
+    /// `place_one`, once a round, for the round on screen.
+    fn hint_kinds(p: &Puzzle, s: &State, elapsed_ms: i64) -> Option<HintKinds> {
+        Some(HintKinds {
+            current_try: 1,
+            lock: hint_lock(p, s, elapsed_ms),
+            given: s.hints.len(),
+            in_order: false,
+            keys: vec![HintKind {
+                key: "place_one",
+                unavailable: hinted(s, s.at).map(|_| json!({"code": "used"})),
+            }],
+        })
+    }
+
     /// `place_one`: one item of the round on screen in its right slot, locked.
     fn hint(
         p: &Puzzle,
         s: &State,
         key: &str,
-        _args: &Value,
+        args: &Value,
     ) -> Option<Result<(State, Value), Refused>> {
-        Some(give_hint(p, s, key))
+        let elapsed_ms = args.get("elapsed_ms").and_then(Value::as_i64).unwrap_or(0);
+        Some(give_hint(p, s, key, elapsed_ms))
+    }
+
+    /// A player's own copy: the rounds in an order of their own, each round's items shown in a new
+    /// order (never the right one); the hint's slot stays the same right place.
+    fn copy(p: &Puzzle, seed: u64) -> Option<Puzzle> {
+        let mut rng = Rng::new(seed);
+        let first = quiz::order(&mut rng, p.rounds.len());
+        let rounds = quiz::permuted(&p.rounds, &first)
+            .into_iter()
+            .map(|mut rnd| {
+                if rnd.order.len() > 1 {
+                    loop {
+                        rng.shuffle(&mut rnd.order);
+                        if !rnd.order.windows(2).all(|w| w[0] < w[1]) {
+                            break;
+                        }
+                    }
+                }
+                rnd
+            })
+            .collect();
+        Some(Puzzle {
+            rounds,
+            clock_s: p.clock_s,
+            relaxed: p.relaxed.clone(),
+        })
+    }
+
+    /// The day's sets against the bank as it is now (`content: {sets: [{id, items: [{label, shown,
+    /// key}]}]}`, the sets that are on): one removed or turned off, one edited (bad: build the day
+    /// again), and what the build gave up (warn). Without `content`, only what the build gave up.
+    fn issues(p: &Puzzle, args: &Value) -> Option<Vec<Value>> {
+        let mut out = vec![];
+        if let Some(now) = quiz::bank_by_id(args, "sets") {
+            for rnd in &p.rounds {
+                let Some(found) = now.get(&rnd.set_id) else {
+                    out.push(quiz::bad(
+                        "set_gone",
+                        format!(
+                            "The set “{}” was removed or turned off: build again.",
+                            rnd.prompt
+                        ),
+                    ));
+                    continue;
+                };
+                let has = |item: &Item| {
+                    found["items"].as_array().into_iter().flatten().any(|i| {
+                        i["label"] == json!(item.label)
+                            && i["shown"] == json!(item.shown)
+                            && i["key"].as_f64() == Some(item.key)
+                    })
+                };
+                if !rnd.items.iter().all(has) {
+                    out.push(quiz::bad(
+                        "set_changed",
+                        format!("The set “{}” was edited: build the day again.", rnd.prompt),
+                    ));
+                }
+            }
+        }
+        for code in &p.relaxed {
+            out.push(quiz::warn(
+                &format!("relaxed_{code}"),
+                match code.as_str() {
+                    "level" => "The bank is short of sets of a level for this day: it plays some of another.",
+                    _ => "Some sets play again within the no-repeat days: add sets to the bank.",
+                },
+            ));
+        }
+        Some(out)
     }
 }
 
-fn give_hint(p: &Puzzle, s: &State, key: &str) -> Result<(State, Value), Refused> {
+fn give_hint(p: &Puzzle, s: &State, key: &str, elapsed_ms: i64) -> Result<(State, Value), Refused> {
     if key != "place_one" {
         return Err(refuse("no_hint", "In Order has no such hint."));
     }
-    if s.finished || s.revealing || s.at >= p.rounds.len() {
+    if let Some(lock) = hint_lock(p, s, elapsed_ms) {
         return Err(refuse(
-            "between_rounds",
-            "A hint is for the round on screen.",
+            "hint_locked",
+            if lock["code"] == "time_up" {
+                "This round's time is up."
+            } else {
+                "A hint is for the round on screen."
+            },
         ));
     }
     if hinted(s, s.at).is_some() {

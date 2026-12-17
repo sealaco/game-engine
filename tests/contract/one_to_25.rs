@@ -18,6 +18,13 @@ fn one_to_25_answers_match_python() {
             ),
             Value::Null
         );
+        assert_eq!(
+            ok(
+                "one_to_25.timing",
+                json!({"puzzle": puzzle, "state": state})
+            ),
+            case["timing"]
+        );
         let solved = ok("one_to_25.solve", json!({"puzzle": puzzle}));
         assert_eq!(solved["solution"], case["solution"]);
         for row in case["marked"].as_array().unwrap() {

@@ -1,6 +1,6 @@
 //! In Order against La Promo's Python (`in_order.json`) and on its own.
 
-use super::{fails, fixture, moved, ok, replay};
+use super::{check_copy, fails, fixture, moved, ok, replay, with};
 use serde_json::{Value, json};
 
 fn keys(round: &Value) -> Vec<f64> {
@@ -65,11 +65,17 @@ fn in_order_picks_the_items_with_the_widest_gaps_like_python() {
 #[test]
 fn in_order_plays_match_python() {
     let fixture = fixture("in_order");
-    let mut steps = 0;
+    let (mut steps, mut kinds, mut locks) = (0, 0, 0);
     for case in fixture["plays"].as_array().unwrap() {
         let puzzle = &case["puzzle"];
         let (state, n) = replay("in_order", puzzle, case, &[], |_| false);
         steps += n;
+        // `replay` checked `hints` at every step against La Promo's `hints.kinds` (the round's hint
+        // used, taken, none left, between rounds, the round's time up)
+        for rec in case["steps"].as_array().unwrap() {
+            kinds += 1;
+            locks += usize::from(!rec["hints_now"]["lock"].is_null());
+        }
         let facts = ok("in_order.result", json!({"puzzle": puzzle, "state": state}));
         let answers: Vec<Value> = case["answers"]
             .as_array()
@@ -85,9 +91,102 @@ fn in_order_plays_match_python() {
             case["reveal"]
         );
     }
+    assert!(locks > 20, "steps taken while hints are locked: {locks}");
     println!(
-        "in_order: {} spreads and {steps} moves agree with Python",
+        "in_order: {} spreads and {steps} moves agree with Python (the hints' state at {kinds}, {locks} of them locked)",
         fixture["spreads"].as_array().unwrap().len()
+    );
+}
+
+#[test]
+fn in_order_checks_the_day_against_the_bank_like_python() {
+    let (mut cases, mut flagged) = (0, 0);
+    for play in fixture("in_order")["plays"].as_array().unwrap() {
+        let puzzle = &play["puzzle"];
+        for case in play["issues"].as_array().unwrap() {
+            let day = with(puzzle, "relaxed", case["relaxed"].clone());
+            let got = ok(
+                "in_order.issues",
+                json!({"puzzle": day, "content": {"sets": case["bank"]}}),
+            );
+            assert_eq!(got, case["issues"], "{}", case["what"]);
+            // without a bank only what the build gave up is told
+            let alone = ok("in_order.issues", json!({"puzzle": day}));
+            let relaxed: Vec<Value> = case["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["level"] == "warn")
+                .cloned()
+                .collect();
+            assert_eq!(alone, json!(relaxed));
+            cases += 1;
+            flagged += got.as_array().unwrap().len();
+        }
+    }
+    assert!(
+        cases > 100 && flagged > 100,
+        "{cases} days, {flagged} issues"
+    );
+    println!("in_order: {cases} days against the bank agree with Python ({flagged} issues)");
+}
+
+#[test]
+fn a_player_has_their_own_in_order_copy_that_plays_like_the_day() {
+    for play in fixture("in_order")["plays"].as_array().unwrap() {
+        let puzzle = &play["puzzle"];
+        // (a number may come back as 928.0 for 928: the items are compared by what they say)
+        check_copy("in_order", puzzle, "rounds", "set_id", |r| {
+            let said: Vec<Value> = r["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| json!([i["label"], i["shown"], i["key"].as_f64()]))
+                .collect();
+            json!([said, r["hint_slot"], r["prompt"]])
+        });
+        for seed in 0..4u64 {
+            let copy = ok("in_order.copy", json!({"puzzle": puzzle, "seed": seed}));
+            for rnd in copy["rounds"].as_array().unwrap() {
+                let n = rnd["items"].as_array().unwrap().len();
+                let order: Vec<u64> = rnd["order"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|k| k.as_u64().unwrap())
+                    .collect();
+                let mut sorted = order.clone();
+                sorted.sort_unstable();
+                assert_eq!(sorted, (0..n as u64).collect::<Vec<_>>(), "the items");
+                assert_ne!(order, sorted, "never shown already in order");
+            }
+            // the copy plays like the day: the right arrangement of its first round is right
+            let state = ok("in_order.start", json!({"puzzle": copy}));
+            let first = &copy["rounds"][0];
+            let right: Vec<usize> = (0..first["order"].as_array().unwrap().len())
+                .map(|slot| {
+                    first["order"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .position(|k| k == &json!(slot))
+                        .unwrap()
+                })
+                .collect();
+            let (_, answer, _, _) = moved(
+                "in_order.move",
+                json!({"puzzle": copy, "state": state, "move": {"order": right}, "elapsed_ms": 1000}),
+            )
+            .unwrap();
+            assert_eq!(answer["result"], "right");
+        }
+    }
+    assert!(
+        fails(
+            "in_order.copy",
+            json!({"puzzle": fixture("in_order")["plays"][0]["puzzle"]})
+        ),
+        "a copy needs its seed"
     );
 }
 

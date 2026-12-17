@@ -390,6 +390,28 @@ impl Game for Liftoff {
             .collect();
         json!({"prompts": rows})
     }
+
+    /// The day's prompts against the list as it is now (`content: {prompts: [{id}]}`): the ones no
+    /// longer on it (bad). Without `content` the day is not compared with a list.
+    fn issues(p: &Puzzle, args: &Value) -> Option<Vec<Value>> {
+        let Some(now) = crate::quiz::bank_by_id(args, "prompts") else {
+            return Some(vec![]);
+        };
+        let gone: Vec<&str> = p
+            .prompts
+            .iter()
+            .map(|x| x.id.as_str())
+            .filter(|id| !now.contains_key(*id))
+            .collect();
+        Some(if gone.is_empty() {
+            vec![]
+        } else {
+            vec![crate::quiz::bad(
+                "prompt_gone",
+                format!("Prompts no longer on the list: {}.", gone.join(", ")),
+            )]
+        })
+    }
 }
 
 /// The answer the move types for the prompt on screen: None for a time out (refused otherwise).

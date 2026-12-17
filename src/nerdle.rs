@@ -8,7 +8,7 @@
 //! No `content`: the equation is made from the seed.
 
 use crate::arith::Frac;
-use crate::game::{Game, Moved, Step, playing, py_strip, refuse};
+use crate::game::{Game, HintKinds, Moved, Step, issue, playing, py_strip, refuse};
 use crate::marks::{Mark, mark};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
@@ -406,6 +406,30 @@ impl Game for Nerdle {
 
     fn reveal(p: &Puzzle, _s: &State) -> Value {
         json!({"equation": p.equation})
+    }
+
+    /// No hints: `hints` only says the try being played (the guesses made, plus one).
+    fn hint_kinds(_p: &Puzzle, s: &State, _elapsed_ms: i64) -> Option<HintKinds> {
+        Some(HintKinds {
+            current_try: s.guesses.len() as i64 + 1,
+            lock: None,
+            given: 0,
+            in_order: false,
+            keys: vec![],
+        })
+    }
+
+    /// A day that plays the plain equation because no random one came out.
+    fn issues(p: &Puzzle, _args: &Value) -> Option<Vec<Value>> {
+        Some(if p.fallback {
+            vec![issue(
+                "fallback",
+                "warn",
+                "No random equation came out: this day plays a plain one.",
+            )]
+        } else {
+            vec![]
+        })
     }
 }
 

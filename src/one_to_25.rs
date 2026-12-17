@@ -4,12 +4,13 @@
 //! `apps/api/app/games/one_to_25/game.py` (tests/contract/one_to_25.rs checks them against it).
 //! Time and points (a mistake's seconds, the par) are the caller's.
 
-use crate::game::{Game, int_list};
+use crate::game::{Game, floor, int_list};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const MAX_TAPS: usize = 1_000; // cells in one submit
+const MS_PER_TAP: i64 = 200; // the least a person takes per number (`timing`)
 const TINTS: usize = 5; // the colours a coloured grid mixes
 
 #[derive(Deserialize)]
@@ -180,6 +181,11 @@ impl Game for OneTo25 {
     /// Nothing is secret, nothing to reveal.
     fn reveal(_p: &Puzzle, _s: &State) -> Value {
         Value::Null
+    }
+
+    /// A solve is never quicker than 200 ms a number.
+    fn timing(p: &Puzzle, _s: Option<&State>) -> Option<Value> {
+        Some(floor(p.numbers() as i64 * MS_PER_TAP))
     }
 
     /// The cells that solve the grid, in order; the fewest taps are one a number.

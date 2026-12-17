@@ -1,6 +1,6 @@
 //! Triples against La Promo's Python (`triples_play.json`) and on its own.
 
-use super::{fixture, moved, ok};
+use super::{fixture, moved, ok, timing_matches};
 use serde_json::{Value, json};
 
 /// Cards `a`, `b`, `c` of a table of `nf` features make a triple.
@@ -28,7 +28,7 @@ fn triples_on(table: &Value, nf: u32) -> usize {
 
 #[test]
 fn triples_plays_match_python() {
-    let (mut steps, mut synced) = (0, 0);
+    let (mut steps, mut synced, mut quick) = (0, 0, 0);
     for case in fixture("triples_play").as_array().unwrap() {
         let puzzle = &case["puzzle"];
         let mut state = ok("triples.start", json!({"puzzle": puzzle}));
@@ -101,8 +101,13 @@ fn triples_plays_match_python() {
             ok("triples.reveal", json!({"puzzle": puzzle, "state": state})),
             case["reveal"]
         );
+        // three triples or more under 500 ms after the last are quicker than a person finds them
+        quick += usize::from(timing_matches("triples", puzzle, &state, &case["timing"]));
     }
-    println!("triples: {steps} moves agree with Python ({synced} after a reshuffle)");
+    assert!(quick >= 4, "quick play flagged: {quick}");
+    println!(
+        "triples: {steps} moves agree with Python ({synced} after a reshuffle, {quick} flagged as quick)"
+    );
 }
 
 #[test]

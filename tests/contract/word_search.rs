@@ -20,7 +20,7 @@ fn the_cells_of_a_line_match_python() {
 #[test]
 fn word_search_plays_match_python() {
     let fixture = fixture("word_search_play");
-    let mut steps = 0;
+    let (mut steps, mut quick, mut warned) = (0, 0, 0);
     for case in fixture["plays"].as_array().unwrap() {
         let puzzle = &case["puzzle"];
         assert_sound(puzzle);
@@ -42,8 +42,22 @@ fn word_search_plays_match_python() {
             ),
             case["reveal"]
         );
+        // 1.5 s a listed word, and a word found under 400 ms after the last is quicker than a person finds it
+        quick += usize::from(super::timing_matches(
+            "word_search",
+            puzzle,
+            &state,
+            &case["timing"],
+        ));
+        // a grid that holds fewer listed or bonus words than wanted
+        let issues = ok("word_search.issues", json!({"puzzle": puzzle}));
+        assert_eq!(issues, case["issues"]);
+        warned += issues.as_array().unwrap().len();
     }
-    println!("word_search: {steps} steps agree with Python");
+    assert!(quick >= 3 && warned >= 1, "quick {quick}, warned {warned}");
+    println!(
+        "word_search: {steps} steps agree with Python ({quick} flagged as quick, {warned} warnings)"
+    );
 }
 
 /// What a grid promises: every placed word is where it says (either way round), none is inside

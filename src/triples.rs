@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const LATE_MS: i64 = 1_500; // a pick sent as the clock ran out still counts if it comes this soon after
+const FAST_PICK_MS: i64 = 500; // a triple found this soon after the last is flagged (`timing`) …
+const FAST_PICKS: usize = 3; // … when it happens this many times in a game
 const FEATURES: [&str; 4] = ["shape", "colour", "number", "fill"];
 const MAX_HINTS: usize = 2; // a hint lights one card of a triple, then a second: no more on a table
 
@@ -259,6 +261,25 @@ impl Game for Triples {
                "fastest_ms": gaps.iter().min(),
                "average_ms": (!gaps.is_empty())
                    .then(|| round_half_even(gaps.iter().sum::<i64>() as f64 / gaps.len() as f64))})
+    }
+
+    /// No floor. `fast_play`: three triples or more found under 500 ms after the last (the first
+    /// after the start).
+    fn timing(_p: &Puzzle, s: Option<&State>) -> Option<Value> {
+        let mut fast = json!({});
+        if let Some(s) = s {
+            let quick = std::iter::once(&0)
+                .chain(&s.at_ms)
+                .zip(&s.at_ms)
+                .filter(|(a, b)| *b - **a < FAST_PICK_MS)
+                .count();
+            if quick >= FAST_PICKS {
+                fast["quick_triples"] = json!(format!(
+                    "{quick} triples under {FAST_PICK_MS} ms after the last"
+                ));
+            }
+        }
+        Some(json!({"min_time_ms": 0, "fast_play": fast}))
     }
 }
 

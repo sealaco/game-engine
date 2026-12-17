@@ -170,6 +170,62 @@ fn link_chain_plays_match_python() {
 }
 
 #[test]
+fn link_chain_checks_the_day_against_the_bank_like_python() {
+    let fixture = fixture("link_chain");
+    let compounds: Vec<Value> = fixture["compounds"].as_array().unwrap().clone();
+    let (mut cases, mut seen) = (0, std::collections::BTreeSet::new());
+    for play in fixture["plays"].as_array().unwrap() {
+        for case in play["issues"].as_array().unwrap() {
+            // the compound list as that bank had it: some pairs out, some in
+            let gone = case["drop"].as_array().unwrap();
+            let mut pairs: Vec<Value> = compounds
+                .iter()
+                .filter(|p| !gone.contains(p))
+                .cloned()
+                .collect();
+            pairs.extend(case["add"].as_array().unwrap().iter().cloned());
+            let mut day = play["puzzle"].clone();
+            for (key, value) in case["patch"].as_object().unwrap() {
+                day[key] = value.clone();
+            }
+            let got = ok(
+                "link_chain.issues",
+                json!({"puzzle": day, "content": {"chains": case["chains"], "compounds": pairs}}),
+            );
+            assert_eq!(
+                got, case["issues"],
+                "{}: {}",
+                case["what"], play["puzzle"]["words"]
+            );
+            // without a bank only a Prom day with no Prom chain is told
+            let alone = ok("link_chain.issues", json!({"puzzle": day}));
+            let warned: Vec<Value> = case["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["code"] == "no_prom_chain")
+                .cloned()
+                .collect();
+            assert_eq!(alone, json!(warned));
+            cases += 1;
+            for code in super::codes(&got) {
+                seen.insert(code);
+            }
+        }
+    }
+    for code in [
+        "chain_gone",
+        "chain_changed",
+        "chain_unplayable",
+        "tiles_lay_other",
+        "no_prom_chain",
+    ] {
+        assert!(seen.contains(code), "never saw {code}: {seen:?}");
+    }
+    println!("link_chain: {cases} days against the bank agree with Python ({seen:?})");
+}
+
+#[test]
 fn link_chain_is_won_word_by_word_and_a_hint_changes_what_the_player_sees() {
     let fixture = fixture("link_chain");
     let case = fixture["made"]

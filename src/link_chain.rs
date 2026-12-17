@@ -12,7 +12,7 @@
 //! chain plays on which day (pins, the week's no-repeat, the least recently used) is the CRM's;
 //! when its tiles can't be made safe `make` says so and the caller picks another chain.
 
-use crate::game::{Game, Moved, Refused, Step, arg, playing, refuse};
+use crate::game::{Game, HintKind, HintKinds, Moved, Refused, Step, arg, issue, playing, refuse};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -263,6 +263,11 @@ struct Content {
     clues: Vec<Option<String>>,
     compounds: Vec<[String; 2]>,
     row: Row,
+    /// The chain's tag in the bank (`prom` for a Prom chain) and whether the day wants one.
+    #[serde(default)]
+    tag: String,
+    #[serde(default)]
+    prom_day: bool,
 }
 
 /// La Promo's content (the chain, the day's row, the tiles) and the rules the play follows.
@@ -270,6 +275,11 @@ struct Content {
 pub struct Puzzle {
     #[serde(default)]
     pub chain_id: String,
+    /// The chain's tag in the bank (`prom` for a Prom chain) and whether the day wants one.
+    #[serde(default)]
+    pub tag: String,
+    #[serde(default)]
+    pub prom_day: bool,
     pub words: Vec<String>,
     #[serde(default)]
     pub clues: Vec<Option<String>>,
@@ -460,6 +470,8 @@ impl Game for LinkChain {
         }
         Ok(Puzzle {
             chain_id: c.id,
+            tag: c.tag,
+            prom_day: c.prom_day,
             clues: (0..c.row.links)
                 .map(|i| c.clues.get(i).cloned().flatten().filter(|x| !x.is_empty()))
                 .collect(),
@@ -557,6 +569,100 @@ impl Game for LinkChain {
 
     fn reveal(p: &Puzzle, _s: &State) -> Value {
         json!({"chain": p.words, "joined": p.words.windows(2).map(|w| joined(&w[0], &w[1])).collect::<Vec<_>>()})
+    }
+
+    /// The hints a day offers, once a word: one that doesn't apply is left out (`first_letter` on a
+    /// day that shows it, `remove_decoys` on a keyboard day or one without decoys, `clue` when no
+    /// word that can be found now has one); one given for every word that can be found is `used`.
+    fn hint_kinds(p: &Puzzle, s: &State, _elapsed_ms: i64) -> Option<HintKinds> {
+        let can = can_solve(p, s);
+        let keys = ["first_letter", "remove_decoys", "clue"]
+            .into_iter()
+            .filter_map(|key| {
+                let words: Vec<usize> = match key {
+                    "first_letter" if p.first_letter => vec![],
+                    "remove_decoys" if p.mode == "keys" || p.decoys == 0 => vec![],
+                    "clue" => can
+                        .iter()
+                        .copied()
+                        .filter(|&i| clue(p, i).is_some())
+                        .collect(),
+                    _ => can.clone(),
+                };
+                (!words.is_empty()).then(|| HintKind {
+                    key,
+                    unavailable: words
+                        .iter()
+                        .all(|&i| hint_of(s, i, key).is_some())
+                        .then(|| json!({"code": "used"})),
+                })
+            })
+            .collect();
+        Some(HintKinds {
+            current_try: 1,
+            lock: None,
+            given: s.hints.len(),
+            in_order: false,
+            keys,
+        })
+    }
+
+    /// The day's chain against the bank as it is now (`content: {chains: [{id, words}], compounds:
+    /// [[first, second]]}`): gone from it or changed (bad), no longer playable with the compound
+    /// list, or its tiles now also laying another word that fits (bad: build the day again); a Prom
+    /// day with no Prom chain (warn). Not read: the chain pinned to the day and the chain's
+    /// repeats within a week (the days around the day). Without `content`, only the Prom day.
+    fn issues(p: &Puzzle, args: &Value) -> Option<Vec<Value>> {
+        let mut out = vec![];
+        if let Some(bank) = args.get("content") {
+            let chain = bank["chains"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|c| crate::quiz::id_text(&c["id"]) == p.chain_id);
+            match chain {
+                None => out.push(crate::quiz::bad(
+                    "chain_gone",
+                    "This day's chain was removed from the bank or turned off.",
+                )),
+                Some(c) if c["words"] != json!(p.words) => out.push(crate::quiz::bad(
+                    "chain_changed",
+                    "This day's chain was changed in the bank.",
+                )),
+                _ => {}
+            }
+            if let Ok(pairs) = serde_json::from_value::<Vec<[String; 2]>>(bank["compounds"].clone())
+            {
+                let compounds = Compounds::of(&pairs);
+                if let Some(why) = chain_problems(&p.words, &compounds).first() {
+                    out.push(crate::quiz::bad(
+                        "chain_unplayable",
+                        format!("This day's chain can't be played: {why}"),
+                    ));
+                } else if (0..p.links).any(|i| {
+                    !p.tiles[i].is_empty()
+                        && rivals(&p.words, i + 1, &compounds)
+                            .iter()
+                            .any(|other| spells(other, &p.tiles[i]))
+                }) {
+                    out.push(crate::quiz::bad(
+                        "tiles_lay_other",
+                        "A word's tiles now also lay another word that fits.",
+                    ));
+                }
+            }
+        }
+        if p.prom_day && p.tag != "prom" {
+            out.push(issue(
+                "no_prom_chain",
+                "warn",
+                &format!(
+                    "No Prom chain with {} missing words: this Prom day plays another chain.",
+                    p.links
+                ),
+            ));
+        }
+        Some(out)
     }
 
     /// For the word `word` (by default the first one still to find), once a word: `first_letter`

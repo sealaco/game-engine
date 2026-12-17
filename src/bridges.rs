@@ -8,12 +8,15 @@
 //! La Promo plays Bridges as a *submit* game (the app sends the bridges on each link: `check`,
 //! `result`); Mossgrid plays it tap by tap (`move`): the state is the same either way, `answers`.
 
-use crate::game::{Game, Moved, Refused, Step, arg, int_list, playing, refuse, serve};
+use crate::game::{
+    Game, Moved, Refused, Step, arg, floor, int_list, issue, playing, refuse, serve,
+};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const ATTEMPTS: usize = 40;
+const MS_PER_ISLAND: i64 = 600; // the least a person takes per island (`timing`)
 const MAX_NODES: usize = 20_000;
 const DIRS: [(isize, isize); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)];
 
@@ -626,6 +629,24 @@ impl Game for Bridges {
 
     fn reveal(b: &Board, _s: &State) -> Value {
         json!({"solution": b.solution})
+    }
+
+    /// A solve is never quicker than 600 ms an island.
+    fn timing(b: &Board, _s: Option<&State>) -> Option<Value> {
+        Some(floor(b.islands.len() as i64 * MS_PER_ISLAND))
+    }
+
+    /// A board that may have more than one solution (`unique` false).
+    fn issues(b: &Board, _args: &Value) -> Option<Vec<Value>> {
+        Some(if b.unique {
+            vec![]
+        } else {
+            vec![issue(
+                "not_unique",
+                "warn",
+                "This day's board may have more than one solution.",
+            )]
+        })
     }
 
     /// A solution found from the islands' numbers alone, the taps it takes (the par: one a

@@ -67,6 +67,53 @@ fn liftoff_days_match_python_with_and_without_the_judge() {
     println!("liftoff: {steps} moves agree with Python ({asked} questions to the judge)");
 }
 
+#[test]
+fn liftoff_tells_which_prompts_of_the_day_are_no_longer_on_the_list() {
+    let fixture = fixture("liftoff");
+    let list: Vec<Value> = fixture["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| json!({"id": p["id"]}))
+        .collect();
+    let mut told = 0;
+    for case in fixture["gone"].as_array().unwrap() {
+        let ids = case["ids"].as_array().unwrap();
+        if ids.is_empty() {
+            continue; // a day with no prompts can't be a puzzle
+        }
+        // a prompt of the day: the list's own, or (for an id Python's list doesn't have) one made
+        // up from the first with that id
+        let prompts: Vec<Value> = ids
+            .iter()
+            .map(|id| {
+                let mut p = fixture["prompts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["id"] == *id)
+                    .unwrap_or(&fixture["prompts"][0])
+                    .clone();
+                p["id"] = id.clone();
+                p
+            })
+            .collect();
+        let puzzle = json!({"prompts": prompts, "clock_s": 20});
+        let got = ok(
+            "liftoff.issues",
+            json!({"puzzle": puzzle, "content": {"prompts": list}}),
+        );
+        assert_eq!(got, case["issues"], "{ids:?}");
+        told += got.as_array().unwrap().len();
+        assert_eq!(
+            ok("liftoff.issues", json!({"puzzle": puzzle})),
+            json!([]),
+            "not compared with a list"
+        );
+    }
+    assert_eq!(told, 3);
+}
+
 fn day() -> (Value, Value) {
     let fixture = fixture("liftoff");
     let content = json!({"prompts": fixture["prompts"]});

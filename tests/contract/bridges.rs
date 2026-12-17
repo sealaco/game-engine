@@ -1,6 +1,6 @@
 //! Bridges' contract calls against La Promo's Python (`bridges_play.json`) and on their own.
 
-use super::{fails, fixture, moved, ok};
+use super::{fails, fixture, moved, ok, with};
 use serde_json::{Value, json};
 
 fn sum(list: &Value) -> i64 {
@@ -219,4 +219,31 @@ fn bridges_refuses_what_is_not_a_move_or_a_call() {
         json!({"islands": puzzle["islands"], "edges": puzzle["edges"], "crosses": puzzle["crosses"], "bridges": puzzle["solution"]}),
     );
     assert_eq!(marks["solved"], true);
+}
+
+#[test]
+fn bridges_timing_and_issues_match_python() {
+    let mut warned = 0;
+    for case in fixture("bridges_play").as_array().unwrap() {
+        let puzzle = &case["puzzle"];
+        let state = ok("bridges.start", json!({"puzzle": puzzle}));
+        let timing = ok("bridges.timing", json!({"puzzle": puzzle, "state": state}));
+        assert_eq!(timing, case["timing"]);
+        assert_eq!(
+            timing["min_time_ms"],
+            600 * puzzle["islands"].as_array().unwrap().len()
+        );
+        for (what, unique) in [("unique", true), ("not_unique", false)] {
+            let issues = ok(
+                "bridges.issues",
+                json!({"puzzle": with(puzzle, "unique", json!(unique))}),
+            );
+            assert_eq!(issues, case["issues"][what], "{what}");
+            warned += issues.as_array().unwrap().len();
+        }
+    }
+    assert!(
+        warned > 0,
+        "a board that may have more than one solution is warned"
+    );
 }

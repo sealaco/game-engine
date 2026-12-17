@@ -86,6 +86,17 @@ fn nerdle_plays_match_python() {
             ok("nerdle.reveal", json!({"puzzle": puzzle, "state": state})),
             case["reveal"]
         );
+        // a plain equation the day plays when no random one came out
+        assert_eq!(
+            ok("nerdle.issues", json!({"puzzle": puzzle})),
+            case["issues"]
+        );
+        let plain = super::with(puzzle, "fallback", json!(true));
+        assert_eq!(
+            ok("nerdle.issues", json!({"puzzle": plain})),
+            case["issues_fallback"]
+        );
+        assert_eq!(case["issues_fallback"][0]["code"], "fallback");
     }
     println!("nerdle: {steps} steps agree with Python");
 }

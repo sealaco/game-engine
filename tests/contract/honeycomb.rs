@@ -48,7 +48,7 @@ fn the_words_a_hive_spells_match_python() {
 #[test]
 fn honeycomb_plays_match_python() {
     let fixture = fixture("honeycomb_play");
-    let mut steps = 0;
+    let (mut steps, mut warned) = (0, 0);
     for case in fixture["plays"].as_array().unwrap() {
         let puzzle = &case["puzzle"];
         let (state, n) = replay("honeycomb", puzzle, case, &["points", "max_points"], |_| {
@@ -68,8 +68,24 @@ fn honeycomb_plays_match_python() {
             ),
             case["reveal"]
         );
+        // a day with more or fewer words than the settings wanted, against other targets too
+        assert_eq!(
+            ok("honeycomb.issues", json!({"puzzle": puzzle})),
+            case["issues"]
+        );
+        for target in case["targets"].as_array().unwrap() {
+            let other = super::with(
+                &super::with(puzzle, "target_min", target["target_min"].clone()),
+                "target_max",
+                target["target_max"].clone(),
+            );
+            let got = ok("honeycomb.issues", json!({"puzzle": other}));
+            assert_eq!(got, target["issues"], "{target}");
+            warned += got.as_array().unwrap().len();
+        }
     }
-    println!("honeycomb: {steps} steps agree with Python");
+    assert!(warned >= 6, "days outside their targets: {warned}");
+    println!("honeycomb: {steps} steps agree with Python ({warned} warnings)");
 }
 
 fn made(seed: u64, settings: Value, content: &Value) -> Value {

@@ -122,6 +122,7 @@ fn promo_years_pick_the_length_and_the_result_like_python() {
         }
         let puzzle = &got["ok"];
         assert_eq!(puzzle["length"], row["got_length"], "{row}");
+        assert_eq!(puzzle["promo_skipped"], row["skipped"], "{row}");
         assert_eq!(!puzzle["promo"].is_null(), !row["promo"].is_null(), "{row}");
         assert_eq!(puzzle["message"], row["message"], "{row}");
         if !puzzle["promo"].is_null() {
@@ -153,6 +154,45 @@ fn equation_plays_match_python() {
         );
     }
     println!("equation: {steps} steps agree with Python");
+}
+
+#[test]
+fn equation_checks_the_day_against_the_teams_equations_like_python() {
+    let (mut cases, mut seen) = (0, std::collections::BTreeSet::new());
+    for play in fixture("equation_play")["plays"].as_array().unwrap() {
+        for case in play["issues"].as_array().unwrap() {
+            let mut day = play["puzzle"].clone();
+            for (key, value) in case["patch"].as_object().unwrap() {
+                // an id may be a number: the puzzle keeps it as text
+                day[key] = match (key.ends_with("_id"), value.as_i64()) {
+                    (true, Some(n)) => json!(n.to_string()),
+                    _ => value.clone(),
+                };
+            }
+            let got = ok(
+                "equation.issues",
+                json!({"puzzle": day, "content": {"equations": case["equations"]}}),
+            );
+            assert_eq!(got, case["issues"], "{}", case["patch"]);
+            // without the equations only a promo no equation could make is told
+            let alone: Vec<Value> = case["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| i["code"] == "promo_skipped")
+                .cloned()
+                .collect();
+            assert_eq!(ok("equation.issues", json!({"puzzle": day})), json!(alone));
+            cases += 1;
+            for code in super::codes(&got) {
+                seen.insert(code);
+            }
+        }
+    }
+    for code in ["mine_removed", "starter_removed", "promo_skipped"] {
+        assert!(seen.contains(code), "never saw {code}: {seen:?}");
+    }
+    println!("equation: {cases} days against the team's equations agree with Python ({seen:?})");
 }
 
 fn made(seed: u64, settings: Value, content: Value) -> Value {

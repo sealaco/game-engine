@@ -14,10 +14,11 @@ from app.games import hints as hint_rules
 from app.games import kit
 import csv
 import dataclasses
+import itertools
 import unicodedata
 
 from app.games.base import MoveError, Verdict
-from app.games.in_order.bank import BankItem, BankSet
+from app.games.in_order.bank import BankItem, BankSet, OrderBank
 from app.games.in_order.game import InOrder, _round as order_round
 from app.games.in_order.settings import Settings as OrderSettings
 from app.games.flip_arrows.game import DIRS as ARROW_DIRS, FlipArrows, expected as arrow_expected
@@ -341,7 +342,10 @@ def bridges_play() -> list[dict]:
         edges, crosses = build_edges(size, size, pts)
         cases.append({"puzzle": {**b, "max_bridges": max_b}, "view": game.public_view(b, game.new_state(b, None, None)),
                       "reveal": game.reveal(b, {}), "marked": marked, "taps": taps, "after": after,
-                      "solve": list(bridge_count(needs, edges, crosses, max_b, 2))})
+                      "solve": list(bridge_count(needs, edges, crosses, max_b, 2)),
+                      "timing": {"min_time_ms": game.min_time_ms(b), "fast_play": game.fast_play({})},
+                      "issues": {"unique": _issues_of(game.content_issues({**b, "unique": True}, None)),
+                                 "not_unique": _issues_of(game.content_issues({**b, "unique": False}, None))}})
     return cases
 
 
@@ -358,11 +362,12 @@ class _Judge:
         return _ANSWER_WORDS
 
 
-def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", "score"), view_drop=("score",)):
+def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", "score"), view_drop=("score",), watch=None):
     """Plays a step game through Python's own `move`: `choose(state, n)` gives each move and the
     clock it comes at. Each step records the move, Python's answer (or the code it refused with),
     whether the game finished, the pause taken off the clock and the view after it; two more
-    moves are tried once the game is over."""
+    moves are tried once the game is over. `watch(state, ms)` is what a step records as
+    `hints_now` before it is played (`_hint_watch`)."""
     state = game.new_state(content, None, None)
     first = game.public_view(content, state)
     out, over = [], 0
@@ -375,6 +380,8 @@ def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", 
             if lock is not None and lock.get("code") == "time_up":
                 continue  # a clock rule: the caller's
             rec = {"hint": key, "request": request, "ms": ms}
+            if watch is not None:
+                rec["hints_now"] = watch(state, ms)
             try:
                 if game.hint_unavailable(content, state, key) is not None or lock is not None:
                     raise MoveError("unavailable")
@@ -388,6 +395,8 @@ def _drive(game, content, choose, steps, drop_view=(), drop_response=("points", 
                         "view": {k: v for k, v in view.items() if k not in (*view_drop, *drop_view)}})
             continue
         rec = {"move": mv, "ms": ms}
+        if watch is not None:
+            rec["hints_now"] = watch(state, ms)
         if rest:  # Liftoff: the question the judge is asked, and what it says
             ask = game.judge_ask(content, state, mv)
             rec["ask"] = dataclasses.asdict(ask) if ask else None
@@ -449,7 +458,8 @@ def one_to_25_play() -> list[dict]:
                     marks.append("wrong")
             marked.append({"answers": a, "found": found, "mistakes": mistakes, "marks": marks,
                            "valid": isinstance(a, list) and game._taps(content, a) == a})
-        cases.append({"puzzle": content, "view": game.public_view(content, {}), "solution": sol, "marked": marked})
+        cases.append({"puzzle": content, "view": game.public_view(content, {}), "solution": sol, "marked": marked,
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play({})}})
     return cases
 
 
@@ -483,7 +493,22 @@ def flip_arrows_play() -> list[dict]:
 
         played, final = _drive(game, content, choose, 260 if perfect else 150, drop_view=("arrows",))
         cases.append({"puzzle": {**content, "time_limit_s": limit}, "end": final.get("end"),
-                      "reveal": game.reveal(content, final), **played})
+                      "reveal": game.reveal(content, final),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
+    # answers at a steady pace (gaps in ms, repeated): the mean gap against 200 ms and the 40 answers it takes
+    for seed, (answers, gaps) in enumerate([(45, [199]), (45, [200]), (41, [150]), (39, [100]), (41, [150, 151]), (41, [151, 152]), (60, [100, 301])]):
+        game = FlipArrows(FlipSettings(time_limit_s=120, yellow_pct=35, points_right=1, streak_max=0, points_wrong=0))  # points that never reach 1,000
+        content = game.generate(7000 + seed, None, None)
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += gaps[n % len(gaps)]
+            return {"index": state["at"], "answer": arrow_expected(content["arrows"][state["at"]])}, clock[0]
+
+        played, final = _drive(game, content, choose, answers, drop_view=("arrows",))
+        cases.append({"puzzle": {**content, "time_limit_s": 120}, "end": final.get("end"),
+                      "reveal": game.reveal(content, final),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
     return cases
 
 
@@ -592,7 +617,27 @@ def triples_play() -> list[dict]:
         cases.append({"puzzle": {**content, "hint_button": s.hint_button, "show_count": s.show_count,
                                  "time_limit_s": s.time_limit_s},
                       "reveal": game.reveal(content, final), "found": final["found"], "wrong": final["wrong"],
-                      "hints": final["hints"], "at_ms": final["at_ms"], "end": final["end"], **played})
+                      "hints": final["hints"], "at_ms": final["at_ms"], "end": final["end"],
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
+    # triples found at a set pace (gaps in ms from the last, the first from the start): under 500 ms three times or more
+    for seed, gaps in enumerate([[499] * 8, [500] * 8, [499, 500, 499, 500, 499], [499, 500, 500, 499, 500], [0, 1, 2], [300, 450, 20000, 100],
+                                 [2000, 100, 100, 100, 100, 5000], [499]]):
+        rng = random.Random(1850 + seed)
+        s = TripleSettings(time_limit_s=300, features=3 + seed % 2, table=9, hint_button=True, show_count=False)
+        game = Triples(s)
+        content = game.generate(seed * 101 + 9, None, None)
+        nf, clock = s.features, [0]
+
+        def choose(state, n):
+            clock[0] += gaps[n % len(gaps)]
+            return {"type": "pick", "slots": list(rng.choice(find_triples(state["table"], nf)))}, clock[0]
+
+        played, final = _drive(game, content, choose, len(gaps) + seed % 3)
+        cases.append({"puzzle": {**content, "hint_button": s.hint_button, "show_count": s.show_count,
+                                 "time_limit_s": s.time_limit_s},
+                      "reveal": game.reveal(content, final), "found": final["found"], "wrong": final["wrong"],
+                      "hints": final["hints"], "at_ms": final["at_ms"], "end": final["end"],
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
     return cases
 
 
@@ -667,12 +712,31 @@ def in_order() -> dict:
                 return {"order": rng.choice(bad)}, clock_ms[0]
             return rng.choice([{}, None, {"order": "x"}, {"type": "skip"}, []]), clock_ms[0]
 
-        played, final = _drive(game, content, choose, 90)
+        played, final = _drive(game, content, choose, 90, watch=_hint_watch(game, content, game.settings.hints_max))
         played = _strip(played, ("share", "points", "bonus", "score"))
+        # the day against the bank as it is now: as it was, a set gone, a set's item edited, another item edited, what the build gave up
+        used = [{k: v for k, v in i.items() if k in ("label", "shown", "key")} for i in content["rounds"][0]["items"]]
+
+        def now_of(sets_now):
+            return OrderBank(tuple(sets_now))
+
+        def edited(bset, label):
+            return dataclasses.replace(bset, items=tuple(dataclasses.replace(i, shown=i.shown + "!") if i.label == label else i for i in bset.items))
+
+        spare = next((i.label for i in sets[0].items if i.label not in {u["label"] for u in used}), None)
+        banks = [("as it was", list(sets), content), ("a set gone", sets[1:], content), ("an item edited", [edited(sets[0], used[0]["label"]), *sets[1:]], content),
+                 ("an item added", [dataclasses.replace(sets[0], items=(*sets[0].items, BankItem("Extra", "9", 9999.0))), *sets[1:]], content),
+                 ("both relaxed", list(sets), {**content, "relaxed": ["level", "repeat"]}),
+                 ("every set gone", [], {**content, "relaxed": ["repeat"]})]
+        if spare is not None:
+            banks.append(("an unused item edited", [edited(sets[0], spare), *sets[1:]], content))
+        issues = [{"what": what, "bank": [_order_dict(b) for b in bank], "relaxed": day["relaxed"],
+                   "issues": _issues_of(game.content_issues(day, _Ctx(order_sets=lambda bank=bank: now_of(bank))))}
+                  for what, bank, day in banks]
         plays.append({"puzzle": {**content, "clock_s": clock}, "answers": [
             {k: a[k] for k in ("index", "result", "placed", "right", "ms")} for a in final["answers"]],
             "reveal": {"rounds": [{k: v for k, v in r.items() if k not in ("share", "points", "bonus")}
-                                  for r in game.reveal(content, final)["rounds"]]}, **played})
+                                  for r in game.reveal(content, final)["rounds"]]}, "issues": issues, **played})
     return {"spreads": spreads, "plays": plays}
 
 
@@ -818,7 +882,10 @@ def liftoff() -> dict:
         answers = [{k: a[k] for k in ("index", "result", "tier", "ms")} for a in final["answers"]]
         plays.append({"puzzle": {"day": 1, "prompts": [prompts[i] for i in ids], "clock_s": clock},
                       "answers": answers, "reveal": {"prompts": reveal["prompts"]}, **played})
-    return {"prompts": list(prompts.values()), "finds": finds, "norms": norms, "plays": plays}
+    real = list(prompts)  # a day's prompts against the list as it is now: some no longer on it
+    gone = [{"ids": ids, "issues": _issues_of(Liftoff(LiftSettings()).content_issues({"day": 1, "prompts": ids}, None))}
+            for ids in (real[:3], [*real[:2], "gone_a"], ["gone_a", "gone_b", real[0]], ["gone_a"], [], real[3:10])]
+    return {"prompts": list(prompts.values()), "finds": finds, "norms": norms, "plays": plays, "gone": gone}
 
 
 def _chain_rows() -> tuple[Compounds, list[tuple[list[str], list[str | None]]], list[list[str]]]:
@@ -828,6 +895,37 @@ def _chain_rows() -> tuple[Compounds, list[tuple[list[str], list[str | None]]], 
         clues = [c or None for c in (r["clues"] or "").split("|")]
         chains.append((split_words(r["words"]), clues))
     return Compounds.of(pairs), chains, [list(p) for p in pairs]
+
+
+def _chain_issues(game, chain, content, compounds, pairs):
+    """A day's chain against the bank as it is now (`content_issues`): as it was, gone, changed, a pair out of the compound list,
+    another word that fits the link (a pair in, or two), the day wanting a Prom chain."""
+    words, found = list(chain.words), []
+
+    def bank_of(chains=(chain,), drop=(), add=()):
+        gone = {tuple(p) for p in drop}
+        kept = [p for p in pairs if tuple(p) not in gone] + [list(p) for p in add]
+        return ChainBank(tuple(chains), Compounds.of([tuple(p) for p in kept]))
+
+    def case(what, bank, drop=(), add=(), patch=None):
+        day = {**content, **(patch or {})}
+        found.append({"what": what, "chains": [{"id": c.id, "words": list(c.words)} for c in bank.chains], "drop": [list(p) for p in drop],
+                      "add": [list(p) for p in add], "patch": patch or {},
+                      "issues": _issues_of(game.content_issues(day, _Ctx(link_chains=lambda bank=bank: bank)))})
+
+    case("as it was", bank_of())
+    case("chain gone", bank_of(chains=()))
+    case("chain changed", bank_of(chains=(dataclasses.replace(chain, words=(*words[:-1], words[-1] + "S")),)))
+    case("a pair out", bank_of(drop=[(words[0], words[1])]), drop=[(words[0], words[1])])
+    link = next((i for i in range(1, len(words) - 1) if len(set(words[i])) > 1), None)
+    if link is not None:
+        other = next("".join(p) for p in itertools.permutations(words[link]) if "".join(p) != words[link])
+        case("a word the tiles lay", bank_of(add=[(words[link - 1], other)]), add=[(words[link - 1], other)])
+        both = [(words[link - 1], other), (other, words[link + 1])]
+        case("a word that fits too", bank_of(add=both), add=both)
+    case("a prom day, no prom chain", bank_of(), patch={"prom_day": True, "tag": "everyday"})
+    case("a prom day, a prom chain", bank_of(), patch={"prom_day": True, "tag": "prom"})
+    return found
 
 
 def link_chain() -> dict:
@@ -900,12 +998,14 @@ def link_chain() -> dict:
                 return rng.choice([{}, None, {"guess": near, "word": None}]), clock[0]
             return {**ask, "guess": near}, clock[0]
 
-        played, final = _drive(game, content, choose, 90, drop_response=("points", "score", "hints", "cost"))
+        played, final = _drive(game, content, choose, 90, drop_response=("points", "score", "hints", "cost"),
+                               watch=_hint_watch(game, content, game.settings.hints_max))
         facts = {"links": links, "found": sum(o == "found" for o in final["outcomes"]),
                  "passed": sum(o == "passed" for o in final["outcomes"]), "auto_passed": sum(o == "auto" for o in final["outcomes"]),
                  "wrong": sum(final["wrong"]), "passes": final["passes"], "done_ms": final["done_ms"],
                  "hints": len(final.get("hints") or [])}
-        plays.append({"puzzle": {**content, **rules}, "facts": facts, "reveal": game.reveal(content, final), **played})
+        plays.append({"puzzle": {**content, **rules}, "facts": facts, "reveal": game.reveal(content, final),
+                      "issues": _chain_issues(game, chain, content, compounds, pairs), **played})
     return {"compounds": pairs, "problems": problems, "made": made, "plays": plays}
 
 
@@ -1212,7 +1312,26 @@ def odd_one_out_play() -> dict:
         played = _strip(played, ("score",))
         plays.append({"puzzle": {**content, **{k: v for k, v in settings.items()}}, "found": final["found"], "wrong": final["wrong"],
                       "took_ms": final["took_ms"], "level": final["max_level"] + 1, "max_grid": final["max_grid"], "end": final["end"],
-                      "reveal": game.reveal(content, final), **played})
+                      "reveal": game.reveal(content, final),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
+    # finds at a set pace (ms from the round's serving): under 250 ms three times or more
+    for seed, gaps in enumerate([[249] * 6, [250] * 6, [249, 250, 249, 250, 249], [249, 250, 250, 249, 250], [1, 2], [100, 5000, 120, 90, 8000, 40]]):
+        settings = {"kind": "mixed", "curve": "normal", "start_grid": 3, "max_grid": 7, "step_back": False, "time_limit_s": 60}
+        game = OddGame(OddSettings(**settings))
+        content = game.generate(seed * 977 + 5, None, None)
+        clock = [0]
+
+        def choose(state, n):
+            clock[0] += gaps[n % len(gaps)]
+            rnd = odd_round_of(content, state, game.settings)
+            return {"serial": state["serial"], "tap": rnd["odd"], "_as": "odd"}, clock[0]
+
+        played, final = _drive(game, content, choose, len(gaps) + 1, drop_view=("score",))
+        played = _strip(played, ("score",))
+        plays.append({"puzzle": {**content, **{k: v for k, v in settings.items()}}, "found": final["found"], "wrong": final["wrong"],
+                      "took_ms": final["took_ms"], "level": final["max_level"] + 1, "max_grid": final["max_grid"], "end": final["end"],
+                      "reveal": game.reveal(content, final),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
     return {"rounds": rounds, "plays": plays}
 
 
@@ -1299,7 +1418,35 @@ def what_comes_next_play() -> dict:
         played, final = _drive(game, content, choose, 90, drop_view=("score",))
         played = _strip(played, ("points", "score"))
         plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"]},
-                      "log": final["log"], "end": final["end"], "reveal": _strip(game.reveal(content, final), ("score",)), **played})
+                      "log": final["log"], "end": final["end"], "reveal": _strip(game.reveal(content, final), ("score",)),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
+    # answers after a set time from the puzzle's serving (ms): under 800 ms is flagged, 800 is not, a time out never is
+    for seed, took in enumerate([[799], [800], [100, 5000, 700], [5000, 6000], [799, 799, None, 100]]):
+        settings = {"rounds": 4, "round_s": 10, "rules": 1 + seed % 3, "options": 4, "intruder_pct": 50 * (seed % 3), "show_rule": True, "time_limit_s": 300}
+        game = WcnGame(WcnSettings(**settings))
+        content = game.generate(seed * 31 + 700, None, None)
+        clock = [0]
+
+        def choose(state, n):
+            at = min(state["at"], len(content["puzzles"]) - 1)
+            puzzle = content["puzzles"][at]
+            if state["phase"] == "reveal":
+                clock[0] = (state["answered_ms"] or 0) + 500
+                return {"type": "next"}, clock[0]
+            wait = took[at % len(took)]
+            field = "choice" if puzzle["kind"] == "complete" else "cell"
+            right = puzzle["answer"] if puzzle["kind"] == "complete" else puzzle["cell"]
+            if wait is None:  # nothing sent until the puzzle's time is up
+                clock[0] = max(clock[0], state["shown_ms"] + settings["round_s"] * 1000)
+                return {"index": at, field: None}, clock[0]
+            clock[0] = max(clock[0], state["shown_ms"] + wait)
+            return {"index": at, field: right}, clock[0]
+
+        played, final = _drive(game, content, choose, 12, drop_view=("score",))
+        played = _strip(played, ("points", "score"))
+        plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"]},
+                      "log": final["log"], "end": final["end"], "reveal": _strip(game.reveal(content, final), ("score",)),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
     return {"grids": grids, "matrices": matrices, "plays": plays}
 
 
@@ -1373,11 +1520,13 @@ def nerdle_play() -> dict:
             return r.choice([{"guess": answer[:-1]}, {"guess": answer + "1"}, {"guess": "a" * length}, {"guess": "1+1=3" + "0" * (length - 5)},
                              {"guess": "9" * length}, {"guess": "="* length}, {"guess": 5}, {}, None, {"guess": ""}]), clock[0]
 
-        played, final = _drive(game, content, choose, 40, drop_view=())
+        played, final = _drive(game, content, choose, 40, drop_view=(), watch=_hint_watch(game, content, 0))
         plays.append({"puzzle": {**content, "hard_mode": settings["hard_mode"], "commutative": settings["commutative"],
                                  "time_limit_s": settings["time_limit_s"]},
                       "solved": final["solved"], "guesses": final["guesses"], "marks": final["marks"],
-                      "reveal": game.reveal(content, final), **played})
+                      "reveal": game.reveal(content, final),
+                      "issues": _issues_of(game.content_issues(content, None)),
+                      "issues_fallback": _issues_of(game.content_issues({**content, "fallback": True}, None)), **played})
     return {"checks": checks, "made": made, "plays": plays}
 
 
@@ -1388,6 +1537,17 @@ class _EqCtx:
         self.game_date = day
         if promo_year is not None:
             self.promo_year = promo_year
+
+
+class _EqBank(_EqCtx):
+    """The context with the team's equations (`my_equations`)."""
+
+    def __init__(self, day, rows):
+        super().__init__(day)
+        self._rows = rows
+
+    def my_equations(self):
+        return self._rows
 
 
 def equation_play() -> dict:
@@ -1426,14 +1586,15 @@ def equation_play() -> dict:
                     promos.append({"ops": list(ops), "length": length, "year": year, "none": True})
                     continue
                 promos.append({"ops": list(ops), "length": length, "year": year, "got_length": content["length"], "promo": content["promo"],
-                               "result": eq_result_of(content["equation"]), "message": content["message"]})
+                               "result": eq_result_of(content["equation"]), "message": content["message"], "skipped": content["promo_skipped"]})
     plays = []
     for seed in range(28):
         r = random.Random(11_500 + seed)
         ops = (("+", "-", "*", "/"), ("+", "-", "*"), ("+", "-"), ("*", "/", "+"))[seed % 4]
         settings = {"tries": 3 + seed % 6, "ops_allowed": ops, "accept_swapped": seed % 3 != 0, "keep_green": seed % 4 != 1,
                     "show_yellow": seed % 5 != 2, "starter_mode": "none" if seed % 7 == 6 else "given", "hints_from_try": 1,
-                    "promo_days": ("Fri", "Sat") if seed % 2 else ()}
+                    "promo_days": ("Fri", "Sat") if seed % 2 else (),
+                    "hints": _all_hints("eq_spot", "operation", "result", "place_char"), "hints_max": 1 + seed % 4}
         game = EqGame(EqSettings(**settings))
         day = date(2026, 12, 14) + timedelta(days=seed % 7)
         content = game.generate(seed * 71 + 3, None, _EqCtx(day, 2027 + seed % 9))
@@ -1461,11 +1622,28 @@ def equation_play() -> dict:
                              {"guess": ("1" + off[0] + "1=2" + "0" * length)[:length] if off else "0" * length}, {"guess": 5}, {}, None,
                              {"guess": "1+1=3" + "0" * (length - 5)}, {"guess": ""}]), clock[0]
 
-        played, final = _drive(game, content, choose, 45, drop_view=())
+        played, final = _drive(game, content, choose, 45, drop_view=(), watch=_hint_watch(game, content, settings["hints_max"]))
         greens, yellows = game.missed(content, final)
+        # the day against the team's equations as they are now: one the day plays or starts with removed, a promo no equation could make
+        patches = [({}, [], []), ({"mine_id": "m7"}, ["m7"], []), ({"mine_id": "m7"}, ["x", 5], []), ({"mine_id": "m7", "picked": True}, ["x"], []),
+                   ({"mine_id": 7}, [7, "y"], []), ({"mine_id": 7}, ["y"], []), ({"starter_id": "s3"}, ["s3"], []), ({"starter_id": "s3"}, [], []),
+                   ({"mine_id": "m7", "starter_id": "s3"}, ["x"], []), ({"promo_skipped": 2031}, ["m7"], [])]
+        issues = []
+        for patch, ids, _ in patches:
+            if "starter_id" in patch and content.get("starter") is None:
+                continue
+            day = dict(content)
+            if "mine_id" in patch:
+                day.update(source="mine", mine_id=patch["mine_id"], picked=patch.get("picked", False))
+            if "starter_id" in patch:
+                day.update(starter_source="mine", starter_id=patch["starter_id"])
+            if "promo_skipped" in patch:
+                day["promo_skipped"] = patch["promo_skipped"]
+            ctx = _EqBank(day=date(2026, 12, 14), rows=[{"id": i, "use_as": "hidden", "text": "1+1=2"} for i in ids])
+            issues.append({"patch": patch, "equations": [{"id": i} for i in ids], "issues": _issues_of(game.content_issues(day, ctx))})
         plays.append({"puzzle": puzzle, "solved": final["solved"], "tries": len(final["guesses"]), "given": final["given"],
                       "hints": [h["key"] for h in final.get("hints", [])], "greens": greens, "yellows": yellows,
-                      "reveal": game.reveal(content, final), **played})
+                      "reveal": game.reveal(content, final), "issues": issues, **played})
     return {"pools": pools, "checks": checks, "scores": scores, "promos": promos, "plays": plays}
 
 
@@ -1493,7 +1671,8 @@ def honeycomb_play() -> dict:
         fit_valid |= {w for w in valid if set(w) <= letters}
         hives.append({"letters": "".join(sorted(letters)), "center": content["center"], "min_len": min_len, "kind": kind,
                       "answers": content["answers"], "pangrams": content["pangrams"], "max_points": content["max_points"]})
-        puzzle = {**content, "others": others, "time_limit_s": settings["time_limit_s"], "show_count": settings["show_count"], "reveal": settings["reveal"]}
+        puzzle = {**content, "others": others, "time_limit_s": settings["time_limit_s"], "show_count": settings["show_count"], "reveal": settings["reveal"],
+                  "target_min": settings["target_min"], "target_max": settings["target_max"]}
         r = random.Random(12_000 + seed)
         clock = [0]
         letter_list = sorted(letters)
@@ -1523,7 +1702,13 @@ def honeycomb_play() -> dict:
         played, final = _drive(game, content, choose, 70, drop_view=("points", "max_points"))
         played = _strip(played, ("points", "total_points", "score"))
         plays.append({"puzzle": puzzle, "found": final["found"], "end": final["end"],
-                      "reveal": _strip(game.reveal(content, final), ("points", "max_points")), **played})
+                      "reveal": _strip(game.reveal(content, final), ("points", "max_points")),
+                      "issues": _issues_of(game.content_issues(content, None)), **played})
+        n = len(content["answers"])  # the same day against other targets (the fewest and most are sorted when they are the wrong way round)
+        plays[-1]["targets"] = []
+        for lo, hi in ((5, 10), (max(5, n), 150), (5, max(10, n)), (min(120, n + 1), 150), (5, max(10, n - 1)), (120, 10), (n, max(10, n)), (max(5, n - 3), max(10, n - 1))):
+            other = HcGame(HcSettings(**{**settings, "target_min": lo, "target_max": hi}))
+            plays[-1]["targets"].append({"target_min": lo, "target_max": hi, "issues": _issues_of(other.content_issues(content, None))})
     return {"common": sorted(fit_common), "valid": sorted(fit_valid), "hives": hives, "plays": plays}
 
 
@@ -1682,7 +1867,8 @@ def waffle_play() -> dict:
         plays.append({"puzzle": {**content, "extra_swaps": settings["extra_swaps"], "show_yellow": settings["show_yellow"],
                                  "lock_greens": settings["lock_greens"]},
                       "solved": final["solved"], "used": final["used"], "ended_ms": final.get("ended_ms"), "letters": final["letters"],
-                      "reveal": game.reveal(content, final), **played})
+                      "reveal": game.reveal(content, final),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)}, **played})
     return {"swaps": swaps, "marks": marks, "cells": {str(n): wf_cells_of(n) for n in (5, 7)},
             "lines": {str(n): wf_lines_of(n) for n in (5, 7)}, "plays": plays}
 
@@ -1737,9 +1923,35 @@ def word_search_play() -> dict:
 
         played, final = _drive(game, content, choose, 80, drop_view=("score",))
         played = _strip(played, ("score",))
-        plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"]},
+        plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"], "bonus_words": settings["bonus_words"]},
                       "found": [{k: f[k] for k in ("word", "bonus", "ms")} for f in final["found"]], "done_ms": final["done_ms"], "end": final["end"],
-                      "reveal": game.reveal(content, final), **played})
+                      "reveal": game.reveal(content, final),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "issues": _issues_of(game.content_issues(content, None)), **played})
+    # words found at a set pace (ms from the last): under 400 ms (any one is flagged), and the words wanted that did not fit
+    for seed, gaps in enumerate([[399], [400], [400, 399, 5000], [100, 100, 100, 100], [3000, 200, 1, 30000]]):
+        settings = {"size": 8 + seed, "count": 6 + seed, "dirs": "all", "bonus_words": 1 + seed % 3, "theme_fill": True, "hide_list": False,
+                    "time_limit_s": 240}
+        game = WsGame(WsSettings(**settings))
+        try:
+            content = game.generate(seed * 6007 + 13, None, None)
+        except NoContentError:
+            continue
+        placed = content["placed"]
+        clock = [0]
+
+        def choose(state, k):
+            clock[0] += gaps[k % len(gaps)]
+            todo = [p for p in placed if p["word"] not in {f["word"] for f in state["found"]}] or placed
+            return {"a": todo[0]["a"], "b": todo[0]["b"]}, clock[0]
+
+        played, final = _drive(game, content, choose, len(placed) + 1, drop_view=("score",))
+        played = _strip(played, ("score",))
+        plays.append({"puzzle": {**content, "time_limit_s": settings["time_limit_s"], "bonus_words": settings["bonus_words"]},
+                      "found": [{k: f[k] for k in ("word", "bonus", "ms")} for f in final["found"]], "done_ms": final["done_ms"], "end": final["end"],
+                      "reveal": game.reveal(content, final),
+                      "timing": {"min_time_ms": game.min_time_ms(content), "fast_play": game.fast_play(final)},
+                      "issues": _issues_of(game.content_issues(content, None)), **played})
     return {"lines": lines, "plays": plays}
 
 
@@ -1762,6 +1974,15 @@ def _hints_watch(game, content, log):
             return out
         return watched
     return wrap
+
+
+def _hint_watch(game, content, most):
+    """`_drive`'s `watch` for a game with hints (or a try): what `hints.kinds` says at each step (which hints can be
+    taken and why not, with the caller's most as `max`), the game's lock and the try being played."""
+    def watch(state, ms):
+        kinds = [{"key": k.key, "state": k.state, "why": k.why} for k in hint_rules.kinds(game, content, state, ms)]
+        return {"max": most, "kinds": kinds, "try": game.current_try(state), "lock": game.hint_lock(content, state, ms)}
+    return watch
 
 
 def _attach(played, key, values, wrap=lambda v: v):
@@ -5068,8 +5289,22 @@ def shape_fit_play() -> dict:
     return {"plays": cases}
 
 
+def hooks() -> dict:
+    """What each of La Promo's games overrides of `DailyGame`'s hooks (its registry's order): the hooks beyond play, the keys of
+    its hints, whether it has waits and how it is played. `tests/contract/hooks.rs` lists them against the calls the engine offers."""
+    from app.games.base import DailyGame
+    from app.games.registry import GAMES
+
+    names = ["min_time_ms", "fast_play", "play_copy", "content_issues", "hint_lock", "hint_unavailable", "current_try", "waiting_ms",
+             "take_moves", "check_moves", "give_hint", "judge_ask", "addressed", "lock_content"]
+    return {"games": {key: {"mode": game.mode.value, "hooks": [n for n in names if getattr(type(game), n) is not getattr(DailyGame, n)],
+                            "hint_keys": list(game.hint_keys), "has_waits": bool(game.has_waits)}
+                      for key, game in GAMES.items()}}
+
+
 OUT.mkdir(exist_ok=True)
 WRITERS = {
+    "hooks": hooks,
     "tube_sort": tube_sort,
     "light_up": light_up,
     "half_half": half_half,

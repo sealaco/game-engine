@@ -44,6 +44,7 @@ const INTRUDER_TRIES: usize = 30; // tries at an intruder before the rule picks 
 
 const BETWEEN_MAX_MS: i64 = 15_000; // an answer and its rule show off the clock, up to this long, until "next"
 const LATE_MS: i64 = 1_500; // an answer sent as a puzzle's time ran out still counts if it comes this soon
+const FAST_MS: i64 = 800; // an answer quicker than this is flagged (`timing`): no one reads a matrix that fast
 const EARLY_TIMEOUT_MS: i64 = 1_000; // a time out may come this much before the puzzle's time is up
 
 fn domain(a: usize) -> &'static [i64] {
@@ -779,6 +780,22 @@ impl Game for WhatComesNext {
             })
             .collect();
         json!({"puzzles": out})
+    }
+
+    /// No floor. `fast_play`: an answer (not a time out) under 800 ms.
+    fn timing(_p: &Puzzle, s: Option<&State>) -> Option<Value> {
+        let quick = s.map_or(0, |s| {
+            s.log
+                .iter()
+                .filter(|e| e.outcome != "timeout" && e.ms < FAST_MS)
+                .count()
+        });
+        let fast = if quick > 0 {
+            json!({"quick_answers": format!("{quick} in under {FAST_MS} ms")})
+        } else {
+            json!({})
+        };
+        Some(json!({"min_time_ms": 0, "fast_play": fast}))
     }
 }
 

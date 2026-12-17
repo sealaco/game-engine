@@ -16,11 +16,15 @@
 //! - `promo`: the season's promo year: the drawn equation makes its last two digits (6 characters,
 //!   8 when fewer than 3 six-character ones exist);
 //! - `message`: shown by `reveal` once found (a promo day's message is made from the settings'
-//!   `promo_message`).
+//!   `promo_message`);
+//! - `mine_id`, `starter_id`, `picked`: where the day's equation and first guess came from (the
+//!   ids of the team's own equations they are, and whether the CRM picked the day's): what
+//!   `issues` checks against the team's equations as they are now.
 
 use crate::arith::Frac;
-use crate::game::{Game, Moved, Refused, Step, playing, refuse, whole};
+use crate::game::{Game, HintKind, HintKinds, Moved, Refused, Step, playing, refuse, whole};
 use crate::marks::{Mark, mark};
+use crate::quiz;
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -111,6 +115,9 @@ struct Content {
     avoid: Vec<String>,
     promo: Option<i64>,
     message: Option<String>,
+    mine_id: Option<Value>,
+    starter_id: Option<Value>,
+    picked: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -129,6 +136,17 @@ pub struct Puzzle {
     pub accept_swapped: bool,
     pub keep_green: bool,
     pub show_yellow: bool,
+    /// The team's equation the day plays (its id), the team's equation the first guess is, and
+    /// whether the CRM picked the day's: what `issues` compares with the team's equations now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starter_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picked: bool,
+    /// The promo year of a promo day no equation of the day's length and operations could make.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub promo_skipped: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -709,13 +727,13 @@ impl Game for Equation {
         }
         let mut rng = Rng::new(seed);
         let mut pools = Pools(HashMap::new());
-        let equation = match &content.equation {
+        let (equation, promo_skipped) = match &content.equation {
             Some(pick) => {
                 let text = normalized(pick);
                 if let Some(why) = check(&text, &ops) {
                     return Err(why);
                 }
-                text
+                (text, None)
             }
             None => draw(
                 &mut rng,
@@ -765,6 +783,10 @@ impl Game for Equation {
             accept_swapped: s.accept_swapped,
             keep_green: s.keep_green,
             show_yellow: s.show_yellow,
+            mine_id: content.mine_id.as_ref().map(quiz::id_text),
+            starter_id: content.starter_id.as_ref().map(quiz::id_text),
+            picked: content.picked,
+            promo_skipped,
         })
     }
 
@@ -846,6 +868,89 @@ impl Game for Equation {
         out
     }
 
+    /// The hints, once a game: `eq_spot` is left out on a day that shows `=` and locked (`known`)
+    /// once `=` is in its place, `place_char` locked (`last_char`) when one character is missing.
+    /// The try being played is the guesses made, plus one.
+    fn hint_kinds(p: &Puzzle, s: &State, _elapsed_ms: i64) -> Option<HintKinds> {
+        let known_now = known(p, s);
+        let missing = (0..p.equation.len())
+            .filter(|i| !known_now.contains_key(i))
+            .count();
+        let keys = ["eq_spot", "operation", "result", "place_char"]
+            .into_iter()
+            .filter_map(|key| {
+                let unavailable = if s.hints.iter().any(|h| h["key"] == json!(key)) {
+                    Some(json!({"code": "used"}))
+                } else if key == "eq_spot" && p.show_eq {
+                    return None; // "=" shows from the start: the hint is hidden
+                } else if key == "eq_spot" && known_now.contains_key(&eq_at(p)) {
+                    Some(json!({"code": "known"}))
+                } else if key == "place_char" && missing <= 1 {
+                    Some(json!({"code": "last_char"}))
+                } else {
+                    None
+                };
+                Some(HintKind { key, unavailable })
+            })
+            .collect();
+        Some(HintKinds {
+            current_try: s.guesses.len() as i64 + 1,
+            lock: None,
+            given: s.hints.len(),
+            in_order: false,
+            keys,
+        })
+    }
+
+    /// The day against the team's equations as they are now (`content: {equations: [{id}]}`): the
+    /// day's equation or first guess one of them that was removed (bad: build the day again), and
+    /// a promo day that no equation could make (warn). Not read: a team equation pinned to the day
+    /// (the days around the day). Without `content`, only the promo day.
+    fn issues(p: &Puzzle, args: &Value) -> Option<Vec<Value>> {
+        let shown = |text: &str| {
+            format!(
+                "“{}”",
+                text.chars()
+                    .map(|c| if "+-*/".contains(c) { symbol(c) } else { c })
+                    .collect::<String>()
+            )
+        };
+        let mut out = vec![];
+        if let Some(bank) = quiz::bank_by_id(args, "equations") {
+            if p.mine_id.as_ref().is_some_and(|id| !bank.contains_key(id)) && !p.picked {
+                out.push(quiz::bad(
+                    "mine_removed",
+                    format!(
+                        "{} was removed from your equations: build the day again.",
+                        shown(&p.equation)
+                    ),
+                ));
+            }
+            if p.starter_id
+                .as_ref()
+                .is_some_and(|id| !bank.contains_key(id))
+            {
+                out.push(quiz::bad(
+                    "starter_removed",
+                    format!(
+                        "The first guess {} was removed from your equations: build the day again.",
+                        shown(p.starter.as_deref().unwrap_or(""))
+                    ),
+                ));
+            }
+        }
+        if let Some(year) = p.promo_skipped {
+            out.push(quiz::warn(
+                "promo_skipped",
+                format!(
+                    "No equation of these operations makes {} (the {year} promo): this promo day plays any result.",
+                    year.rem_euclid(100)
+                ),
+            ));
+        }
+        Some(out)
+    }
+
     /// `eq_spot` (where `=` goes), `operation` (the operations, left to right), `result` (the
     /// right side) and `place_char` (the first missing character from the left, never the last).
     fn hint(
@@ -867,9 +972,10 @@ fn draw(
     row_length: usize,
     promo: Option<i64>,
     avoid: &[String],
-) -> Result<String, String> {
+) -> Result<(String, Option<i64>), String> {
     let mut length = row_length;
     let mut result: Option<i64> = None;
+    let mut skipped = None; // a promo day no equation could make
     if let Some(year) = promo {
         let r = year.rem_euclid(100);
         if length == 6 && pools.promo(6, ops, r).len() < PROMO_MIN {
@@ -877,6 +983,8 @@ fn draw(
         }
         if !pools.promo(length, ops, r).is_empty() {
             result = Some(r);
+        } else {
+            skipped = Some(year);
         }
     }
     let mut by_shape: Vec<(&'static str, Vec<String>)> = vec![];
@@ -910,7 +1018,7 @@ fn draw(
     let mut choices = if fresh.is_empty() { by_shape } else { fresh };
     choices.sort_by_key(|(shape, _)| *shape);
     let (_, texts) = &choices[rng.below(choices.len())];
-    Ok(texts[rng.below(texts.len())].clone())
+    Ok((texts[rng.below(texts.len())].clone(), skipped))
 }
 
 /// The caller's first guess when it fits the day's equation, else the best one the app has: many

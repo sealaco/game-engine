@@ -1,11 +1,11 @@
 //! Flip Arrows against La Promo's Python (`flip_arrows_play.json`) and on its own.
 
-use super::{fixture, moved, ok, replay};
+use super::{fixture, moved, ok, replay, timing_matches};
 use serde_json::{Value, json};
 
 #[test]
 fn flip_arrows_plays_match_python() {
-    let (mut steps, mut ends) = (0, 0);
+    let (mut steps, mut ends, mut quick) = (0, 0, 0);
     for case in fixture("flip_arrows_play").as_array().unwrap() {
         let puzzle = &case["puzzle"];
         // the points end a game at 1,000: that is the caller's, the engine goes on
@@ -24,9 +24,19 @@ fn flip_arrows_plays_match_python() {
                 json!({"puzzle": puzzle, "state": state}),
             );
             assert_eq!(reveal, case["reveal"]);
+            // forty answers or more at a mean gap under 200 ms are quicker than a person plays
+            quick += usize::from(timing_matches(
+                "flip_arrows",
+                puzzle,
+                &state,
+                &case["timing"],
+            ));
         }
     }
-    println!("flip_arrows: {steps} moves agree with Python ({ends} games to their end)");
+    assert!(quick >= 6, "quick play flagged: {quick}");
+    println!(
+        "flip_arrows: {steps} moves agree with Python ({ends} games to their end, {quick} flagged as quick)"
+    );
 }
 
 #[test]

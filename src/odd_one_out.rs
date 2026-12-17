@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const LATE_MS: i64 = 1_500; // a tap sent as the clock ran out still counts if it comes this soon after
+const FAST_FIND_MS: i64 = 250; // a find quicker than this is flagged (`timing`) …
+const FAST_FINDS: usize = 3; // … when it happens at least this many times in a game
 const KINDS: [&str; 4] = ["colour", "glyph", "emoji", "rotation"];
 
 /// Look-alike pairs, the easiest tier first.
@@ -344,6 +346,26 @@ impl Game for OddOneOut {
         json!({"found": s.found, "wrong": s.wrong, "level": s.max_level + 1, "max_grid": s.max_grid,
                "fastest_ms": times.iter().min(),
                "average_ms": (!times.is_empty()).then(|| crate::game::round_half_even(sum as f64 / times.len() as f64))})
+    }
+
+    /// No floor. `fast_play`: three finds or more under 250 ms.
+    fn timing(_p: &Puzzle, s: Option<&State>) -> Option<Value> {
+        let mut fast = json!({});
+        let quick: Vec<i64> = s.map_or(vec![], |s| {
+            s.took_ms
+                .iter()
+                .copied()
+                .filter(|&t| t < FAST_FIND_MS)
+                .collect()
+        });
+        if quick.len() >= FAST_FINDS {
+            fast["quick_finds"] = json!(format!(
+                "{} finds under {FAST_FIND_MS} ms (fastest {} ms)",
+                quick.len(),
+                quick.iter().min().unwrap()
+            ));
+        }
+        Some(json!({"min_time_ms": 0, "fast_play": fast}))
     }
 }
 

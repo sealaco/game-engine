@@ -27,6 +27,7 @@ mod guess_place;
 mod guess_the_year;
 mod higher_lower;
 mod honeycomb;
+mod hooks;
 mod in_order;
 mod keep_track;
 mod lebanon_guessr;
@@ -179,6 +180,12 @@ pub fn replay(
                 .map(|h| json!({"key": h["key"], "state": h["state"], "why": h["why"]}))
                 .collect();
             assert_eq!(json!(listed), now["kinds"], "{game}: step {n} hints now");
+            // the try being played and the game's own lock, where the case records them
+            for key in ["try", "lock"] {
+                if let Some(want) = now.get(key) {
+                    assert_eq!(got[key], *want, "{game}: step {n} hints {key}");
+                }
+            }
         }
         if let Some(key) = rec.get("hint") {
             // a hint: refused where La Promo's rules lock it, else the same hint, recorded
@@ -299,6 +306,17 @@ pub fn replay_plays(
         each(case, &puzzle, &state);
     }
     steps
+}
+
+/// A game's `timing` for a puzzle and a finished state against Python's `{min_time_ms, fast_play}`;
+/// whether it flagged quick play.
+pub fn timing_matches(game: &str, puzzle: &Value, state: &Value, want: &Value) -> bool {
+    let got = ok(
+        &format!("{game}.timing"),
+        json!({"puzzle": puzzle, "state": state}),
+    );
+    assert_eq!(got, *want, "{game}: timing");
+    !got["fast_play"].as_object().unwrap().is_empty()
 }
 
 /// A player's own copy of a day (`copy`): the same seed makes the same copy, its items are the

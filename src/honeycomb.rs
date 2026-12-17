@@ -12,7 +12,7 @@
 //! wouldn't show are left out of both by the caller. A puzzle is made from the seed: a seven-letter
 //! set from a common pangram (no S), a centre letter, the words they spell.
 
-use crate::game::{Game, Moved, Step, playing, py_strip, refuse};
+use crate::game::{Game, Moved, Step, issue, playing, py_strip, refuse};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -77,6 +77,19 @@ pub struct Puzzle {
     pub time_limit_s: i64,
     pub show_count: bool,
     pub reveal: bool,
+    /// The fewest and most words the settings wanted (`issues` says when the day is outside).
+    #[serde(default = "target_min")]
+    pub target_min: usize,
+    #[serde(default = "target_max")]
+    pub target_max: usize,
+}
+
+fn target_min() -> usize {
+    20
+}
+
+fn target_max() -> usize {
+    45
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -263,6 +276,8 @@ impl Game for Honeycomb {
             time_limit_s: s.time_limit_s,
             show_count: s.show_count,
             reveal: s.reveal,
+            target_min: s.target_min,
+            target_max: s.target_max,
         })
     }
 
@@ -327,6 +342,26 @@ impl Game for Honeycomb {
             );
         }
         out
+    }
+
+    /// A day with more or fewer words than the settings want (no letter set came closer).
+    fn issues(p: &Puzzle, _args: &Value) -> Option<Vec<Value>> {
+        let (lo, hi) = (
+            p.target_min.min(p.target_max),
+            p.target_min.max(p.target_max),
+        );
+        let words = p.answers.len();
+        Some(if (lo..=hi).contains(&words) {
+            vec![]
+        } else {
+            vec![issue(
+                "answers_count",
+                "warn",
+                &format!(
+                    "This day has {words} words, outside {lo} to {hi}: no letter set came out closer."
+                ),
+            )]
+        })
     }
 }
 

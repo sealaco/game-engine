@@ -77,6 +77,10 @@ them (refuse, flag, charge, show) stays the caller's.
 | `<game>.copy {puzzle, seed}` | One player's own copy of the day's puzzle: its items in an order of their own, every index that points into them moved with it (the same seed, the same copy). The copy plays like the day. (Quick-Fire's copy also draws a player's own questions when the day is `own`, and keeps each question's `orig` and `perm` to write a pick back in the day's order.) | `play_copy` |
 | `<game>.issues {puzzle, …}` | What is wrong with a day's puzzle now: a list of `{code, level, message, field}`, `level` `bad` (build the day again), `warn` or `info`. A game that compares the day with something that changes (a bank) takes it beside the puzzle (`content`): its row in `STATUS.md` says what. | `content_issues` |
 
+A game with no hints that tells the try being played (`current_try`: Code Breaker, Nerdle) still has `hints`, with the try and
+no hint listed; a game with no hints at all has none, though La Promo's `RevealSteps` gives it a `hint_lock` (nothing reads it).
+`tests/contract/hooks.rs` lists every one of La Promo's 66 games' hooks against the calls the engine offers (`STATUS.md`).
+
 `check {puzzle, answers, taps?, since_ms?, state?}` of a submit game with a tap log (a logic puzzle's `{t_ms, cell, value}`
 taps, sent with its saves and submit: Waterworks, Cedars `crowns`, Half & Half `sun_moon`) reads it as La Promo's `take_moves` and
 `check_moves` do: `taps` is that log (a list, or left out: no log, `bad_log: "no_log"`), `since_ms` the time since the start on the

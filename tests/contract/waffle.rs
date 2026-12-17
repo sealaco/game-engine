@@ -1,6 +1,6 @@
 //! Waffle against La Promo's Python (`waffle_play.json`) and on its own.
 
-use super::{fails, fixture, moved, ok, replay};
+use super::{fails, fixture, moved, ok, replay, timing_matches};
 use game_engine::waffle::{cells_of, colours, lines_of, min_swaps, swap_plan};
 use serde_json::{Value, json};
 
@@ -54,6 +54,7 @@ fn waffle_plays_match_python() {
         let puzzle = &case["puzzle"];
         let (state, n) = replay("waffle", puzzle, case, &[], |_| false);
         steps += n;
+        assert!(!timing_matches("waffle", puzzle, &state, &case["timing"]));
         let facts = ok("waffle.result", json!({"puzzle": puzzle, "state": state}));
         assert_eq!(
             (&facts["solved"], &facts["used"], &facts["ended_ms"]),

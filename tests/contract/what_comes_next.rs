@@ -92,7 +92,7 @@ fn the_row_rules_and_the_cells_a_swap_mends_match_python() {
 #[test]
 fn what_comes_next_plays_match_python() {
     let fixture = fixture("what_comes_next_play");
-    let mut steps = 0;
+    let (mut steps, mut quick) = (0, 0);
     for case in fixture["plays"].as_array().unwrap() {
         let puzzle = &case["puzzle"];
         for m in puzzle["puzzles"].as_array().unwrap() {
@@ -113,8 +113,20 @@ fn what_comes_next_plays_match_python() {
             ),
             case["reveal"]
         );
+        // an answer under 800 ms is quicker than a person reads a matrix
+        quick += usize::from(super::timing_matches(
+            "what_comes_next",
+            puzzle,
+            &state,
+            &case["timing"],
+        ));
     }
-    println!("what_comes_next: {steps} steps agree with Python");
+    let games = fixture["plays"].as_array().unwrap().len();
+    assert!(
+        quick >= 5 && quick < games,
+        "quick play flagged: {quick} of {games}"
+    );
+    println!("what_comes_next: {steps} steps agree with Python ({quick} games flagged as quick)");
 }
 
 fn made(seed: u64, settings: Value) -> Value {

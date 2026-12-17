@@ -9,12 +9,13 @@
 //! `content` is La Promo's word list for the size (`waffle/data/words5.txt`, `words7.txt`, lower
 //! case): `{words: [...]}`; only the words of the puzzle's size are used.
 
-use crate::game::{Game, Moved, Step, int_list, playing, refuse};
+use crate::game::{Game, Moved, Step, floor, int_list, playing, refuse};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+const MS_PER_SWAP: i64 = 600; // the least a person takes per swap of the fewest (`timing`)
 const GRID_TRIES: usize = 200; // words picked for a grid before it gives up
 const GRID_BUDGET: i64 = 4000; // steps of one try
 const SCRAMBLE_TRIES: usize = 300; // scrambles drawn for the fewest swaps wanted
@@ -564,6 +565,11 @@ impl Game for Waffle {
 
     fn reveal(p: &Puzzle, _s: &State) -> Value {
         json!({"rows": p.rows, "cols": p.cols, "solution": p.solution})
+    }
+
+    /// A solve is never quicker than 600 ms a swap of the fewest.
+    fn timing(p: &Puzzle, _s: Option<&State>) -> Option<Value> {
+        Some(floor(p.optimal as i64 * MS_PER_SWAP))
     }
 
     /// A shortest list of swaps from the scramble to the solution, and how many.

@@ -4,7 +4,7 @@
 //! Points are the caller's, and so is the end at 1,000: a game it ends that way is over though the
 //! engine's `finished` says no.
 
-use crate::game::{Game, Moved, Step, playing, refuse, whole};
+use crate::game::{Game, Moved, Step, playing, refuse, round_half_even, whole};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,6 +12,8 @@ use serde_json::{Value, json};
 const DIRS: [&str; 4] = ["up", "right", "down", "left"];
 const ARROWS_PER_SECOND: usize = 5; // the day's arrows: more than anyone answers in the time
 const LATE_MS: i64 = 1_500; // an answer sent as the clock ran out still counts if it comes this soon after
+const FAST_ANSWERS: usize = 40; // answers a game needs to be read for speed (`timing`) …
+const FAST_GAP_MS: i64 = 200; // … and a mean gap under this between them is quicker than a person plays
 
 #[derive(Deserialize)]
 #[serde(default)]
@@ -157,6 +159,23 @@ impl Game for FlipArrows {
 
     fn reveal(_p: &Puzzle, s: &State) -> Value {
         json!({"right": s.right, "wrong": s.wrong, "best_streak": s.best_streak})
+    }
+
+    /// No floor. `fast_play`: 40 answers or more whose mean gap is under 200 ms.
+    fn timing(_p: &Puzzle, s: Option<&State>) -> Option<Value> {
+        let mut fast = json!({});
+        if let Some(s) = s.filter(|s| s.log.len() >= FAST_ANSWERS) {
+            let gaps = (s.log.len() - 1) as i64;
+            let span = s.log[s.log.len() - 1][0] - s.log[0][0];
+            if span < FAST_GAP_MS * gaps {
+                fast["quick_answers"] = json!(format!(
+                    "{} answers {} ms apart on average",
+                    s.log.len(),
+                    round_half_even(span as f64 / gaps as f64)
+                ));
+            }
+        }
+        Some(json!({"min_time_ms": 0, "fast_play": fast}))
     }
 }
 

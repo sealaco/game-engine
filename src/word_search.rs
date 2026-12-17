@@ -10,12 +10,14 @@
 //! `content` is La Promo's themes (`word_search/data/themes.json`): `{themes: [{name, words}]}`,
 //! the words in upper case A-Z.
 
-use crate::game::{Game, Moved, Step, playing, refuse, whole};
+use crate::game::{Game, Moved, Step, issue, playing, refuse, whole};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 const LATE_MS: i64 = 1_500; // a line sent as the clock ran out still counts if it comes this soon after
+const MS_PER_WORD: i64 = 1_500; // the least a person takes to find a listed word (`timing`)
+const FAST_MS: i64 = 400; // a word found this soon after the last (or the start) is flagged (`timing`)
 const FILL: &[u8] = b"ABCDEFGHIJKLMNOPRSTUVWY"; // filler letters (no Q, X, Z: they would stand out)
 const THEME_TRIES: usize = 8; // themes tried for a grid that holds the whole list
 const TRIES: usize = 150; // random places tried for a word before every place is scanned
@@ -101,6 +103,13 @@ pub struct Puzzle {
     pub count: usize,
     pub hide_list: bool,
     pub time_limit_s: i64,
+    /// Bonus words the settings wanted hidden (`issues` says when fewer fit).
+    #[serde(default = "two")]
+    pub bonus_words: usize,
+}
+
+fn two() -> usize {
+    2
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -271,6 +280,7 @@ fn make_grid(rng: &mut Rng, s: &Settings, theme: &Theme) -> Puzzle {
         count: s.count,
         hide_list: s.hide_list,
         time_limit_s: s.time_limit_s,
+        bonus_words: s.bonus_words,
     }
 }
 
@@ -378,6 +388,50 @@ impl Game for WordSearch {
         json!({"theme": p.theme,
                "words": p.placed.iter().map(|x| json!({"word": x.word, "a": x.a, "b": x.b,
                    "bonus": x.bonus, "found": s.found.iter().any(|f| f.word == x.word)})).collect::<Vec<_>>()})
+    }
+
+    /// The least a person takes: 1.5 s a listed word. `fast_play`: words found under 400 ms after
+    /// the last one (or the start).
+    fn timing(p: &Puzzle, s: Option<&State>) -> Option<Value> {
+        let quick: Vec<i64> = s.map_or(vec![], |s| {
+            s.found
+                .iter()
+                .map(|f| f.ms)
+                .filter(|&ms| ms < FAST_MS)
+                .collect()
+        });
+        let fast = match quick.iter().min() {
+            None => json!({}),
+            Some(fastest) => json!({"quick_finds": format!(
+                "{} in under {FAST_MS} ms (fastest {fastest} ms)", quick.len())}),
+        };
+        Some(json!({"min_time_ms": listed(p).count() as i64 * MS_PER_WORD, "fast_play": fast}))
+    }
+
+    /// A grid that holds fewer listed words than the day meant (`short_list`) or fewer bonus
+    /// words than the settings want (`short_bonus`).
+    fn issues(p: &Puzzle, _args: &Value) -> Option<Vec<Value>> {
+        let on_list = listed(p).count();
+        let bonus = p.placed.len() - on_list;
+        let mut out = vec![];
+        if on_list < p.count {
+            out.push(issue(
+                "short_list",
+                "warn",
+                &format!(
+                    "Only {on_list} of {} words fit this day's grid ({}): a bigger grid or fewer words.",
+                    p.count, p.theme
+                ),
+            ));
+        }
+        if bonus < p.bonus_words {
+            out.push(issue(
+                "short_bonus",
+                "warn",
+                &format!("Only {bonus} bonus words fit this day's grid."),
+            ));
+        }
+        Some(out)
     }
 }
 

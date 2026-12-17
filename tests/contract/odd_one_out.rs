@@ -3,7 +3,7 @@
 //! tapped its own (`_as`); everything the rules decide (the grid's size by level, the refusals, the
 //! clock, the counts) must agree.
 
-use super::{fails, fixture, moved, ok};
+use super::{fails, fixture, moved, ok, timing_matches};
 use serde_json::{Value, json};
 
 /// A round's odd tile: the one cell that differs from the others.
@@ -94,7 +94,7 @@ fn rounds_have_python_s_size_and_difference_by_level() {
 #[test]
 fn odd_one_out_plays_agree_with_python() {
     let fixture = fixture("odd_one_out_play");
-    let mut steps = 0;
+    let (mut steps, mut quick) = (0, 0);
     for case in fixture["plays"].as_array().unwrap() {
         let puzzle = &case["puzzle"];
         let mut state = ok("odd_one_out.start", json!({"puzzle": puzzle}));
@@ -193,8 +193,16 @@ fn odd_one_out_plays_agree_with_python() {
             ),
             case["reveal"]
         );
+        // three finds or more under 250 ms are quicker than a person finds them
+        quick += usize::from(timing_matches(
+            "odd_one_out",
+            puzzle,
+            &state,
+            &case["timing"],
+        ));
     }
-    println!("odd_one_out: {steps} taps agree with Python");
+    assert!(quick >= 3, "quick play flagged: {quick}");
+    println!("odd_one_out: {steps} taps agree with Python ({quick} flagged as quick)");
 }
 
 fn made(seed: u64, settings: Value) -> Value {
