@@ -20,7 +20,10 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
   with `float_roundtrip`. A byte loop copies memory in the JavaScript build now where `copyWithin`
   did: not measured on a phone.
 - **The same seed makes a different board than La Promo's Python.** Switch a game over at night,
-  under maintenance, so no game in progress changes board.
+  under maintenance, so no game in progress changes board. Another way, shown by 2048 in batch 5a:
+  `src/pyrandom.rs` draws numbers exactly as Python's `random` does, so a game whose `make` follows
+  Python's steps with it makes the very same board. Worth it only for games where a day's board must
+  survive the switch.
 - **Light Toggle, Mirrors, Shape Fit, Arrow Escape** were built separately in La Promo and
   Mossgrid. The contract's calls follow La Promo's Python exactly (batch 5a: `arrow_escape::contract`,
   `light_toggle::contract`, `mirrors::contract`, `shape_fit::contract`); Mossgrid's calls keep their
@@ -28,6 +31,13 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
   (`STATUS.md`, "The four built twice"). To decide with the user: Mossgrid moves to La Promo's rules
   (then its levels change, which `tests/mossgrid_snapshot.rs` would catch: record it again on
   purpose) or stays as it is. Brick Jam's rules already agree.
+
+## ⚠ When Mossgrid moves to a newer engine
+- **Mossgrid's download grows with every La Promo game.** It runs the JavaScript build, which was
+  about 11 MB at v0.3.0 and is 50.9 MB on `main` (17 Dec 2026), most of it La Promo's games and
+  contract calls Mossgrid never makes. Before Mossgrid takes a new release: build only what Mossgrid
+  uses (its 32 games' calls, behind cargo features), or give Mossgrid the engine as native code (a
+  new APK) instead of JavaScript. Time the phone's first start and a level's making either way.
 
 ## Not in the contract yet
 - **Live 1v1 duels** (La Promo's games-lab `apps/api/app/games/duels/`: Buzzer Trivia, Connect
