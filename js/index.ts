@@ -6,7 +6,8 @@
  * (`build-js.sh mossgrid`, what the package ships) has Mossgrid's own calls for its games (everything
  * outside `lapromo`) and, in `lapromo`, the ten games it plays by La Promo's rules: `arrowEscape`,
  * `lightToggle`, `mirrors`, `shapeFit` (since 0.4.0) and `loneTile`, `triples`, `missingPiece`,
- * `whatComesNext`, `equation`, `trace` (since 0.5.0). Any other call there throws `no function`.
+ * `whatComesNext`, `equation`, `trace` (since 0.5.0), and `safeSweep`'s play (since 0.5.1: Mossgrid's boards
+ * as the puzzle, La Promo's lives). Any other call there throws `no function`.
  */
 import * as wasm from './engine.js'
 

@@ -21,7 +21,8 @@ pyo3 = { version = "0.30", features = ["abi3-py39"], optional = true }
 # for one app names what it needs (`build-js.sh mossgrid`: `--no-default-features --features mossgrid`).
 # Ten games are in every build (Arrow Escape, Light Toggle, Mirrors, Shape Fit, Lone Tile, Triples, Missing
 # Piece, What Comes Next, Equation, Trace): both apps play them by La Promo's rules, and Mossgrid's `level` and
-# `daily` for them are made from those rules.
+# `daily` for them are made from those rules. Safe Sweep's contract calls are in every build too: Mossgrid plays
+# its own boards by them (La Promo's lives).
 default = ["mossgrid", "promo"]
 # Mossgrid's own calls for its games (`level`, `daily`, `stars` and the moves its screens make: `tube_sort.pour`,
 # `light_up.check`…), and the games only Mossgrid has (Sudoku, Nut Sort, Block Fill, Kakuro, Dominoes,

@@ -1347,3 +1347,51 @@ fn trace_judge_says_how_a_stroke_stands() {
         "done"
     );
 }
+
+/// Mossgrid's Safe Sweep boards play by La Promo's rules (since 0.5.1): the board is the day with
+/// `lives` 2, so the third mine ends it and opening every safe cell clears it.
+#[test]
+fn safe_sweep_boards_play_by_la_promos_lives() {
+    for level in [1, 25, 50] {
+        let b = ok("safe_sweep.level", json!({"level": level}));
+        let mines: Vec<usize> = b["mines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| number(m))
+            .collect();
+        let n = number(&b["rows"]) * number(&b["cols"]);
+        let day = json!({"rows": b["rows"], "cols": b["cols"], "asked": mines.len(), "mines": mines,
+            "start": b["start"], "time_limit_s": 900, "lives": 2, "chording": true});
+        let start = ok("safe_sweep.start", json!({"puzzle": day}));
+
+        let mut state = start.clone();
+        for (k, &m) in mines.iter().take(3).enumerate() {
+            let a = ok(
+                "safe_sweep.move",
+                json!({"puzzle": day, "state": state, "move": {"open": m}}),
+            );
+            state = a["state"].clone();
+            assert_eq!(
+                a["finished"],
+                json!(k == 2),
+                "level {level}: mine {}",
+                k + 1
+            );
+            assert_eq!(state["won"], json!(false));
+        }
+
+        let mut state = start;
+        for k in (0..n).filter(|k| !mines.contains(k)) {
+            if state["opened"].as_array().unwrap().contains(&json!(k)) {
+                continue;
+            }
+            state = play("safe_sweep", &day, &state, json!({"open": k}));
+        }
+        assert_eq!(
+            (state["finished"].clone(), state["won"].clone()),
+            (json!(true), json!(true)),
+            "level {level}"
+        );
+    }
+}

@@ -301,7 +301,6 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "pin_it" => game::serve::<pin_it::PinIt>(call, args),
         #[cfg(feature = "promo")]
         "pixel_art" => nonogram::call(call, args),
-        #[cfg(feature = "promo")]
         "safe_sweep" => safe_sweep::call(call, args),
         #[cfg(feature = "promo")]
         "pipe_pairs" => pipe_pairs::call(call, args),
