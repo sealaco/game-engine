@@ -755,3 +755,286 @@ pub fn daily(day: u32, like: u32) -> Board {
 pub fn stars(optimal: usize, moves: usize) -> u8 {
     crate::tube_sort::stars(optimal, moves)
 }
+
+// ---------------------------------------------------------------- the contract's calls
+// (La Promo's Beirut Traffic: `beirut_traffic.*`; this file's `unjam.*` calls are Mossgrid's)
+
+use crate::game::{Game, floor, issue, serve};
+use serde_json::{Value, json};
+
+/// The least time a person takes a move (La Promo's `MS_PER_MOVE`).
+const MS_PER_MOVE: i64 = 600;
+/// A log goes in strings of this many characters at most.
+const CHUNK: usize = 100;
+
+/// La Promo's settings that make a board and the rules of its play (the points and the clock stay
+/// with the caller).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// `easy`, `medium`, `hard` or `expert`: the fewest moves the puzzle needs.
+    pub difficulty: String,
+    pub size: usize,
+    pub vehicles: usize,
+    pub trucks_pct: usize,
+    pub roadblocks: usize,
+    /// The fewest moves shows while playing.
+    pub show_optimal: bool,
+    /// Undo puts a vehicle back, but its move still counts.
+    pub undo: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            difficulty: "medium".into(),
+            size: 6,
+            vehicles: 12,
+            trucks_pct: 25,
+            roadblocks: 0,
+            show_optimal: true,
+            undo: true,
+        }
+    }
+}
+
+/// The fewest moves each difficulty aims for, and its search (La Promo's `LEVELS` and `SEARCH`).
+fn aim_of(difficulty: &str) -> Option<Aim> {
+    let (lo, hi, cap, budget) = match difficulty {
+        "easy" => (3, 6, 4000, 45_000),
+        "medium" => (7, 11, 4000, 45_000),
+        "hard" => (12, 17, 8000, 100_000),
+        "expert" => (18, 60, 8000, 120_000),
+        _ => return None,
+    };
+    Some(Aim {
+        lo,
+        hi,
+        cap,
+        budget,
+    })
+}
+
+/// The day's board as La Promo's content has it (vehicles `[across, length, line]`, the solution
+/// as a log in strings of 100 characters), with the settings the rules and the checks read.
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub size: usize,
+    pub exit_row: usize,
+    pub vehicles: Vec<[usize; 3]>,
+    pub start: Vec<usize>,
+    pub walls: Vec<usize>,
+    pub optimal: usize,
+    pub solution: Vec<String>,
+    #[serde(default)]
+    pub fallback: bool,
+    pub undo: bool,
+    pub show_optimal: bool,
+    pub difficulty: String,
+}
+
+impl Day {
+    fn vehicles(&self) -> Vec<Vehicle> {
+        self.vehicles
+            .iter()
+            .map(|&[a, len, line]| Vehicle {
+                across: a != 0,
+                len,
+                line,
+            })
+            .collect()
+    }
+}
+
+/// The log the player has sent (`log`) and the moves of the logs that started over before it
+/// (`carried`): starting again never wipes the moves made.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct State {
+    #[serde(default)]
+    pub log: String,
+    #[serde(default)]
+    pub carried: usize,
+}
+
+pub struct BeirutTraffic;
+
+/// A log's answer strings as one text; None when it isn't a list of texts or is too long (a
+/// value that isn't a list is an empty log).
+fn log_text(answers: &Value) -> Option<String> {
+    let parts: &[Value] = answers.as_array().map_or(&[], Vec::as_slice);
+    let text: Option<String> = parts.iter().map(|p| p.as_str()).collect();
+    text.filter(|t| t.chars().count() <= MAX_LOG)
+}
+
+/// The log played from the start: `(out, moves)`, None when it isn't a log or a step is illegal.
+fn played(d: &Day, answers: &Value) -> Option<(bool, usize)> {
+    let text = log_text(answers)?;
+    let r = replay(d.size, &d.vehicles(), &d.walls, &d.start, &text, d.undo)?;
+    Some((r.out, r.moves))
+}
+
+/// A save's or the submit's log against the one saved before: a log that starts over keeps the
+/// earlier log's moves (`carried`).
+fn check_moves(d: &Day, s: &State, answers: &Value) -> State {
+    let Some(text) = log_text(answers) else {
+        return s.clone();
+    };
+    if s.log.starts_with(&text) {
+        return s.clone(); // nothing new, or an older save arriving late
+    }
+    if text.starts_with(&s.log) {
+        return State {
+            log: text,
+            ..s.clone()
+        };
+    }
+    let before = played(d, &json!([s.log]));
+    State {
+        log: text,
+        carried: s.carried + before.map_or(0, |b| b.1),
+    }
+}
+
+/// What a log makes of the board, as La Promo's `score` reads it: `valid` (a log of legal steps),
+/// `solved` (the red car is out), the `moves` made (the log's and the `carried` ones) against the
+/// board's `optimal`.
+fn judge(d: &Day, s: &State, answers: &Value) -> Value {
+    let found = played(d, answers);
+    json!({"valid": found.is_some(), "solved": found.is_some_and(|p| p.0),
+           "moves": found.map_or(0, |p| p.1 + s.carried), "carried": s.carried,
+           "optimal": d.optimal})
+}
+
+impl Game for BeirutTraffic {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        let aim = aim_of(&s.difficulty).ok_or("difficulty is easy, medium, hard or expert")?;
+        if !(5..=6).contains(&s.size)
+            || !(6..=15).contains(&s.vehicles)
+            || s.trucks_pct > 60
+            || s.roadblocks > 4
+        {
+            return Err(
+                "size 5 to 6, vehicles 6 to 15, trucks_pct 0 to 60, roadblocks 0 to 4".into(),
+            );
+        }
+        let b = make_board(
+            &mut Rng::new(seed),
+            s.size,
+            s.vehicles,
+            s.trucks_pct as f64 / 100.0,
+            aim,
+            s.roadblocks,
+        );
+        let log = encode(&b.solution);
+        let chars: Vec<char> = log.chars().collect();
+        Ok(Day {
+            size: b.size,
+            exit_row: b.exit_row,
+            vehicles: b
+                .vehicles
+                .iter()
+                .map(|v| [usize::from(v.across), v.len, v.line])
+                .collect(),
+            start: b.start,
+            walls: b.walls,
+            optimal: b.optimal,
+            solution: chars
+                .chunks(CHUNK)
+                .map(|c| c.iter().collect::<String>())
+                .collect(),
+            fallback: b.fallback,
+            undo: s.undo,
+            show_optimal: s.show_optimal,
+            difficulty: s.difficulty.clone(),
+        })
+    }
+
+    fn fits(d: &Day, _state: Option<&State>) -> bool {
+        let n = d.size;
+        let vs = d.vehicles();
+        (4..=8).contains(&n)
+            && (1..=MAX_VEHICLES).contains(&vs.len())
+            && vs[0].across
+            && vs[0].len == 2
+            && d.start.len() == vs.len()
+            && vs
+                .iter()
+                .zip(&d.start)
+                .all(|(v, &p)| (1..=n).contains(&v.len) && v.line < n && p + v.len <= n)
+            && d.walls.iter().all(|&w| w < n * n)
+    }
+
+    fn start(_d: &Day) -> State {
+        State::default()
+    }
+
+    /// The board as it starts (anyone sees it) and, when the day shows it, the fewest moves;
+    /// never the way out.
+    fn view(d: &Day, _s: &State) -> Value {
+        let mut view = json!({"size": d.size, "exit_row": d.exit_row, "vehicles": d.vehicles,
+                              "start": d.start, "walls": d.walls});
+        if d.show_optimal {
+            view["optimal"] = json!(d.optimal);
+        }
+        view
+    }
+
+    /// The log handed in (a list of strings: each slide is a vehicle's letter, `a` the red car,
+    /// and where to; `-` an undo, `*` a reset), as the submit reads it: `valid`, `solved`, the
+    /// `moves` and the board's `optimal`. The logs saved before come in `state` (`{log,
+    /// carried}`): a log that starts over keeps the earlier one's moves (`carried`); the answer
+    /// carries the `state` after this log.
+    fn check(d: &Day, answers: &Value, args: &Value) -> Option<Value> {
+        let before = crate::game::state_arg::<State>(args).unwrap_or_default();
+        let s = check_moves(d, &before, answers);
+        let mut out = judge(d, &s, answers);
+        out["state"] = json!(s);
+        Some(out)
+    }
+
+    fn result(d: &Day, s: &State) -> Value {
+        judge(d, s, &json!([s.log]))
+    }
+
+    fn reveal(d: &Day, _s: &State) -> Value {
+        json!({"optimal": d.optimal, "solution": d.solution})
+    }
+
+    /// The fewest slides found from the board alone, as a log, and how many (null when there is
+    /// no way out or the search is too big).
+    fn solve(d: &Day) -> Option<Value> {
+        let found = solve(d.size, &d.vehicles(), &d.walls, &d.start, 200_000);
+        Some(json!({"solution": found.as_ref().map(|f| encode(f)),
+                    "moves": found.as_ref().map(Vec::len)}))
+    }
+
+    /// `min_time_ms`: 600 ms a move of the fewest.
+    fn timing(d: &Day, _s: Option<&State>) -> Option<Value> {
+        Some(floor(d.optimal as i64 * MS_PER_MOVE))
+    }
+
+    fn issues(d: &Day, _args: &Value) -> Option<Vec<Value>> {
+        let lo = aim_of(&d.difficulty).map_or(0, |a| a.lo);
+        Some(if d.fallback || (d.optimal as i32) < lo {
+            vec![issue(
+                "easier",
+                "warn",
+                &format!(
+                    "This day's board takes {} moves, under the {} level's {}.",
+                    d.optimal, d.difficulty, lo
+                ),
+            )]
+        } else {
+            vec![]
+        })
+    }
+}
+
+/// Every `beirut_traffic.*` call of the contract.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    serve::<BeirutTraffic>(name, args)
+}

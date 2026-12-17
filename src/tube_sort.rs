@@ -284,3 +284,247 @@ mod tests {
         assert_eq!(solve(&tubes, 2), (None, 2));
     }
 }
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{Game, Moved, Step, int_list, playing, refuse, serve};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// One level of the day: its colours (a full tube each and two empty ones) and the seconds it
+/// earns all its points within.
+#[derive(Deserialize, Clone)]
+pub struct Row {
+    pub colors: usize,
+    pub fast_s: u32,
+}
+
+/// La Promo's settings that make a day (its points and clock stay with the caller).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub levels: Vec<Row>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let row = |colors, fast_s| Row { colors, fast_s };
+        Settings {
+            levels: vec![row(4, 20), row(5, 30), row(6, 40)],
+        }
+    }
+}
+
+/// A level of the day, as La Promo's content has it.
+#[derive(Serialize, Deserialize)]
+pub struct DayLevel {
+    pub colors: usize,
+    pub fast_s: u32,
+    pub tubes: Tubes,
+    pub solution: Vec<Pour>,
+}
+
+/// The day: its levels, played one after the other.
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub levels: Vec<DayLevel>,
+}
+
+/// A level sorted: where it was, and the milliseconds from when it was served.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Done {
+    pub level: usize,
+    pub ms: i64,
+}
+
+/// The level on screen, when it was served and the levels sorted.
+#[derive(Serialize, Deserialize)]
+pub struct State {
+    pub level: usize,
+    pub since_ms: i64,
+    pub done: Vec<Done>,
+    pub finished: bool,
+}
+
+pub struct TubeSort;
+
+/// The level at `index` as the app sees it (no solution), None past the last.
+fn served(day: &Day, index: usize) -> Option<Value> {
+    day.levels
+        .get(index)
+        .map(|l| json!({"level": index, "tubes": l.tubes}))
+}
+
+const MAX_POURS: usize = 1_000;
+
+/// The pours of a move: `[from, to]` each, at most 1,000 (La Promo's `_pour_list`).
+fn pour_list(value: Option<&Value>, tubes: usize) -> Option<Vec<Pour>> {
+    let list = value?.as_array()?;
+    if list.len() > MAX_POURS || tubes == 0 {
+        return None;
+    }
+    list.iter()
+        .map(|p| {
+            let pair = int_list(p, 0, tubes as i64 - 1, 2)?;
+            (pair.len() == 2).then(|| [pair[0] as usize, pair[1] as usize])
+        })
+        .collect()
+}
+
+impl Game for TubeSort {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        if s.levels.is_empty()
+            || s.levels.len() > 5
+            || s.levels
+                .iter()
+                .any(|r| !(2..=7).contains(&r.colors) || !(1..=600).contains(&r.fast_s))
+        {
+            return Err("1 to 5 levels of 2 to 7 colours, each with 1 to 600 seconds".into());
+        }
+        let mut rng = Rng::new(seed);
+        let levels = s
+            .levels
+            .iter()
+            .map(|r| {
+                let (tubes, solution) = make_level(&mut rng, r.colors);
+                DayLevel {
+                    colors: r.colors,
+                    fast_s: r.fast_s,
+                    tubes,
+                    solution,
+                }
+            })
+            .collect();
+        Ok(Day { levels })
+    }
+
+    fn fits(day: &Day, state: Option<&State>) -> bool {
+        !day.levels.is_empty()
+            && day.levels.iter().all(|l| {
+                !l.tubes.is_empty()
+                    && l.tubes.len() <= 12
+                    && l.tubes.iter().all(|t| t.len() <= CAPACITY)
+                    && l.solution.iter().flatten().all(|&t| t < l.tubes.len())
+            })
+            && state.is_none_or(|s| {
+                s.level <= day.levels.len()
+                    && s.finished == (s.level >= day.levels.len())
+                    && s.done.len() == s.level
+                    && s.done.iter().enumerate().all(|(i, d)| d.level == i)
+            })
+    }
+
+    fn start(_day: &Day) -> State {
+        State {
+            level: 0,
+            since_ms: 0,
+            done: vec![],
+            finished: false,
+        }
+    }
+
+    /// Python's `public_view`: the level on screen, the levels sorted (their times, not points).
+    fn view(day: &Day, s: &State) -> Value {
+        let on = if s.finished {
+            None
+        } else {
+            served(day, s.level)
+        };
+        json!({"levels": day.levels.len(), "capacity": CAPACITY,
+               "level": on.as_ref().map(|l| l["level"].clone()),
+               "tubes": on.as_ref().map(|l| l["tubes"].clone()),
+               "results": s.done, "finished": s.finished})
+    }
+
+    /// `{level, pours: [[from, to], …]}`: the level on screen sorted by these pours from its deal.
+    /// Refused: `invalid_move`, `not_current` (another level), `bad_pour` (the nth isn't allowed),
+    /// `not_sorted`. The answer is the level's time and the next level.
+    fn step(
+        day: &Day,
+        s: &State,
+        mv: &Value,
+        elapsed_ms: i64,
+        _args: &Value,
+    ) -> Option<Moved<State>> {
+        Some((|| {
+            playing(s.finished)?;
+            let index = s.level;
+            let asked = crate::game::whole(mv.get("level"), 0, day.levels.len() as i64 - 1)
+                .ok_or_else(|| refuse("invalid_move", "Send the level and its pours."))?;
+            if asked as usize != index {
+                return Err(refuse("not_current", "That level isn't the one on screen."));
+            }
+            let mut tubes = day.levels[index].tubes.clone();
+            let pours = pour_list(mv.get("pours"), tubes.len()).ok_or_else(|| {
+                refuse(
+                    "invalid_move",
+                    format!("Send at most {MAX_POURS} pours, as [from, to]."),
+                )
+            })?;
+            for (n, &[a, b]) in pours.iter().enumerate() {
+                tubes = pour(&tubes, a, b)
+                    .ok_or_else(|| refuse("bad_pour", format!("Pour {} isn't allowed.", n + 1)))?;
+            }
+            if !is_sorted(&tubes) {
+                return Err(refuse("not_sorted", "Every tube must hold one colour."));
+            }
+            let done = Done {
+                level: index,
+                ms: (elapsed_ms - s.since_ms).max(0),
+            };
+            let next = State {
+                level: index + 1,
+                since_ms: elapsed_ms,
+                done: s.done.iter().cloned().chain([done.clone()]).collect(),
+                finished: index + 1 >= day.levels.len(),
+            };
+            Ok(Step {
+                answer: json!({"result": "sorted", "level": index, "ms": done.ms,
+                               "next": served(day, index + 1)}),
+                finished: next.finished,
+                state: next,
+                pause_ms: 0,
+            })
+        })())
+    }
+
+    /// The levels sorted and each one's time (La Promo's points come from these).
+    fn result(day: &Day, s: &State) -> Value {
+        json!({"sorted": s.done.len(), "levels": day.levels.len(), "done": s.done})
+    }
+
+    fn reveal(day: &Day, _s: &State) -> Value {
+        json!({"levels": day.levels.iter()
+            .map(|l| json!({"tubes": l.tubes, "solution": l.solution})).collect::<Vec<_>>()})
+    }
+
+    /// Each level solved from its tubes by the solver (the level's `solution` as La Promo built it
+    /// is in `reveal`): the pours and how many, or null when the solver's budget runs out.
+    fn solve(day: &Day) -> Option<Value> {
+        let levels: Vec<Value> = day
+            .levels
+            .iter()
+            .map(|l| {
+                let (found, used) = solve(&l.tubes, SOLVE_BUDGET);
+                json!({"solution": found, "moves": found.as_ref().map(Vec::len), "positions": used})
+            })
+            .collect();
+        Some(json!({ "levels": levels }))
+    }
+}
+
+/// Positions the `solve` call's search may look at, a level each.
+const SOLVE_BUDGET: usize = 200_000;
+
+/// Every `tube_sort.*` call: the contract's, and the older ones Mossgrid's screens use (`solve`
+/// of a bare set of tubes among them).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if name == "solve" && args.get("puzzle").is_none() {
+        return None;
+    }
+    serve::<TubeSort>(name, args)
+}

@@ -371,6 +371,11 @@ pub struct Puzzle {
 }
 
 pub fn make_puzzle(rng: &mut Rng, n: usize, ops: &str, max_cage: usize) -> Puzzle {
+    make_checked(rng, n, ops, max_cage).0
+}
+
+/// `make_puzzle` and whether the solver proved the grid has one solution.
+pub fn make_checked(rng: &mut Rng, n: usize, ops: &str, max_cage: usize) -> (Puzzle, bool) {
     let solution = latin(rng, n);
     let build = |rng: &mut Rng, parts: Vec<Vec<usize>>| -> Vec<Cage> {
         parts
@@ -389,17 +394,22 @@ pub fn make_puzzle(rng: &mut Rng, n: usize, ops: &str, max_cage: usize) -> Puzzl
         cages = build(rng, cut);
         let (found, complete) = solve(n, &cages, 2, 4000);
         if complete && found.len() == 1 {
-            return Puzzle {
-                size: n,
-                cages,
-                solution,
-            };
+            return (
+                Puzzle {
+                    size: n,
+                    cages,
+                    solution,
+                },
+                true,
+            );
         }
     }
+    let mut unique = false;
     for _ in 0..n * n {
         // Cells where solutions differ become one-cell cages.
         let (found, complete) = solve(n, &cages, 2, 20_000);
         if complete && found.len() == 1 {
+            unique = true;
             break;
         }
         let k = match found.iter().find(|s| **s != solution) {
@@ -426,11 +436,14 @@ pub fn make_puzzle(rng: &mut Rng, n: usize, ops: &str, max_cage: usize) -> Puzzl
         let new = build(rng, pieces);
         cages.splice(ci..=ci, new);
     }
-    Puzzle {
-        size: n,
-        cages,
-        solution,
-    }
+    (
+        Puzzle {
+            size: n,
+            cages,
+            solution,
+        },
+        unique,
+    )
 }
 
 /// Every row and column holds 1 to N once and every cage makes its target.
@@ -517,4 +530,261 @@ pub fn daily(day: u32, like: u32) -> (Puzzle, u32) {
         ),
         par,
     )
+}
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{
+    Game, HintKind, HintKinds, Refused, floor, int_list, issue, refuse, serve, whole,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// The least time a person takes a cell (La Promo's `MS_PER_CELL`).
+const MS_PER_CELL: i64 = 400;
+
+/// La Promo's settings that make a grid (its points, hints' costs and clock stay with the caller).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub size: usize,
+    /// `add`, `addsub` or `all`.
+    pub ops: String,
+    pub max_cage: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            size: 5,
+            ops: "all".into(),
+            max_cage: 4,
+        }
+    }
+}
+
+/// The day's grid as La Promo's content has it (`unique`: the solver proved one solution).
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub size: usize,
+    pub cages: Vec<Cage>,
+    pub solution: Vec<u8>,
+    #[serde(default = "yes")]
+    pub unique: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The grid handed in and the hints given (`{key: "fill_cell", hint: {cell, value}}` each).
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct State {
+    pub answers: Value,
+    #[serde(default)]
+    pub hints: Vec<Value>,
+}
+
+pub struct CageMaths;
+
+/// The cells hints filled and locked: cell → value.
+fn hinted(s: &State) -> BTreeMap<i64, i64> {
+    s.hints
+        .iter()
+        .filter(|h| h["key"] == "fill_cell")
+        .filter_map(|h| Some((h["hint"]["cell"].as_i64()?, h["hint"]["value"].as_i64()?)))
+        .collect()
+}
+
+/// The grid sent (a value 0 to N a cell, else empty) with the hint-filled cells as they are, and
+/// whether what was sent is a grid at all.
+fn grid_of(d: &Day, s: &State, answers: &Value) -> (Vec<u8>, bool) {
+    let n = d.size;
+    let found = int_list(answers, 0, n as i64, n * n).filter(|l| l.len() == n * n);
+    let valid = found.is_some();
+    let mut grid: Vec<u8> =
+        found.map_or_else(|| vec![0; n * n], |l| l.iter().map(|&v| v as u8).collect());
+    for (cell, value) in hinted(s) {
+        if (0..(n * n) as i64).contains(&cell) {
+            grid[cell as usize] = value as u8;
+        }
+    }
+    (grid, valid)
+}
+
+/// What a grid makes of the puzzle, as La Promo's `score` reads it: `solved`, the cells `right`
+/// and `wrong` (those the hints filled count neither) of the `open_cells`, and the screen's
+/// `repeats` and `wrong_cages`.
+fn judge(d: &Day, s: &State, answers: &Value) -> Value {
+    let (grid, valid) = grid_of(d, s, answers);
+    let locked = hinted(s);
+    let marks = check(d.size, &d.cages, &grid);
+    let solved = is_solved(d.size, &d.cages, &grid);
+    let (mut right, mut wrong) = (0, 0);
+    for (cell, (&value, &answer)) in grid.iter().zip(&d.solution).enumerate() {
+        if locked.contains_key(&(cell as i64)) || value == 0 {
+            continue;
+        }
+        if value == answer {
+            right += 1;
+        } else {
+            wrong += 1;
+        }
+    }
+    json!({"valid": valid, "solved": solved, "right": right, "wrong": wrong,
+           "open_cells": grid.len() as i64 - locked.len() as i64, "hinted": locked.len(),
+           "repeats": marks.repeats, "wrong_cages": marks.wrong_cages})
+}
+
+impl Game for CageMaths {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        if !(3..=7).contains(&s.size)
+            || !["add", "addsub", "all"].contains(&s.ops.as_str())
+            || !(2..=5).contains(&s.max_cage)
+        {
+            return Err("size 3 to 7, ops add, addsub or all, max_cage 2 to 5".into());
+        }
+        let (p, unique) = make_checked(&mut Rng::new(seed), s.size, &s.ops, s.max_cage);
+        Ok(Day {
+            size: p.size,
+            cages: p.cages,
+            solution: p.solution,
+            unique,
+        })
+    }
+
+    fn fits(d: &Day, state: Option<&State>) -> bool {
+        let n = d.size;
+        (2..=9).contains(&n)
+            && d.solution.len() == n * n
+            && d.solution.iter().all(|&v| (1..=n as u8).contains(&v))
+            && d.cages.iter().all(|c| {
+                !c.cells.is_empty()
+                    && c.cells.len() <= n * n
+                    && c.cells.iter().all(|&k| k < n * n)
+                    && ["=", "+", "-", "×", "÷"].contains(&c.op.as_str())
+            })
+            && state.is_none_or(|s| {
+                s.hints.iter().filter(|h| h["key"] == "fill_cell").all(|h| {
+                    whole(h["hint"].get("cell"), 0, (n * n) as i64 - 1).is_some()
+                        && whole(h["hint"].get("value"), 1, n as i64).is_some()
+                })
+            })
+    }
+
+    fn start(_d: &Day) -> State {
+        State {
+            answers: json!([]),
+            hints: vec![],
+        }
+    }
+
+    /// The cages (cells, operation, target) and the cells hints filled; never the grid.
+    fn view(d: &Day, s: &State) -> Value {
+        json!({"size": d.size,
+               "cages": d.cages.iter().map(|c| json!({"cells": c.cells, "op": c.op, "target": c.target})).collect::<Vec<_>>(),
+               "hinted": hinted(s).iter().map(|(c, v)| json!([c, v])).collect::<Vec<_>>()})
+    }
+
+    /// The grid handed in, marked: `valid`, `solved`, the cells `right` and `wrong` of the
+    /// `open_cells`, and the screen's `repeats` and `wrong_cages`. The hints given are read from
+    /// `state` when it comes with the call (the cells they filled are locked).
+    fn check(d: &Day, answers: &Value, args: &Value) -> Option<Value> {
+        let s = crate::game::state_arg::<State>(args).unwrap_or_else(|| Self::start(d));
+        Some(judge(d, &s, answers))
+    }
+
+    fn result(d: &Day, s: &State) -> Value {
+        let mut facts = judge(d, s, &s.answers);
+        for key in ["repeats", "wrong_cages"] {
+            facts.as_object_mut().unwrap().remove(key);
+        }
+        facts["hints"] = json!(s.hints.len());
+        facts
+    }
+
+    fn reveal(d: &Day, _s: &State) -> Value {
+        json!({"solution": d.solution})
+    }
+
+    /// A solution found from the cages alone and whether it is the only one (`unique`).
+    fn solve(d: &Day) -> Option<Value> {
+        let (found, complete) = solve(d.size, &d.cages, 2, 20_000);
+        Some(json!({"solution": found.first(), "unique": complete && found.len() == 1}))
+    }
+
+    fn timing(d: &Day, _s: Option<&State>) -> Option<Value> {
+        Some(floor((d.size * d.size) as i64 * MS_PER_CELL))
+    }
+
+    /// `fill_cell` may be taken again and again (up to the caller's most).
+    fn hint_kinds(_d: &Day, s: &State, _elapsed_ms: i64) -> Option<HintKinds> {
+        Some(HintKinds {
+            current_try: 1,
+            lock: None,
+            given: s.hints.len(),
+            in_order: false,
+            keys: vec![HintKind {
+                key: "fill_cell",
+                unavailable: None,
+            }],
+        })
+    }
+
+    /// `fill_cell`: the right number for the picked cell (`{cell}`) when it is empty or wrong,
+    /// else for the first such cell of the grid so far (`{answer}`); the cell is locked.
+    fn hint(
+        d: &Day,
+        s: &State,
+        key: &str,
+        args: &Value,
+    ) -> Option<Result<(State, Value), Refused>> {
+        Some((|| {
+            if key != "fill_cell" {
+                return Err(refuse("no_hint", "Cage Maths has no such hint."));
+            }
+            let n = d.size;
+            let (grid, _) = grid_of(d, s, args.get("answer").unwrap_or(&Value::Null));
+            if is_solved(n, &d.cages, &grid) {
+                return Err(refuse("no_hint", "The puzzle is solved already."));
+            }
+            let locked = hinted(s);
+            let is_locked = |k: usize| locked.contains_key(&(k as i64));
+            let picked = whole(args.get("cell"), 0, (n * n) as i64 - 1)
+                .map(|k| k as usize)
+                .filter(|&k| !is_locked(k) && grid[k] != d.solution[k])
+                .or_else(|| (0..n * n).find(|&k| !is_locked(k) && grid[k] != d.solution[k]))
+                .ok_or_else(|| refuse("no_hint", "Every cell is right already."))?;
+            let hint = json!({"cell": picked, "value": d.solution[picked]});
+            let mut next = s.clone();
+            next.hints.push(json!({"key": key, "hint": hint}));
+            Ok((next, hint))
+        })())
+    }
+
+    fn issues(d: &Day, _args: &Value) -> Option<Vec<Value>> {
+        Some(if d.unique {
+            vec![]
+        } else {
+            vec![issue(
+                "not_unique",
+                "warn",
+                "This day's grid may have more than one solution.",
+            )]
+        })
+    }
+}
+
+/// Every `cage_maths.*` call: the contract's, and Mossgrid's own `check` (a size, cages and a
+/// grid, no puzzle).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if name == "check" && args.get("puzzle").is_none() {
+        return None;
+    }
+    serve::<CageMaths>(name, args)
 }

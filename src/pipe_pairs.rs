@@ -3,7 +3,7 @@
 //! (tests/parity.rs checks them against it).
 
 use crate::rng::Rng;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const MIN_PAIRS: usize = 4;
 const MAX_PAIRS: usize = 9; // the app's pipe colours
@@ -260,4 +260,221 @@ pub fn drag(size: usize, dots: &[[usize; 2]], pipes: &Pipes, pair: usize, cell: 
         }
     }
     pipes.clone()
+}
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{Game, Moved, Step, int_list, playing, refuse, serve, whole};
+use serde_json::{Value, json};
+
+/// One board of the day: its side and the seconds it earns all its points within.
+#[derive(Deserialize, Clone)]
+pub struct Row {
+    pub size: usize,
+    pub fast_s: u32,
+}
+
+/// La Promo's settings that make a day (its points and clock stay with the caller).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub boards: Vec<Row>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let row = |size, fast_s| Row { size, fast_s };
+        Settings {
+            boards: vec![row(5, 10), row(6, 15), row(7, 25)],
+        }
+    }
+}
+
+/// A board of the day as La Promo's content has it.
+#[derive(Serialize, Deserialize)]
+pub struct DayBoard {
+    pub size: usize,
+    pub fast_s: u32,
+    pub dots: Vec<[usize; 2]>,
+    pub solution: Vec<Vec<usize>>,
+}
+
+/// The day: its boards, played one after the other.
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub boards: Vec<DayBoard>,
+}
+
+/// A board filled: where it was, and the milliseconds from when it was served.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Done {
+    pub board: usize,
+    pub ms: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct State {
+    pub board: usize,
+    pub since_ms: i64,
+    pub done: Vec<Done>,
+    pub finished: bool,
+}
+
+pub struct PipePairs;
+
+/// The board at `index` as the app sees it (no solution), None past the last.
+fn served(day: &Day, index: usize) -> Option<Value> {
+    day.boards
+        .get(index)
+        .map(|b| json!({"board": index, "size": b.size, "dots": b.dots}))
+}
+
+impl Game for PipePairs {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        if s.boards.is_empty()
+            || s.boards.len() > 5
+            || s.boards
+                .iter()
+                .any(|r| !(4..=9).contains(&r.size) || !(1..=600).contains(&r.fast_s))
+        {
+            return Err("1 to 5 boards of side 4 to 9, each with 1 to 600 seconds".into());
+        }
+        let mut rng = Rng::new(seed);
+        let boards = s
+            .boards
+            .iter()
+            .map(|r| {
+                let b = board(&mut rng, r.size);
+                DayBoard {
+                    size: r.size,
+                    fast_s: r.fast_s,
+                    dots: b.dots,
+                    solution: b.solution,
+                }
+            })
+            .collect();
+        Ok(Day { boards })
+    }
+
+    fn fits(day: &Day, state: Option<&State>) -> bool {
+        !day.boards.is_empty()
+            && day.boards.iter().all(|b| {
+                (2..=12).contains(&b.size)
+                    && b.dots.iter().flatten().all(|&c| c < b.size * b.size)
+                    && b.solution.iter().flatten().all(|&c| c < b.size * b.size)
+            })
+            && state.is_none_or(|s| {
+                s.board <= day.boards.len()
+                    && s.finished == (s.board >= day.boards.len())
+                    && s.done.len() == s.board
+                    && s.done.iter().enumerate().all(|(i, d)| d.board == i)
+            })
+    }
+
+    fn start(_day: &Day) -> State {
+        State {
+            board: 0,
+            since_ms: 0,
+            done: vec![],
+            finished: false,
+        }
+    }
+
+    fn view(day: &Day, s: &State) -> Value {
+        let on = if s.finished {
+            None
+        } else {
+            served(day, s.board)
+        };
+        json!({"boards": day.boards.len(),
+               "board": on.as_ref().map(|b| b["board"].clone()),
+               "size": on.as_ref().map(|b| b["size"].clone()),
+               "dots": on.as_ref().map(|b| b["dots"].clone()),
+               "results": s.done, "finished": s.finished})
+    }
+
+    /// `{board, paths: [[cell, …], …]}`: the board on screen filled, a pipe a pair in the pairs'
+    /// order. Refused: `invalid_move`, `not_current` (another board), `not_filled` (a board that
+    /// isn't full and valid). The answer is the board's time and the next board.
+    fn step(
+        day: &Day,
+        s: &State,
+        mv: &Value,
+        elapsed_ms: i64,
+        _args: &Value,
+    ) -> Option<Moved<State>> {
+        Some((|| {
+            playing(s.finished)?;
+            let index = s.board;
+            let board = &day.boards[index];
+            let asked = whole(mv.get("board"), 0, day.boards.len() as i64 - 1)
+                .ok_or_else(|| refuse("invalid_move", "Send the board and its pipes."))?;
+            if asked as usize != index {
+                return Err(refuse("not_current", "That board isn't the one on screen."));
+            }
+            let cells = board.size * board.size;
+            let paths: Option<Vec<Vec<usize>>> = mv
+                .get("paths")
+                .and_then(Value::as_array)
+                .filter(|l| l.len() == board.dots.len())
+                .and_then(|l| {
+                    l.iter()
+                        .map(|p| {
+                            int_list(p, 0, cells as i64 - 1, cells)
+                                .map(|p| p.into_iter().map(|c| c as usize).collect())
+                        })
+                        .collect()
+                });
+            let paths = paths.ok_or_else(|| {
+                refuse(
+                    "invalid_move",
+                    "Send a pipe for each pair, as lists of cells.",
+                )
+            })?;
+            if !is_filled(board.size, &board.dots, &paths) {
+                return Err(refuse(
+                    "not_filled",
+                    "Join every pair and fill every cell, without crossing.",
+                ));
+            }
+            let done = Done {
+                board: index,
+                ms: (elapsed_ms - s.since_ms).max(0),
+            };
+            let next = State {
+                board: index + 1,
+                since_ms: elapsed_ms,
+                done: s.done.iter().cloned().chain([done.clone()]).collect(),
+                finished: index + 1 >= day.boards.len(),
+            };
+            Ok(Step {
+                answer: json!({"result": "filled", "board": index, "ms": done.ms,
+                               "next": served(day, index + 1)}),
+                finished: next.finished,
+                state: next,
+                pause_ms: 0,
+            })
+        })())
+    }
+
+    /// The boards filled and each one's time (La Promo's points come from these).
+    fn result(day: &Day, s: &State) -> Value {
+        json!({"filled": s.done.len(), "boards": day.boards.len(), "done": s.done})
+    }
+
+    fn reveal(day: &Day, _s: &State) -> Value {
+        json!({"boards": day.boards.iter()
+            .map(|b| json!({"size": b.size, "dots": b.dots, "solution": b.solution}))
+            .collect::<Vec<_>>()})
+    }
+}
+
+/// Every `pipe_pairs.*` call of the contract (Mossgrid's `press`, `drag`, `is_filled`, `level`
+/// and `daily` are not its names and fall through).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    serve::<PipePairs>(name, args)
 }

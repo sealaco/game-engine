@@ -294,3 +294,382 @@ pub fn daily(day: u32, like: u32) -> Level {
 pub fn stars(par: usize, moves: usize) -> u8 {
     crate::tube_sort::stars(par, moves)
 }
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{Game, Moved, Step, playing, refuse, serve};
+use crate::pyrandom::{Random, seed_for};
+use serde_json::{Value, json};
+
+/// A swipe sent as the clock ran out still counts if it comes this soon after (La Promo's
+/// `LATE_MS`).
+const LATE_MS: i64 = 1_500;
+/// Moves an undo can go back.
+const HISTORY: usize = 10;
+
+/// The `k`-th new tile of a game, drawn as La Promo's Python draws it (`random.Random` seeded by
+/// `seed_for(seed, "spawn", k)`), so a game recorded in Python replays tile for tile: it depends
+/// only on the seed and `k`. (The board, the new tile's cell; None when the board is full.)
+fn spawn_py(board: &[u32], seed: u64, k: u32, four_pct: u32) -> (Vec<u32>, Option<usize>) {
+    let empty: Vec<usize> = (0..board.len()).filter(|&i| board[i] == 0).collect();
+    if empty.is_empty() {
+        return (board.to_vec(), None);
+    }
+    let mut rng = Random::new(seed_for(&format!("{seed}:spawn:{k}")));
+    let at = empty[rng.below(empty.len())];
+    let mut out = board.to_vec();
+    out[at] = if rng.random() * 100.0 < f64::from(four_pct) {
+        4
+    } else {
+        2
+    };
+    (out, Some(at))
+}
+
+fn start_board_py(n: usize, seed: u64, four_pct: u32) -> Vec<u32> {
+    let (board, _) = spawn_py(&vec![0; n * n], seed, 0, four_pct);
+    spawn_py(&board, seed, 1, four_pct).0
+}
+
+/// La Promo's par: the greedy one-ply bot's game on the day's tiles, `moves` moves at most: its
+/// merge points and its best tile.
+fn bot_play_py(n: usize, seed: u64, four_pct: u32, moves: usize) -> (u32, u32) {
+    let mut board = start_board_py(n, seed, four_pct);
+    let (mut spawns, mut score) = (2, 0);
+    for _ in 0..moves {
+        let Some((_, s)) = bot_move(&board, n) else {
+            break;
+        };
+        score += s.gained;
+        board = spawn_py(&s.board, seed, spawns, four_pct).0;
+        spawns += 1;
+    }
+    (score, board.iter().copied().max().unwrap_or(0))
+}
+
+/// La Promo's settings the rules read (its points and clock-free numbers stay with the caller;
+/// `par_pct` makes the par's score).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub time_limit_s: i64,
+    pub moves: u32,
+    pub undos: u32,
+    pub size: usize,
+    pub four_chance_pct: u32,
+    pub target: u32,
+    pub par_pct: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            time_limit_s: 180,
+            moves: 150,
+            undos: 1,
+            size: 4,
+            four_chance_pct: 10,
+            target: 128,
+            par_pct: 70,
+        }
+    }
+}
+
+/// The par: the bot's merge points (`bot`), the share of them that scores full (`score`) and its
+/// best tile (`max`).
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Par {
+    pub score: u32,
+    pub bot: u32,
+    pub max: u32,
+}
+
+/// The day as La Promo's content has it (`seed` as text: a 64-bit number loses digits in a
+/// browser), with the clock.
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub seed: String,
+    pub size: usize,
+    pub moves: u32,
+    pub target: u32,
+    pub undos: u32,
+    pub four_pct: u32,
+    pub board: Vec<u32>,
+    pub par: Par,
+    pub time_limit_s: i64,
+}
+
+impl Day {
+    fn seed(&self) -> u64 {
+        self.seed.parse().unwrap_or(0)
+    }
+}
+
+/// A move's start, kept for an undo.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Snapshot {
+    pub board: Vec<u32>,
+    pub spawns: u32,
+    pub score: u32,
+    pub used: u32,
+}
+
+/// The board, the tiles made so far (`spawns`), the merge points (`score`), the moves made
+/// (`used`), the undos left and the last moves for them, and how it ended (`end`: moves, stuck,
+/// time or stopped).
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Play {
+    pub board: Vec<u32>,
+    pub spawns: u32,
+    pub score: u32,
+    pub used: u32,
+    pub undos_left: u32,
+    pub history: Vec<Snapshot>,
+    pub finished: bool,
+    pub end: Option<String>,
+}
+
+impl Play {
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            board: self.board.clone(),
+            spawns: self.spawns,
+            score: self.score,
+            used: self.used,
+        }
+    }
+
+    /// The board and its numbers: what a move answers and the view holds.
+    fn numbers(&self) -> Value {
+        json!({"board": self.board, "score": self.score, "used": self.used,
+               "undos_left": self.undos_left,
+               "can_undo": !self.history.is_empty() && self.undos_left > 0,
+               "end": self.end})
+    }
+}
+
+pub struct Sprint;
+
+fn merged(mut answer: Value, extra: Value) -> Value {
+    for (k, v) in extra.as_object().into_iter().flatten() {
+        answer[k] = v.clone();
+    }
+    answer
+}
+
+impl Game for Sprint {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = Play;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        if !(10..=900).contains(&s.time_limit_s)
+            || !(30..=400).contains(&s.moves)
+            || s.undos > 5
+            || !(3..=6).contains(&s.size)
+            || s.four_chance_pct > 50
+            || ![64, 128, 256, 512, 1024].contains(&s.target)
+            || !(20..=150).contains(&s.par_pct)
+        {
+            return Err("moves 30 to 400, undos 0 to 5, size 3 to 6, four_chance_pct 0 to 50, target 64 to 1024, par_pct 20 to 150, time_limit_s 10 to 900".into());
+        }
+        let (bot, best) = bot_play_py(s.size, seed, s.four_chance_pct, s.moves as usize);
+        Ok(Day {
+            seed: seed.to_string(),
+            size: s.size,
+            moves: s.moves,
+            target: s.target,
+            undos: s.undos,
+            four_pct: s.four_chance_pct,
+            board: start_board_py(s.size, seed, s.four_chance_pct),
+            par: Par {
+                score: (bot * s.par_pct / 100).max(1),
+                bot,
+                max: best,
+            },
+            time_limit_s: s.time_limit_s,
+        })
+    }
+
+    fn fits(d: &Day, state: Option<&Play>) -> bool {
+        let cells = d.size * d.size;
+        let tile = |v: &u32| *v == 0 || (v.is_power_of_two() && *v <= 1 << 24);
+        (3..=6).contains(&d.size)
+            && d.seed.parse::<u64>().is_ok()
+            && d.board.len() == cells
+            && d.board.iter().all(tile)
+            && d.four_pct <= 100
+            && state.is_none_or(|s| {
+                s.board.len() == cells
+                    && s.board.iter().all(tile)
+                    && s.history.len() <= HISTORY
+                    && s.history
+                        .iter()
+                        .all(|h| h.board.len() == cells && h.board.iter().all(tile))
+            })
+    }
+
+    fn start(d: &Day) -> Play {
+        Play {
+            board: d.board.clone(),
+            spawns: 2,
+            score: 0,
+            used: 0,
+            undos_left: d.undos,
+            history: vec![],
+            finished: false,
+            end: None,
+        }
+    }
+
+    fn view(d: &Day, s: &Play) -> Value {
+        merged(
+            json!({"size": d.size, "moves": d.moves, "target": d.target, "par": d.par,
+                   "finished": s.finished}),
+            s.numbers(),
+        )
+    }
+
+    /// `{dir: "left"}` swipes; `{type: "undo"}` takes the last move back (the same tile comes
+    /// again); `{type: "stop"}` ends the game. A swipe that moves nothing is not a move. Past the
+    /// clock and 1.5 s a move isn't taken: the game is over (`time_up`).
+    fn step(d: &Day, s: &Play, mv: &Value, elapsed_ms: i64, _args: &Value) -> Option<Moved<Play>> {
+        Some((|| {
+            playing(s.finished)?;
+            let limit_ms = d.time_limit_s * 1000;
+            let over_time = || {
+                let over = Play {
+                    finished: true,
+                    end: Some("time".into()),
+                    ..s.clone()
+                };
+                Ok(Step {
+                    answer: merged(json!({"time_up": true}), over.numbers()),
+                    state: over,
+                    finished: true,
+                    pause_ms: 0,
+                })
+            };
+            if elapsed_ms > limit_ms + LATE_MS {
+                return over_time();
+            }
+            match mv.get("type").and_then(Value::as_str) {
+                Some("stop") => {
+                    let done = Play {
+                        finished: true,
+                        end: Some("stopped".into()),
+                        ..s.clone()
+                    };
+                    return Ok(Step {
+                        answer: done.numbers(),
+                        state: done,
+                        finished: true,
+                        pause_ms: 0,
+                    });
+                }
+                Some("undo") => {
+                    if elapsed_ms >= limit_ms {
+                        return over_time(); // the grace is for a last swipe, not for an undo
+                    }
+                    if s.undos_left == 0 {
+                        return Err(refuse("no_undo", "No undos left."));
+                    }
+                    let Some((last, rest)) = s.history.split_last() else {
+                        return Err(refuse("no_undo", "There is no move to take back."));
+                    };
+                    let back = Play {
+                        board: last.board.clone(),
+                        spawns: last.spawns,
+                        score: last.score,
+                        used: last.used,
+                        undos_left: s.undos_left - 1,
+                        history: rest.to_vec(),
+                        ..s.clone()
+                    };
+                    return Ok(Step {
+                        answer: merged(
+                            json!({"moved": true, "undone": true, "fresh": -1, "merged": []}),
+                            back.numbers(),
+                        ),
+                        state: back,
+                        finished: false,
+                        pause_ms: 0,
+                    });
+                }
+                _ => {}
+            }
+            let dir = mv
+                .get("dir")
+                .and_then(Value::as_str)
+                .and_then(dir_index)
+                .ok_or_else(|| refuse("invalid_move", "Swipe up, down, left or right."))?;
+            let swiped = swipe(&s.board, d.size, dir);
+            if !swiped.moved {
+                return Ok(Step {
+                    answer: merged(json!({"moved": false}), s.numbers()),
+                    state: s.clone(),
+                    finished: false,
+                    pause_ms: 0,
+                });
+            }
+            let (grown, fresh) = spawn_py(&swiped.board, d.seed(), s.spawns, d.four_pct);
+            let mut history = s.history.clone();
+            history.push(s.snapshot());
+            if history.len() > HISTORY {
+                history.remove(0);
+            }
+            let mut next = Play {
+                board: grown,
+                spawns: s.spawns + 1,
+                score: s.score + swiped.gained,
+                used: s.used + 1,
+                history,
+                ..s.clone()
+            };
+            let end = if next.used >= d.moves {
+                Some("moves")
+            } else if !can_move(&next.board, d.size) {
+                Some("stuck")
+            } else if elapsed_ms >= limit_ms {
+                Some("time") // in the grace: it counts, then over
+            } else {
+                None
+            };
+            if let Some(end) = end {
+                next.finished = true;
+                next.end = Some(end.into());
+            }
+            Ok(Step {
+                answer: merged(
+                    json!({"moved": true, "gained": swiped.gained,
+                           "fresh": fresh.map_or(-1, |k| k as i64), "merged": swiped.merged}),
+                    next.numbers(),
+                ),
+                finished: next.finished,
+                state: next,
+                pause_ms: 0,
+            })
+        })())
+    }
+
+    /// The best tile on the board (`best`) against the `target` and the merge points (`merge`)
+    /// against the par's, the moves `used` of the most, and how it ended.
+    fn result(d: &Day, s: &Play) -> Value {
+        let best = s.board.iter().copied().max().unwrap_or(0);
+        json!({"best": best, "target": d.target, "reached": best >= d.target,
+               "merge": s.score, "par_score": d.par.score, "used": s.used, "moves": d.moves,
+               "end": s.end, "finished": s.finished})
+    }
+
+    fn reveal(d: &Day, s: &Play) -> Value {
+        json!({"par": d.par, "target": d.target,
+               "best": s.board.iter().copied().max().unwrap_or(0),
+               "score": s.score, "used": s.used})
+    }
+}
+
+/// Every `sprint_2048.*` call of the contract (Mossgrid's `new_game`, `play`, `level`, `daily` and
+/// `stars` are not its names and fall through).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    serve::<Sprint>(name, args)
+}

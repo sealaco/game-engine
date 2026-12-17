@@ -1582,3 +1582,516 @@ pub fn daily(day: u32, like: u32) -> Level {
 pub fn stars(par: usize, moves: usize) -> u8 {
     crate::tube_sort::stars(par, moves)
 }
+
+// ---------------------------------------------------------------- the contract's calls
+// (La Promo's Brick Jam: the rules above are the same; the puzzle and the state are La Promo's
+// content and state, so a day made by La Promo plays here as it is. A gate's side is 0 up, 1
+// right, 2 down, 3 left; a brick's `axis` 0 any way, 1 ↕, 2 ↔; `under` the colour of the layer
+// below a stacked brick, else -1; a place is row × cols + column.)
+
+pub mod contract {
+    use super::{
+        Axis, Board, Brick, Gate, Ice, LEVEL_BUDGET, Move, Spec, layers as layers_of, make_board,
+        slide, solve as search, valid,
+    };
+    use crate::arrow_escape::Dir;
+    use crate::game::{Game, Moved, Step, floor, issue, playing, refuse, serve, whole};
+    use crate::rng::Rng;
+    use serde::{Deserialize, Serialize};
+    use serde_json::{Value, json};
+
+    /// The least time a person takes a drag (La Promo's `MS_PER_MOVE`).
+    const MS_PER_MOVE: i64 = 400;
+    /// A brick that has left: its place.
+    const GONE: i64 = -1;
+
+    /// La Promo's settings the rules and the build read (its points and `par_s` stay with the
+    /// caller; `gates` is not read: the engine's own builder gives each colour one or two).
+    #[derive(Deserialize)]
+    #[serde(default)]
+    pub struct Settings {
+        pub time_limit_s: i64,
+        pub rows: usize,
+        pub cols: usize,
+        pub bricks: usize,
+        pub colours: usize,
+        pub arrows: usize,
+        pub frozen_gates: usize,
+        pub ice_blocks: usize,
+        pub stacks: usize,
+        pub extra_moves: usize,
+    }
+
+    impl Default for Settings {
+        fn default() -> Self {
+            Settings {
+                time_limit_s: 180,
+                rows: 7,
+                cols: 7,
+                bricks: 12,
+                colours: 5,
+                arrows: 2,
+                frozen_gates: 2,
+                ice_blocks: 0,
+                stacks: 0,
+                extra_moves: 1,
+            }
+        }
+    }
+
+    #[derive(Serialize, Deserialize, Clone)]
+    pub struct DayGate {
+        pub side: usize,
+        pub at: usize,
+        pub span: usize,
+        pub color: u8,
+        pub opens: u32,
+    }
+
+    #[derive(Serialize, Deserialize, Clone)]
+    pub struct DayIce {
+        pub row: usize,
+        pub col: usize,
+        pub h: usize,
+        pub w: usize,
+        pub melts: u32,
+    }
+
+    #[derive(Serialize, Deserialize, Clone)]
+    pub struct DayBrick {
+        pub row: usize,
+        pub col: usize,
+        pub h: usize,
+        pub w: usize,
+        pub color: u8,
+        pub under: i64,
+        pub axis: usize,
+    }
+
+    /// The day's board as La Promo's content has it (`layers`: the bricks and the stacked ones'
+    /// tops; `solution`: `[brick, place, 1 when it leaves from there]` moves; `moves` their count;
+    /// `fallback` when the build missed the moves asked), with the clock and what the settings
+    /// asked (`bricks_asked`, `extra_moves`), for `issues`.
+    #[derive(Serialize, Deserialize)]
+    pub struct Day {
+        pub rows: usize,
+        pub cols: usize,
+        pub gates: Vec<DayGate>,
+        pub ice: Vec<DayIce>,
+        pub bricks: Vec<DayBrick>,
+        pub layers: u32,
+        pub solution: Vec<[usize; 3]>,
+        pub moves: usize,
+        #[serde(default)]
+        pub fallback: bool,
+        pub time_limit_s: i64,
+        #[serde(default)]
+        pub bricks_asked: usize,
+        #[serde(default)]
+        pub extra_moves: usize,
+    }
+
+    /// Where each brick is (a place, or -1 once out), its layers left (0 out, 2 a stacked one with
+    /// its top), the drags made, whether it was cleared (and when, on the clock).
+    #[derive(Serialize, Deserialize, Clone)]
+    pub struct State {
+        pub at: Vec<i64>,
+        pub layers: Vec<u32>,
+        pub moves: usize,
+        pub solved: bool,
+        pub finished: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub solved_ms: Option<i64>,
+    }
+
+    pub struct BrickJam;
+
+    const SIDES: [Dir; 4] = [Dir::Up, Dir::Right, Dir::Down, Dir::Left];
+
+    impl Day {
+        fn board(&self) -> Board {
+            Board {
+                rows: self.rows,
+                cols: self.cols,
+                gates: self
+                    .gates
+                    .iter()
+                    .map(|g| Gate {
+                        side: SIDES[g.side.min(3)],
+                        at: g.at,
+                        len: g.span,
+                        color: g.color,
+                        frozen: g.opens,
+                    })
+                    .collect(),
+                ice: self
+                    .ice
+                    .iter()
+                    .map(|i| Ice {
+                        r: i.row,
+                        c: i.col,
+                        h: i.h,
+                        w: i.w,
+                        melt: i.melts,
+                    })
+                    .collect(),
+            }
+        }
+
+        /// The bricks as the rules read them for a state.
+        fn bricks(&self, s: &State) -> Vec<Brick> {
+            self.bricks
+                .iter()
+                .enumerate()
+                .map(|(i, b)| {
+                    let stacked = b.under >= 0;
+                    let place = if s.at[i] >= 0 {
+                        s.at[i] as usize
+                    } else {
+                        b.row * self.cols + b.col
+                    };
+                    Brick {
+                        r: place / self.cols,
+                        c: place % self.cols,
+                        h: b.h,
+                        w: b.w,
+                        color: if stacked { b.under as u8 } else { b.color },
+                        top: (stacked && s.layers[i] == 2).then_some(b.color),
+                        arrow: match b.axis {
+                            1 => Some(Axis::Down),
+                            2 => Some(Axis::Across),
+                            _ => None,
+                        },
+                        gone: s.layers[i] == 0,
+                    }
+                })
+                .collect()
+        }
+
+        fn layers_out(&self, s: &State) -> u32 {
+            self.layers.saturating_sub(s.layers.iter().sum())
+        }
+    }
+
+    /// Where the bricks start, and each one's layers (2 for a stacked brick).
+    fn start_state(d: &Day) -> State {
+        State {
+            at: d
+                .bricks
+                .iter()
+                .map(|b| (b.row * d.cols + b.col) as i64)
+                .collect(),
+            layers: d
+                .bricks
+                .iter()
+                .map(|b| 1 + u32::from(b.under >= 0))
+                .collect(),
+            moves: 0,
+            solved: false,
+            finished: false,
+            solved_ms: None,
+        }
+    }
+
+    fn numbers(s: &State) -> Value {
+        json!({"at": s.at, "layers": s.layers, "moves": s.moves, "solved": s.solved,
+               "finished": s.finished})
+    }
+
+    /// A move as the phone sends it, `{brick: i, to: k}` or `{brick: i, out: k}`, as the rules'
+    /// move; None when it isn't one.
+    fn move_of(d: &Day, mv: &Value) -> Option<Move> {
+        let given = |key: &str| mv.get(key).filter(|v| !v.is_null());
+        let (to, out) = (given("to"), given("out"));
+        let i = whole(mv.get("brick"), 0, d.bricks.len() as i64 - 1)? as usize;
+        if to.is_some() == out.is_some() {
+            return None;
+        }
+        let k = whole(to.or(out), 0, (d.rows * d.cols) as i64 - 1)? as usize;
+        Some(if out.is_some() {
+            Move::Out { brick: i, out: k }
+        } else {
+            Move::To { brick: i, to: k }
+        })
+    }
+
+    impl Game for BrickJam {
+        type Settings = Settings;
+        type Puzzle = Day;
+        type State = State;
+
+        fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+            if !(10..=900).contains(&s.time_limit_s)
+                || !(5..=9).contains(&s.rows)
+                || !(5..=8).contains(&s.cols)
+                || s.rows > 8
+                || !(4..=20).contains(&s.bricks)
+                || !(3..=6).contains(&s.colours)
+                || s.arrows > 8
+                || s.frozen_gates > 4
+                || s.ice_blocks > 4
+                || s.stacks > 6
+                || s.extra_moves > 10
+            {
+                return Err("rows 5 to 8, cols 5 to 8, bricks 4 to 20, colours 3 to 6, arrows 0 to 8, frozen_gates 0 to 4, ice_blocks 0 to 4, stacks 0 to 6, extra_moves 0 to 10".into());
+            }
+            let spec = Spec {
+                rows: s.rows,
+                cols: s.cols,
+                colors: s.colours,
+                bricks: s.bricks,
+                stacks: s.stacks.min(s.bricks),
+                arrows: s.arrows.min(s.bricks),
+                frozen: s.frozen_gates,
+                ice: s.ice_blocks.min(s.bricks),
+                shuffle: 2.0,
+                extra: (s.extra_moves, s.extra_moves + 2),
+                big: true,
+            };
+            let level = make_board(&mut Rng::new(seed), &spec, LEVEL_BUDGET);
+            let side = |d: Dir| SIDES.iter().position(|&x| x == d).unwrap_or(0);
+            let layers = layers_of(&level.bricks);
+            let extra = level.par.saturating_sub(layers as usize);
+            Ok(Day {
+                rows: level.rows,
+                cols: level.cols,
+                gates: level
+                    .gates
+                    .iter()
+                    .map(|g| DayGate {
+                        side: side(g.side),
+                        at: g.at,
+                        span: g.len,
+                        color: g.color,
+                        opens: g.frozen,
+                    })
+                    .collect(),
+                ice: level
+                    .ice
+                    .iter()
+                    .map(|i| DayIce {
+                        row: i.r,
+                        col: i.c,
+                        h: i.h,
+                        w: i.w,
+                        melts: i.melt,
+                    })
+                    .collect(),
+                bricks: level
+                    .bricks
+                    .iter()
+                    .map(|b| DayBrick {
+                        row: b.r,
+                        col: b.c,
+                        h: b.h,
+                        w: b.w,
+                        color: b.top.unwrap_or(b.color),
+                        under: if b.top.is_some() {
+                            i64::from(b.color)
+                        } else {
+                            -1
+                        },
+                        axis: match b.arrow {
+                            None => 0,
+                            Some(Axis::Down) => 1,
+                            Some(Axis::Across) => 2,
+                        },
+                    })
+                    .collect(),
+                layers,
+                solution: level
+                    .solution
+                    .iter()
+                    .map(|m| match *m {
+                        Move::To { brick, to } => [brick, to, 0],
+                        Move::Out { brick, out } => [brick, out, 1],
+                    })
+                    .collect(),
+                moves: level.par,
+                fallback: extra < s.extra_moves || extra > s.extra_moves + 2,
+                time_limit_s: s.time_limit_s,
+                bricks_asked: s.bricks,
+                extra_moves: s.extra_moves,
+            })
+        }
+
+        fn fits(d: &Day, state: Option<&State>) -> bool {
+            let n = d.bricks.len();
+            let fine_sides = d.gates.iter().all(|g| g.side < 4)
+                && d.bricks.iter().all(|b| b.axis < 3 && b.under < 8);
+            if !fine_sides || n == 0 || d.layers as usize > 2 * n {
+                return false;
+            }
+            let start = start_state(d);
+            valid(&d.board(), &d.bricks(&start), 0)
+                && d.solution
+                    .iter()
+                    .all(|m| m[0] < n && m[1] < d.rows * d.cols)
+                && state.is_none_or(|s| {
+                    s.at.len() == n
+                        && s.layers.len() == n
+                        && s.layers
+                            .iter()
+                            .enumerate()
+                            .all(|(i, &l)| l <= 1 + u32::from(d.bricks[i].under >= 0))
+                        && s.at.iter().zip(&s.layers).all(|(&a, &l)| {
+                            if l == 0 {
+                                a == GONE
+                            } else {
+                                (0..(d.rows * d.cols) as i64).contains(&a)
+                            }
+                        })
+                        && valid(&d.board(), &d.bricks(s), d.layers_out(s))
+                })
+        }
+
+        fn start(d: &Day) -> State {
+            start_state(d)
+        }
+
+        fn view(d: &Day, s: &State) -> Value {
+            let mut out = numbers(s);
+            out["rows"] = json!(d.rows);
+            out["cols"] = json!(d.cols);
+            out["gates"] = json!(d.gates);
+            out["ice"] = json!(d.ice);
+            out["bricks"] = json!(d.bricks);
+            out
+        }
+
+        /// `{brick: i, to: k}` moves brick `i` to place `k` (its top-left cell, row × cols +
+        /// column), `{brick: i, out: k}` takes it out from there; anything else, or a move it
+        /// can't make, is refused (`invalid_move`). The move that takes the last layer out ends
+        /// the game on the clock (`solved_ms`); a move at or past the clock counts, then the game
+        /// is over.
+        fn step(
+            d: &Day,
+            s: &State,
+            mv: &Value,
+            elapsed_ms: i64,
+            _args: &Value,
+        ) -> Option<Moved<State>> {
+            Some((|| {
+                playing(s.finished)?;
+                let refused = || refuse("invalid_move", "Drag a brick where it can go.");
+                let m = move_of(d, mv).ok_or_else(refused)?;
+                let brick = match m {
+                    Move::To { brick, .. } | Move::Out { brick, .. } => brick,
+                };
+                if s.layers[brick] == 0 {
+                    return Err(refused());
+                }
+                let slid =
+                    slide(&d.board(), &d.bricks(s), d.layers_out(s), m).ok_or_else(refused)?;
+                let layers: Vec<u32> = slid
+                    .bricks
+                    .iter()
+                    .map(|b| {
+                        if b.gone {
+                            0
+                        } else {
+                            1 + u32::from(b.top.is_some())
+                        }
+                    })
+                    .collect();
+                let at: Vec<i64> = slid
+                    .bricks
+                    .iter()
+                    .zip(&layers)
+                    .map(|(b, &l)| {
+                        if l == 0 {
+                            GONE
+                        } else {
+                            (b.r * d.cols + b.c) as i64
+                        }
+                    })
+                    .collect();
+                let solved = layers.iter().all(|&l| l == 0);
+                let next = State {
+                    at,
+                    layers,
+                    moves: s.moves + 1,
+                    solved,
+                    finished: solved || elapsed_ms >= d.time_limit_s * 1000,
+                    solved_ms: if solved {
+                        Some(elapsed_ms)
+                    } else {
+                        s.solved_ms
+                    },
+                };
+                Ok(Step {
+                    answer: numbers(&next),
+                    finished: next.finished,
+                    state: next,
+                    pause_ms: 0,
+                })
+            })())
+        }
+
+        /// Whether it was `solved` (and when, `solved_ms`), the `moves` made against the board's
+        /// fewest, and the layers `out` of its `layers`.
+        fn result(d: &Day, s: &State) -> Value {
+            json!({"solved": s.solved, "solved_ms": s.solved_ms, "moves": s.moves,
+                   "par": d.moves, "out": d.layers_out(s), "layers": d.layers,
+                   "finished": s.finished})
+        }
+
+        fn reveal(d: &Day, _s: &State) -> Value {
+            json!({"solution": d.solution})
+        }
+
+        /// The fewest moves found from the board alone, as `[brick, place, leaves]`.
+        fn solve(d: &Day) -> Option<Value> {
+            let s = start_state(d);
+            let found = search(&d.board(), &d.bricks(&s), 0, super::CAP);
+            let moves: Option<Vec<[usize; 3]>> = found.map(|f| {
+                f.iter()
+                    .map(|m| match *m {
+                        Move::To { brick, to } => [brick, to, 0],
+                        Move::Out { brick, out } => [brick, out, 1],
+                    })
+                    .collect()
+            });
+            Some(json!({"solution": moves, "moves": moves.as_ref().map(Vec::len)}))
+        }
+
+        /// `min_time_ms`: 400 ms a move of the fewest.
+        fn timing(d: &Day, _s: Option<&State>) -> Option<Value> {
+            Some(floor(d.moves as i64 * MS_PER_MOVE))
+        }
+
+        fn issues(d: &Day, _args: &Value) -> Option<Vec<Value>> {
+            let mut found = vec![];
+            if d.bricks.len() < d.bricks_asked {
+                found.push(issue(
+                    "fewer_bricks",
+                    "warn",
+                    &format!(
+                        "This day's board holds {} bricks: {} don't fit.",
+                        d.bricks.len(),
+                        d.bricks_asked
+                    ),
+                ));
+            }
+            if d.fallback {
+                let extra = d.moves as i64 - i64::from(d.layers);
+                found.push(issue(
+                    "moves_off",
+                    "warn",
+                    &format!(
+                        "This day's board needs {extra} moves beyond one per brick out; {} to {} were asked.",
+                        d.extra_moves,
+                        d.extra_moves + 2
+                    ),
+                ));
+            }
+            Some(found)
+        }
+    }
+
+    /// Every `brick_jam.*` call of the contract (Mossgrid's `reach`, `slide`, `level`, `daily` and
+    /// `stars` are not its names and fall through).
+    pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+        serve::<BrickJam>(name, args)
+    }
+}

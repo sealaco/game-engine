@@ -797,3 +797,482 @@ pub fn daily(day: u32, like: u32) -> Level {
 pub fn stars(par_s: u32, ms: u64) -> u8 {
     crate::half_half::stars(par_s, ms)
 }
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{
+    Game, HintKind, HintKinds, Moved, Refused, Step as Moves, playing, refuse as refuse_move,
+    refuse_keeping, serve, whole,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// A wrong answers a puzzle takes: past them it takes no more (a brute force's stop).
+const MAX_WRONG: usize = 10;
+const HINTS: [&str; 3] = ["first_step", "last_number", "show_answer"];
+
+/// A row of the ramp: puzzles up to `to` (from the row before's end) look for `difficulty`.
+#[derive(Deserialize, Clone)]
+pub struct RampRow {
+    pub to: usize,
+    pub difficulty: String,
+}
+
+/// La Promo's settings the rules read; the day's target (and the promo year it is for, if any)
+/// is the caller's choice (`target_on`), and so are the points.
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub target: i64,
+    pub promo_year: Option<i64>,
+    pub set_size: usize,
+    pub num_min: i64,
+    pub num_max: i64,
+    pub ops_allowed: Vec<char>,
+    pub allow_fractions: bool,
+    pub ramp: Vec<RampRow>,
+    pub skips_max: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let row = |to, d: &str| RampRow {
+            to,
+            difficulty: d.into(),
+        };
+        Settings {
+            target: 24,
+            promo_year: None,
+            set_size: 30,
+            num_min: 1,
+            num_max: 13,
+            ops_allowed: OPS.to_vec(),
+            allow_fractions: false,
+            ramp: vec![row(5, "easy"), row(12, "medium"), row(30, "hard")],
+            skips_max: 5,
+        }
+    }
+}
+
+/// One puzzle of the day's set, as La Promo's content has it.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct DayPuzzle {
+    pub numbers: Vec<i64>,
+    pub difficulty: String,
+    pub ways: usize,
+    pub answer: String,
+    pub last: Option<i64>,
+}
+
+/// The day's set as La Promo's content has it, with what the rules need: the signs on, fractions
+/// and the skips a game may take.
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub target: i64,
+    #[serde(default)]
+    pub promo_year: Option<i64>,
+    pub puzzles: Vec<DayPuzzle>,
+    pub ops: Vec<char>,
+    pub fractions: bool,
+    pub skips_max: usize,
+}
+
+impl Day {
+    fn rules(&self) -> Rules {
+        Rules::of(self.target, &self.ops, self.fractions)
+    }
+}
+
+/// A puzzle ended: how, and how long it was on screen.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Done {
+    pub position: usize,
+    /// `solved`, `skipped` or `shown` (after "Show answer").
+    pub outcome: String,
+    pub ms: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct State {
+    pub position: usize,
+    pub shown_ms: i64,
+    pub done: Vec<Done>,
+    pub skips: usize,
+    pub wrong: usize,
+    pub finished: bool,
+    #[serde(default)]
+    pub hints: Vec<Value>,
+}
+
+pub struct Make24;
+
+/// The puzzle on screen, None once the set is done.
+fn on_screen<'a>(d: &'a Day, s: &State) -> Option<&'a DayPuzzle> {
+    if s.finished || s.position > d.puzzles.len() {
+        None
+    } else {
+        d.puzzles.get(s.position - 1)
+    }
+}
+
+/// The keys of the hints given for the puzzle on screen.
+fn given_here(s: &State) -> Vec<&str> {
+    s.hints
+        .iter()
+        .filter(|h| h["hint"]["position"] == json!(s.position))
+        .filter_map(|h| h["key"].as_str())
+        .collect()
+}
+
+/// A puzzle ends (`outcome`): the next is served now (its time runs from here), or the set is
+/// done.
+fn end_puzzle(d: &Day, s: &State, outcome: &str, elapsed_ms: i64, skips: usize) -> Moved<State> {
+    let done = Done {
+        position: s.position,
+        outcome: outcome.into(),
+        ms: (elapsed_ms - s.shown_ms).max(0),
+    };
+    let mut next = s.clone();
+    next.done.push(done.clone());
+    next.position += 1;
+    next.shown_ms = elapsed_ms;
+    next.wrong = 0;
+    next.skips = skips;
+    next.finished = s.position + 1 > d.puzzles.len();
+    let up = on_screen(d, &next);
+    let answer = json!({"result": outcome, "position": s.position,
+        "next": up.map(|p| json!({"position": next.position, "numbers": p.numbers})),
+        "skips_left": d.skips_max.saturating_sub(next.skips)});
+    Ok(Moves {
+        finished: next.finished,
+        state: next,
+        answer,
+        pause_ms: 0,
+    })
+}
+
+/// Why this hint can't be given now: None when it can (La Promo's `hint_unavailable`).
+fn unavailable(d: &Day, s: &State, key: &str) -> Option<Value> {
+    let Some(puzzle) = on_screen(d, s) else {
+        return Some(json!({"code": "no_puzzle"}));
+    };
+    let given = given_here(s);
+    if given.contains(&key) {
+        Some(json!({"code": "used"}))
+    } else if given.contains(&"show_answer") {
+        Some(json!({"code": "answer_shown"}))
+    } else if key == "last_number" && puzzle.last.is_none() {
+        Some(json!({"code": "no_last_number"}))
+    } else {
+        None
+    }
+}
+
+impl Game for Make24 {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        let row_ok = |r: &RampRow| {
+            (1..=60).contains(&r.to) && ["easy", "medium", "hard"].contains(&r.difficulty.as_str())
+        };
+        if !(5..=60).contains(&s.set_size)
+            || !(1..=20).contains(&s.num_min)
+            || !(2..=50).contains(&s.num_max)
+            || s.ops_allowed.len() > 4
+            || s.ops_allowed.iter().any(|o| !OPS.contains(o))
+            || s.ramp.len() != 3
+            || !s.ramp.iter().all(row_ok)
+            || !(1..=100).contains(&s.target)
+            || s.skips_max > 30
+        {
+            return Err("set_size 5 to 60, num_min 1 to 20, num_max 2 to 50, ops of + - * /, a ramp of 3 rows, target 1 to 100, skips_max 0 to 30".into());
+        }
+        let ops: Vec<char> = OPS
+            .iter()
+            .copied()
+            .filter(|o| s.ops_allowed.contains(o))
+            .collect();
+        let high = s.num_max.max(s.num_min + 1);
+        let wanted: Vec<&str> = (1..=s.set_size)
+            .map(|position| {
+                let row = s
+                    .ramp
+                    .iter()
+                    .find(|r| position <= r.to)
+                    .unwrap_or(&s.ramp[2]);
+                row.difficulty.as_str()
+            })
+            .collect();
+        let rules = Rules::of(s.target, &ops, s.allow_fractions);
+        let puzzles = make_set(&mut Rng::new(seed), rules, s.num_min, high, &wanted);
+        if puzzles.is_empty() {
+            return Err(format!(
+                "No puzzle reaches {} with these settings.",
+                s.target
+            ));
+        }
+        Ok(Day {
+            target: s.target,
+            promo_year: s.promo_year,
+            puzzles: puzzles
+                .into_iter()
+                .map(|p| DayPuzzle {
+                    numbers: p.numbers,
+                    difficulty: p.difficulty.into(),
+                    ways: p.ways,
+                    answer: p.answer,
+                    last: p.last,
+                })
+                .collect(),
+            ops,
+            fractions: s.allow_fractions,
+            skips_max: s.skips_max,
+        })
+    }
+
+    fn fits(d: &Day, state: Option<&State>) -> bool {
+        !d.puzzles.is_empty()
+            && d.ops.iter().all(|o| OPS.contains(o))
+            && d.puzzles.iter().all(|p| {
+                (1..=4).contains(&p.numbers.len())
+                    && p.numbers.iter().all(|n| (0..=100).contains(n))
+            })
+            && state.is_none_or(|s| {
+                s.position >= 1
+                    && s.position <= d.puzzles.len() + 1
+                    && s.done.len() == s.position - 1
+                    && s.finished == (s.position > d.puzzles.len())
+            })
+    }
+
+    fn start(_d: &Day) -> State {
+        State {
+            position: 1,
+            shown_ms: 0,
+            done: vec![],
+            skips: 0,
+            wrong: 0,
+            finished: false,
+            hints: vec![],
+        }
+    }
+
+    fn view(d: &Day, s: &State) -> Value {
+        let up = on_screen(d, s);
+        json!({"target": d.target, "promo_year": d.promo_year, "set_size": d.puzzles.len(),
+               "position": up.map(|_| s.position), "numbers": up.map(|p| &p.numbers),
+               "answer_shown": up.is_some() && given_here(s).contains(&"show_answer"),
+               "skips_left": d.skips_max.saturating_sub(s.skips),
+               "solved": s.done.iter().filter(|x| x.outcome == "solved").count(),
+               "results": s.done.iter().map(|x| json!({"position": x.position, "outcome": x.outcome})).collect::<Vec<_>>(),
+               "finished": s.finished})
+    }
+
+    /// `{type: "answer", expression}`: the full sum, once one tile is left and it equals the
+    /// target (a refused one only counts: 10 of them, then no more answers; the refusal carries
+    /// the state that keeps the count as `error.state`); `{type: "skip"}` while skips are left;
+    /// `{type: "next"}` after "Show answer". The answer has the next puzzle (`result` has each one's time).
+    fn step(
+        d: &Day,
+        s: &State,
+        mv: &Value,
+        elapsed_ms: i64,
+        _args: &Value,
+    ) -> Option<Moved<State>> {
+        Some((|| {
+            playing(s.finished)?;
+            let puzzle = on_screen(d, s)
+                .ok_or_else(|| refuse_move("game_finished", "This game is over."))?;
+            let shown = given_here(s).contains(&"show_answer");
+            let kind = mv.get("type").and_then(Value::as_str);
+            if kind == Some("next") {
+                if !shown {
+                    return Err(refuse_move(
+                        "invalid_move",
+                        "Solve or skip this puzzle first.",
+                    ));
+                }
+                return end_puzzle(d, s, "shown", elapsed_ms, s.skips);
+            }
+            if !matches!(kind, Some("answer" | "skip")) {
+                return Err(refuse_move(
+                    "invalid_move",
+                    "Send an answer, a skip or a next.",
+                ));
+            }
+            if shown {
+                return Err(refuse_move(
+                    "answer_shown",
+                    "This puzzle's answer is shown: go on to the next.",
+                ));
+            }
+            if kind == Some("skip") {
+                if s.skips >= d.skips_max {
+                    return Err(refuse_move("no_skips_left", "You've used your skips."));
+                }
+                return end_puzzle(d, s, "skipped", elapsed_ms, s.skips + 1);
+            }
+            if s.wrong >= MAX_WRONG {
+                return Err(refuse_move(
+                    "too_many_answers",
+                    "No more tries on this puzzle: skip it.",
+                ));
+            }
+            let text = mv.get("expression").and_then(Value::as_str).unwrap_or("");
+            match check(text, &puzzle.numbers, &d.rules()) {
+                Ok(_) => end_puzzle(d, s, "solved", elapsed_ms, s.skips),
+                Err(e) => {
+                    let mut kept = s.clone();
+                    kept.wrong += 1;
+                    Err(refuse_keeping(e.code, e.message, json!(kept)))
+                }
+            }
+        })())
+    }
+
+    /// The puzzles `solved`, `skipped` and `shown`, how long each took (`done`), the skips and
+    /// hints used, and how many puzzles were served.
+    fn result(d: &Day, s: &State) -> Value {
+        let count = |what: &str| s.done.iter().filter(|x| x.outcome == what).count();
+        json!({"solved": count("solved"), "skipped": count("skipped"), "shown": count("shown"),
+               "served": s.done.len() + usize::from(on_screen(d, s).is_some()),
+               "skips": s.skips, "hints": s.hints.len(), "done": s.done})
+    }
+
+    /// La Promo's Make 24 has none: the answers show through hints.
+    fn reveal(_d: &Day, _s: &State) -> Value {
+        Value::Null
+    }
+
+    /// Each puzzle's plainest answer and how many ways reach the target, found from its numbers.
+    fn solve(d: &Day) -> Option<Value> {
+        let mut solver = Solver::new(d.rules());
+        Some(json!({"puzzles": d.puzzles.iter()
+            .map(|p| json!({"numbers": p.numbers, "solved": solver.solve(&p.numbers)}))
+            .collect::<Vec<_>>()}))
+    }
+
+    fn hint_kinds(d: &Day, s: &State, _elapsed_ms: i64) -> Option<HintKinds> {
+        Some(HintKinds {
+            current_try: 1,
+            lock: None,
+            given: s.hints.len(),
+            in_order: false,
+            keys: HINTS
+                .iter()
+                .map(|&key| HintKind {
+                    key,
+                    unavailable: unavailable(d, s, key),
+                })
+                .collect(),
+        })
+    }
+
+    /// For the puzzle on screen (`{position}` may name it: an older one is refused):
+    /// `first_step`, `last_number`, or `show_answer` (all of it: the puzzle earns nothing).
+    fn hint(
+        d: &Day,
+        s: &State,
+        key: &str,
+        args: &Value,
+    ) -> Option<Result<(State, Value), Refused>> {
+        Some((|| {
+            if !HINTS.contains(&key) {
+                return Err(refuse_move("no_hint", "Make 24 has no such hint."));
+            }
+            if let Some(why) = unavailable(d, s, key) {
+                return Err(refuse_move(
+                    "no_hint",
+                    if why["code"] == "used" {
+                        "You've had this hint already."
+                    } else {
+                        "This hint isn't available now."
+                    },
+                ));
+            }
+            let asked = args.get("position").filter(|v| !v.is_null());
+            let puzzle = on_screen(d, s)
+                .filter(|_| asked.is_none_or(|a| *a == json!(s.position)))
+                .ok_or_else(|| refuse_move("not_current", "That puzzle is over."))?;
+            let mut hint = json!({"position": s.position});
+            if key == "last_number" {
+                hint["number"] = json!(puzzle.last);
+            } else {
+                let steps = check(&puzzle.answer, &puzzle.numbers, &d.rules())
+                    .map_err(|_| refuse_move("no_hint", "This puzzle has no answer to show."))?;
+                if key == "first_step" {
+                    for (k, v) in json!(steps[0]).as_object().unwrap() {
+                        hint[k] = v.clone();
+                    }
+                } else {
+                    hint["answer"] = json!(puzzle.answer);
+                    hint["steps"] = json!(steps);
+                }
+            }
+            let mut next = s.clone();
+            next.hints.push(json!({"key": key, "hint": hint}));
+            Ok((next, hint))
+        })())
+    }
+
+    /// The set against what the day asked for (`content: {set_size, ramp}`, as the settings have
+    /// them): a short set (`bad`) and puzzles off their place's difficulty (`info`). With no
+    /// `content` there is nothing to compare with.
+    fn issues(d: &Day, args: &Value) -> Option<Vec<Value>> {
+        let asked = args.get("content").and_then(|want| {
+            let size = whole(want.get("set_size"), 1, 60)? as usize;
+            let ramp: Vec<RampRow> = serde_json::from_value(want.get("ramp")?.clone()).ok()?;
+            (!ramp.is_empty()).then_some((size, ramp))
+        });
+        let Some((size, ramp)) = asked else {
+            return Some(vec![]); // nothing to compare the day with
+        };
+        let mut found = vec![];
+        if d.puzzles.len() < size {
+            found.push(crate::game::issue(
+                "short_set",
+                "bad",
+                &format!(
+                    "Only {} of the {} puzzles reach {}: change the numbers or the signs.",
+                    d.puzzles.len(),
+                    size,
+                    d.target
+                ),
+            ));
+        }
+        let off = d
+            .puzzles
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| {
+                let row = ramp
+                    .iter()
+                    .find(|r| i + 1 <= r.to)
+                    .unwrap_or(&ramp[ramp.len() - 1]);
+                p.difficulty != row.difficulty
+            })
+            .count();
+        if off > 0 {
+            found.push(crate::game::issue(
+                "off_ramp",
+                "info",
+                &format!(
+                    "{off} puzzles aren't of the difficulty their place asks for: too few of that kind reach {}.",
+                    d.target
+                ),
+            ));
+        }
+        Some(found)
+    }
+}
+
+/// Every `make_24.*` call: the contract's, and Mossgrid's own `solve` and `check` (numbers and
+/// rules, no puzzle).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if matches!(name, "solve" | "check") && args.get("puzzle").is_none() {
+        return None;
+    }
+    serve::<Make24>(name, args)
+}

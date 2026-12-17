@@ -59,6 +59,7 @@ pub mod odd_one_out;
 pub mod one_to_25;
 pub mod pin_it;
 pub mod pipe_pairs;
+mod pyrandom;
 #[cfg(feature = "python")]
 mod python;
 mod quiz;
@@ -444,11 +445,17 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
     match game {
         "a_day_as" => game::serve::<a_day_as::ADayAs>(call, args),
         "anagram_rush" => game::serve::<anagram_rush::AnagramRush>(call, args),
+        "arrow_escape" => arrow_escape::contract::call(call, args),
         "bac_sprint" => game::serve::<bac_sprint::BacSprint>(call, args),
         "ballpark" => game::serve::<ballpark::Ballpark>(call, args),
+        "beirut_traffic" => unjam::call(call, args),
+        "brick_jam" => brick_jam::contract::call(call, args),
         "bridges" => bridges::call(call, args),
+        "cage_maths" => cage_maths::call(call, args),
         "chimp_test" => game::serve::<chimp_test::MemoryLane>(call, args),
+        "code_breaker" => code_breaker::call(call, args),
         "color_clash" => game::serve::<color_clash::ColorClash>(call, args),
+        "crowns" => seeds::call(call, args),
         "daily_quiz" => game::serve::<daily_quiz::QuickFire>(call, args),
         "emoji_says" => game::serve::<emoji_says::EmojiSays>(call, args),
         "equation" => game::serve::<equation::Equation>(call, args),
@@ -466,9 +473,14 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "lebanon_guessr" => game::serve::<lebanon_guessr::LebanonGuessr>(call, args),
         "letter_cross" => game::serve::<letter_cross::LetterCross>(call, args),
         "liftoff" => liftoff::call(call, args),
+        "light_toggle" => light_toggle::contract::call(call, args),
+        "light_up" => light_up::call(call, args),
         "link_chain" => link_chain::call(call, args),
         "lone_tile" => game::serve::<lone_tile::LoneTile>(call, args),
+        "make_24" => make_24::call(call, args),
         "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),
+        "mini_golf" => mini_golf::call(call, args),
+        "mirrors" => mirrors::contract::call(call, args),
         "missing_piece" => game::serve::<missing_piece::MissingPiece>(call, args),
         "n_back" => game::serve::<n_back::NBack>(call, args),
         "nerdle" => game::serve::<nerdle::Nerdle>(call, args),
@@ -477,13 +489,22 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "odd_one_out" => game::serve::<odd_one_out::OddOneOut>(call, args),
         "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),
         "pin_it" => game::serve::<pin_it::PinIt>(call, args),
+        "pixel_art" => nonogram::call(call, args),
+        "safe_sweep" => safe_sweep::call(call, args),
+        "pipe_pairs" => pipe_pairs::call(call, args),
+        "shape_fit" => shape_fit::contract::call(call, args),
         "signal" => game::serve::<signal::Signal>(call, args),
         "sound_guess" => game::serve::<sound_guess::SoundGuess>(call, args),
         "spot_difference" => game::serve::<spot_difference::SpotDifference>(call, args),
+        "sprint_2048" => sprint_2048::call(call, args),
+        "sun_moon" => half_half::call(call, args),
         "this_or_that" => game::serve::<this_or_that::ThisOrThat>(call, args),
         "trace" => game::serve::<trace::Trace>(call, args),
+        "trail" => trail::call(call, args),
+        "tube_sort" => tube_sort::call(call, args),
         "triples" => game::serve::<triples::Triples>(call, args),
         "two_truths" => game::serve::<two_truths::TwoTruths>(call, args),
+        "waterworks" => waterworks::call(call, args),
         "waffle" => game::serve::<waffle::Waffle>(call, args),
         "what_comes_next" => game::serve::<what_comes_next::WhatComesNext>(call, args),
         "word_of_the_day" => game::serve::<word_of_the_day::MysteryWord>(call, args),

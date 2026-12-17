@@ -4,11 +4,17 @@
 
 mod a_day_as;
 mod anagram_rush;
+mod arrow_escape;
 mod bac_sprint;
 mod ballpark;
+mod beirut_traffic;
+mod brick_jam;
 mod bridges;
+mod cage_maths;
 mod chimp_test;
+mod code_breaker;
 mod color_clash;
+mod crowns;
 mod daily_quiz;
 mod emoji_says;
 mod equation;
@@ -26,9 +32,14 @@ mod keep_track;
 mod lebanon_guessr;
 mod letter_cross;
 mod liftoff;
+mod light_toggle;
+mod light_up;
 mod link_chain;
 mod lone_tile;
+mod make_24;
 mod math_sprint;
+mod mini_golf;
+mod mirrors;
 mod missing_piece;
 mod n_back;
 mod nerdle;
@@ -37,14 +48,23 @@ mod number_recall;
 mod odd_one_out;
 mod one_to_25;
 mod pin_it;
+mod pipe_pairs;
+mod pixel_art;
+mod safe_sweep;
+mod shape_fit;
 mod signal;
 mod sound_guess;
 mod spot_difference;
+mod sprint_2048;
+mod sun_moon;
 mod this_or_that;
 mod trace;
+mod trail;
 mod triples;
+mod tube_sort;
 mod two_truths;
 mod waffle;
+mod waterworks;
 mod what_comes_next;
 mod word_of_the_day;
 mod word_search;
@@ -198,6 +218,9 @@ pub fn replay(
         let got = ok(&format!("{game}.move"), args);
         if let Some(code) = rec.get("error") {
             assert_eq!(got["error"]["code"], *code, "{game}: step {n} {rec}");
+            if let Some(kept) = got["error"].get("state") {
+                state = kept.clone(); // a refusal that keeps a state (Make 24 counts a wrong answer)
+            }
             continue;
         }
         assert!(
@@ -326,4 +349,97 @@ pub fn codes(issues: &Value) -> Vec<String> {
         .iter()
         .map(|i| i["code"].as_str().unwrap().to_string())
         .collect()
+}
+
+/// A submit game's marked answers (`marked` rows: the `answers`, anything else the call takes beside
+/// them such as `taps`, `since_ms` or `state`, and what Python read of them as `expect`): each
+/// row's `check` must say the same of every key `expect` has. Returns the rows compared.
+pub fn check_rows(game: &str, case: &Value) -> usize {
+    let puzzle = &case["puzzle"];
+    let rows = case["marked"].as_array().unwrap();
+    for row in rows {
+        let mut args = json!({"puzzle": puzzle, "answers": row["answers"]});
+        for (key, value) in row.as_object().unwrap() {
+            if key != "answers" && key != "expect" {
+                args[key] = value.clone();
+            }
+        }
+        let got = ok(&format!("{game}.check"), args);
+        for (key, want) in row["expect"].as_object().unwrap() {
+            assert_eq!(got[key], *want, "{game}: {key} of {row}");
+        }
+    }
+    rows.len()
+}
+
+/// The view, the reveal, `timing` and `issues` of a puzzle at its start, against Python's (a key
+/// the case doesn't record is not compared).
+pub fn beyond(game: &str, case: &Value) {
+    let puzzle = &case["puzzle"];
+    let state = ok(&format!("{game}.start"), json!({"puzzle": puzzle}));
+    let args = json!({"puzzle": puzzle, "state": state});
+    if let Some(view) = case.get("view") {
+        assert_eq!(
+            ok(&format!("{game}.view"), args.clone()),
+            *view,
+            "{game}: the view"
+        );
+    }
+    if let Some(reveal) = case.get("reveal") {
+        assert_eq!(
+            ok(&format!("{game}.reveal"), args.clone()),
+            *reveal,
+            "{game}: the reveal"
+        );
+    }
+    if let Some(timing) = case.get("timing") {
+        assert_eq!(
+            ok(&format!("{game}.timing"), args),
+            *timing,
+            "{game}: timing"
+        );
+    }
+    if let Some(issues) = case.get("issues") {
+        let got = ok(&format!("{game}.issues"), json!({"puzzle": puzzle}));
+        assert_eq!(got, *issues, "{game}: issues");
+    }
+}
+
+/// Hints asked in turn (`hint_runs`, recorded by `_hint_runs` in make_fixtures.py): before each,
+/// `hints` must say what Python's `hints.kinds` does, and the hint must be the one Python gave
+/// (or a refusal where Python refused). Returns the hints compared.
+pub fn hint_runs(game: &str, puzzle: &Value, runs: &Value) -> usize {
+    let mut state = ok(&format!("{game}.start"), json!({"puzzle": puzzle}));
+    let mut compared = 0;
+    for (n, run) in runs.as_array().unwrap().iter().enumerate() {
+        let now = &run["hints_now"];
+        let got = ok(
+            &format!("{game}.hints"),
+            json!({"puzzle": puzzle, "state": state, "elapsed_ms": run["ms"], "max": now["max"]}),
+        );
+        let listed: Vec<Value> = got["hints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| json!({"key": h["key"], "state": h["state"], "why": h["why"]}))
+            .collect();
+        assert_eq!(json!(listed), now["kinds"], "{game}: run {n} hints now");
+        let mut args =
+            json!({"puzzle": puzzle, "state": state, "key": run["key"], "elapsed_ms": run["ms"]});
+        for (field, value) in run["request"].as_object().into_iter().flatten() {
+            args[field] = value.clone();
+        }
+        let asked = ok(&format!("{game}.hint"), args);
+        if run.get("error").is_some() {
+            assert!(
+                asked.get("error").is_some(),
+                "{game}: run {n} gave a hint La Promo refused: {asked}"
+            );
+            continue;
+        }
+        assert_eq!(asked["hint"], run["given"], "{game}: run {n} hint");
+        state = asked["state"].clone();
+        compared += 1;
+    }
+    compared
 }

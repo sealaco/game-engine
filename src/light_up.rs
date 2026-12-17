@@ -4,7 +4,7 @@
 //! `apps/api/app/games/light_up/game.py` (tests/parity.rs checks them against it).
 
 use crate::rng::Rng;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// A cell: WHITE, 0..=4 a numbered black cell, BLACK an unnumbered one.
 pub const WHITE: i8 = -1;
@@ -471,4 +471,168 @@ pub fn stars(par_s: u32, ms: u64) -> u8 {
     } else {
         1
     }
+}
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{Game, cell_set, floor, issue, serve};
+use serde_json::{Value, json};
+
+/// The least time a person takes a cell of the board (La Promo's `MS_PER_CELL`).
+const MS_PER_CELL: i64 = 250;
+
+/// La Promo's settings that make a board (its points and clock stay with the caller).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub size: usize,
+    pub density_pct: u32,
+    pub numbered_pct: u32,
+    pub symmetric: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            size: 7,
+            density_pct: 20,
+            numbered_pct: 50,
+            symmetric: true,
+        }
+    }
+}
+
+/// The day's board as La Promo's content has it: its cells, the bulbs of its solution, and
+/// whether no random layout came out (a plain board).
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub size: usize,
+    pub cells: Vec<i8>,
+    pub solution: Vec<usize>,
+    #[serde(default)]
+    pub fallback: bool,
+}
+
+/// What the player has handed in: the cells holding a bulb.
+#[derive(Serialize, Deserialize)]
+pub struct State {
+    pub answers: Value,
+}
+
+pub struct LightUp;
+
+/// What a list of bulbs makes of the board, as La Promo's `score` reads it: `valid` (a list of
+/// cells), `solved`, the bulbs `right` (in the solution) and `wrong` (on a white cell, not in it),
+/// the solution's `need`, and the screen's `lit`, `clashes` and `over` for the valid bulbs.
+fn judge(d: &Day, answers: &Value) -> Value {
+    let n = d.size;
+    let found = cell_set(answers, n * n);
+    let valid = found.is_some();
+    let bulbs: Vec<usize> = found.unwrap_or_default().into_iter().collect();
+    let solution: std::collections::BTreeSet<usize> = d.solution.iter().copied().collect();
+    let placed: Vec<usize> = bulbs
+        .iter()
+        .copied()
+        .filter(|&k| d.cells[k] == WHITE)
+        .collect();
+    let right = placed.iter().filter(|k| solution.contains(k)).count();
+    let marks = check(n, &d.cells, &bulbs);
+    json!({"valid": valid, "solved": !bulbs.is_empty() && marks.solved, "right": right,
+           "wrong": placed.len() - right, "need": solution.len(), "bulbs": bulbs.len(),
+           "lit": marks.lit, "clashes": marks.clashes, "over": marks.over})
+}
+
+impl Game for LightUp {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        if !(5..=10).contains(&s.size)
+            || !(10..=35).contains(&s.density_pct)
+            || s.numbered_pct > 100
+        {
+            return Err("size 5 to 10, density_pct 10 to 35, numbered_pct 0 to 100".into());
+        }
+        let b = make_board(
+            &mut Rng::new(seed),
+            s.size,
+            f64::from(s.density_pct) / 100.0,
+            f64::from(s.numbered_pct) / 100.0,
+            s.symmetric,
+        );
+        Ok(Day {
+            size: b.size,
+            cells: b.cells,
+            solution: b.bulbs,
+            fallback: b.fallback,
+        })
+    }
+
+    fn fits(d: &Day, _state: Option<&State>) -> bool {
+        (5..=10).contains(&d.size)
+            && d.cells.len() == d.size * d.size
+            && d.cells.iter().all(|&c| (WHITE..=BLACK).contains(&c))
+            && d.solution.iter().all(|&k| k < d.cells.len())
+    }
+
+    fn start(_d: &Day) -> State {
+        State { answers: json!([]) }
+    }
+
+    fn view(d: &Day, _s: &State) -> Value {
+        json!({"size": d.size, "cells": d.cells})
+    }
+
+    /// The bulbs handed in, marked: `valid`, `solved`, `right`, `wrong`, `need` and the screen's
+    /// `lit`, `clashes`, `over`.
+    fn check(d: &Day, answers: &Value, _args: &Value) -> Option<Value> {
+        Some(judge(d, answers))
+    }
+
+    /// `valid`, `solved`, the bulbs `right` and `wrong` and the solution's `need`.
+    fn result(d: &Day, s: &State) -> Value {
+        let mut facts = judge(d, &s.answers);
+        for key in ["lit", "clashes", "over"] {
+            facts.as_object_mut().unwrap().remove(key);
+        }
+        facts
+    }
+
+    fn reveal(d: &Day, _s: &State) -> Value {
+        json!({"solution": d.solution})
+    }
+
+    /// A solution found from the numbers alone, its bulbs and whether it is the only one.
+    fn solve(d: &Day) -> Option<Value> {
+        let (count, complete, first) = count_solutions(d.size, &d.cells, 2);
+        let moves = first.as_ref().map(Vec::len);
+        Some(json!({"solution": first, "moves": moves, "unique": complete && count == 1}))
+    }
+
+    /// `min_time_ms`: 250 ms a cell.
+    fn timing(d: &Day, _s: Option<&State>) -> Option<Value> {
+        Some(floor((d.size * d.size) as i64 * MS_PER_CELL))
+    }
+
+    fn issues(d: &Day, _args: &Value) -> Option<Vec<Value>> {
+        Some(if d.fallback {
+            vec![issue(
+                "fallback",
+                "warn",
+                "No random board came out: this day plays a plain one.",
+            )]
+        } else {
+            vec![]
+        })
+    }
+}
+
+/// Every `light_up.*` call: the contract's, and Mossgrid's own `check` (cells and bulbs, no
+/// puzzle).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if matches!(name, "check") && args.get("puzzle").is_none() {
+        return None;
+    }
+    serve::<LightUp>(name, args)
 }

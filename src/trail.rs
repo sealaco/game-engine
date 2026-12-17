@@ -491,6 +491,12 @@ pub struct Puzzle {
 }
 
 pub fn make_puzzle(rng: &mut Rng, size: usize, nums: usize, wall_count: usize) -> Puzzle {
+    make_checked(rng, size, nums, wall_count).0
+}
+
+/// `make_puzzle` and whether the puzzle has exactly one solution (false: no line got there in the
+/// budget, and the puzzle is a plain random line with numbers on it).
+pub fn make_checked(rng: &mut Rng, size: usize, nums: usize, wall_count: usize) -> (Puzzle, bool) {
     let mut budget = Budget(BUILD_BUDGET);
     let mut nearest: Option<(Vec<usize>, Vec<usize>, Vec<[usize; 2]>)> = None;
     while budget.0 > 0 {
@@ -505,18 +511,22 @@ pub fn make_puzzle(rng: &mut Rng, size: usize, nums: usize, wall_count: usize) -
             nearest = Some(made);
         }
     }
+    let unique = nearest.is_some();
     let (line, places, walls) = nearest.unwrap_or_else(|| {
         let line = random_line(rng, size);
         let places = spread(rng, size * size, nums);
         (line, places, vec![])
     });
     let walls = more_walls(rng, &line, &walls, wall_count, size);
-    Puzzle {
-        size,
-        numbers: places.iter().map(|&i| line[i]).collect(),
-        walls,
-        solution: line,
-    }
+    (
+        Puzzle {
+            size,
+            numbers: places.iter().map(|&i| line[i]).collect(),
+            walls,
+            solution: line,
+        },
+        unique,
+    )
 }
 
 // ---------------------------------------------------------------- the rules
@@ -622,4 +632,280 @@ pub fn daily(day: u32, like: u32) -> (Puzzle, u32) {
         make_puzzle(&mut Rng::for_level("trail.daily", day), size, nums, walls),
         par,
     )
+}
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{Game, HintKind, HintKinds, Refused, floor, int_list, issue, refuse, serve};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+/// The least time a person takes a cell (La Promo's `MS_PER_CELL`).
+const MS_PER_CELL: i64 = 150;
+
+const HINTS: [&str; 3] = ["next_step", "show_turn", "check_line"];
+
+/// A weekday's puzzle row (La Promo's `TrailDay`): the grid, the numbers and walls, and the
+/// seconds for full points. Which row plays on which day is the caller's.
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub size: usize,
+    pub nums: usize,
+    pub walls: usize,
+    pub fast_s: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            size: 6,
+            nums: 12,
+            walls: 2,
+            fast_s: 15,
+        }
+    }
+}
+
+/// The day's puzzle as La Promo's content has it (`unique`: exactly one solution).
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub size: usize,
+    pub numbers: Vec<usize>,
+    pub walls: Vec<[usize; 2]>,
+    pub fast_s: u32,
+    pub solution: Vec<usize>,
+    #[serde(default = "yes")]
+    pub unique: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The line handed in and the hints given (`{key, hint}` each).
+#[derive(Serialize, Deserialize, Clone)]
+pub struct State {
+    pub answers: Value,
+    #[serde(default)]
+    pub hints: Vec<Value>,
+}
+
+pub struct TrailGame;
+
+fn line_of(d: &Day, value: Option<&Value>) -> Option<Vec<usize>> {
+    let cells = d.size * d.size;
+    let list = int_list(value?, 0, cells as i64 - 1, cells)?;
+    Some(list.into_iter().map(|k| k as usize).collect())
+}
+
+fn solved(d: &Day, line: &[usize]) -> bool {
+    is_solved(d.size, &d.numbers, &d.walls, line)
+}
+
+/// How many cells two lines share from their first one on.
+fn common_start(a: &[usize], b: &[usize]) -> usize {
+    a.iter().zip(b).take_while(|(x, y)| x == y).count()
+}
+
+/// What a line makes of the puzzle, as La Promo's `score` reads it: `valid` (a list of cells),
+/// `solved`, and the last number `reached` in order (0: not started on 1).
+fn judge(d: &Day, answers: &Value) -> Value {
+    let found = line_of(d, Some(answers));
+    let valid = found.is_some();
+    let line = found.unwrap_or_default();
+    let is = solved(d, &line);
+    let reached = if is || line.is_empty() {
+        None
+    } else {
+        Some(numbers_reached(d.size, &d.numbers, &d.walls, &line))
+    };
+    json!({"valid": valid, "solved": is, "reached": reached, "numbers": d.numbers.len(),
+           "cells": line.len()})
+}
+
+fn used(s: &State, key: &str) -> bool {
+    s.hints.iter().any(|h| h["key"] == key)
+}
+
+impl Game for TrailGame {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        if !(4..=8).contains(&s.size)
+            || !(3..=20).contains(&s.nums)
+            || s.walls > 12
+            || !(5..=300).contains(&s.fast_s)
+            || s.nums > s.size * s.size
+        {
+            return Err(
+                "size 4 to 8, nums 3 to 20 (no more than cells), walls 0 to 12, fast_s 5 to 300"
+                    .into(),
+            );
+        }
+        let (p, unique) = make_checked(&mut Rng::new(seed), s.size, s.nums, s.walls);
+        if !unique {
+            return Err(format!(
+                "No puzzle with exactly one solution from {} numbers and {} walls on a {}×{} grid: add numbers or walls.",
+                s.nums, s.walls, s.size, s.size
+            ));
+        }
+        Ok(Day {
+            size: p.size,
+            numbers: p.numbers,
+            walls: p.walls,
+            fast_s: s.fast_s,
+            solution: p.solution,
+            unique,
+        })
+    }
+
+    fn fits(d: &Day, _state: Option<&State>) -> bool {
+        let cells = d.size * d.size;
+        (2..=8).contains(&d.size)
+            && d.numbers.len() >= 2
+            && d.numbers.len() <= cells
+            && d.numbers.iter().all(|&k| k < cells)
+            && d.walls.iter().flatten().all(|&k| k < cells)
+            && d.solution.len() == cells
+            && d.solution.iter().all(|&k| k < cells)
+    }
+
+    fn start(_d: &Day) -> State {
+        State {
+            answers: json!([]),
+            hints: vec![],
+        }
+    }
+
+    fn view(d: &Day, _s: &State) -> Value {
+        json!({"size": d.size, "numbers": d.numbers, "walls": d.walls})
+    }
+
+    /// The line handed in: `valid`, `solved`, the number `reached` (null once solved) and the
+    /// `numbers` there are.
+    fn check(d: &Day, answers: &Value, _args: &Value) -> Option<Value> {
+        Some(judge(d, answers))
+    }
+
+    fn result(d: &Day, s: &State) -> Value {
+        let mut facts = judge(d, &s.answers);
+        facts["hints"] = json!(s.hints.len());
+        facts
+    }
+
+    fn reveal(d: &Day, _s: &State) -> Value {
+        json!({"solution": d.solution})
+    }
+
+    /// The puzzle's lines found from its numbers and walls alone: one of them and whether it is
+    /// the only one (null when the search ran over its budget).
+    fn solve(d: &Day) -> Option<Value> {
+        Some(match solve(d.size, &d.numbers, &d.walls, 2) {
+            Some(lines) => json!({"solution": lines.first(), "unique": lines.len() == 1}),
+            None => json!({"solution": null, "unique": false}),
+        })
+    }
+
+    fn timing(d: &Day, _s: Option<&State>) -> Option<Value> {
+        Some(floor((d.size * d.size) as i64 * MS_PER_CELL))
+    }
+
+    fn hint_kinds(_d: &Day, s: &State, _elapsed_ms: i64) -> Option<HintKinds> {
+        Some(HintKinds {
+            current_try: 1,
+            lock: None,
+            given: s.hints.len(),
+            in_order: false,
+            keys: HINTS
+                .iter()
+                .map(|&key| HintKind {
+                    key,
+                    unavailable: used(s, key).then(|| json!({"code": "used"})),
+                })
+                .collect(),
+        })
+    }
+
+    /// `{answer: the line so far}`: `next_step` takes the right line on to the next number,
+    /// `show_turn` names a cell after the right start where the line turns, `check_line` the
+    /// wrong cells after the right start.
+    fn hint(
+        d: &Day,
+        s: &State,
+        key: &str,
+        args: &Value,
+    ) -> Option<Result<(State, Value), Refused>> {
+        Some((|| {
+            if !HINTS.contains(&key) {
+                return Err(refuse("no_hint", "Trail has no such hint."));
+            }
+            if used(s, key) {
+                return Err(refuse("no_hint", "You've had this hint already."));
+            }
+            let line = line_of(d, args.get("answer")).ok_or_else(|| {
+                refuse(
+                    "invalid_board",
+                    "Send the line so far, as the game's answer.",
+                )
+            })?;
+            if solved(d, &line) {
+                return Err(refuse("no_hint", "The puzzle is solved already."));
+            }
+            let solution = &d.solution;
+            let keep = common_start(&line, solution).max(1);
+            let hint = match key {
+                "next_step" => {
+                    let end = (keep..solution.len())
+                        .find(|&i| d.numbers.contains(&solution[i]))
+                        .unwrap_or(solution.len() - 1);
+                    json!({"line": solution[..=end], "cells": solution[keep.min(end + 1)..=end]})
+                }
+                "show_turn" => {
+                    let turn = (keep..solution.len().saturating_sub(1)).find_map(|i| {
+                        let (before, cell, after) = (solution[i - 1], solution[i], solution[i + 1]);
+                        (cell as i64 - before as i64 != after as i64 - cell as i64)
+                            .then(|| json!({"cell": cell, "from": before, "to": after}))
+                    });
+                    turn.ok_or_else(|| {
+                        refuse("no_hint", "The line goes straight to its end from here.")
+                    })?
+                }
+                _ => {
+                    let wrong: Vec<usize> = if common_start(&line, solution) >= 1 {
+                        line[keep.min(line.len())..].to_vec()
+                    } else {
+                        line.clone()
+                    };
+                    if wrong.is_empty() {
+                        return Err(refuse("no_hint", "Your line is right so far."));
+                    }
+                    json!({"cells": wrong})
+                }
+            };
+            let mut next = s.clone();
+            next.hints.push(json!({"key": key, "hint": hint}));
+            Ok((next, hint))
+        })())
+    }
+
+    fn issues(d: &Day, _args: &Value) -> Option<Vec<Value>> {
+        Some(if d.unique {
+            vec![]
+        } else {
+            vec![issue(
+                "not_unique",
+                "bad",
+                "This puzzle may have more than one solution: make a new one for the day.",
+            )]
+        })
+    }
+}
+
+/// Every `trail.*` call of the contract; the older ones Mossgrid's screens use (`step`,
+/// `is_solved`, `level`, `daily`) are not its names and fall through.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    serve::<TrailGame>(name, args)
 }

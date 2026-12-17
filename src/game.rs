@@ -12,12 +12,24 @@ use serde_json::{Value, json};
 pub struct Refused {
     pub code: &'static str,
     pub message: String,
+    /// The state the game keeps although it refuses (Make 24 counts a wrong answer): the answer
+    /// carries it as `error.state`. None for nearly every refusal.
+    pub state: Option<Value>,
 }
 
 pub fn refuse(code: &'static str, message: impl Into<String>) -> Refused {
     Refused {
         code,
         message: message.into(),
+        state: None,
+    }
+}
+
+/// A refusal after which the caller keeps `state` (it comes back as `error.state`).
+pub fn refuse_keeping(code: &'static str, message: impl Into<String>, state: Value) -> Refused {
+    Refused {
+        state: Some(state),
+        ..refuse(code, message)
     }
 }
 
@@ -165,6 +177,59 @@ pub fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
         .map_err(|e| format!("bad `{key}`: {e}"))
 }
 
+/// The call's `state`, when it comes with one that parses (a submit game's `check` reads the hints
+/// a state holds from it).
+pub fn state_arg<S: DeserializeOwned>(args: &Value) -> Option<S> {
+    serde_json::from_value(args.get("state")?.clone()).ok()
+}
+
+/// A logic puzzle's tap log and the time since the start on the server's clock, as a `check` call
+/// carries them (`taps` a list or left out, `since_ms` a whole number or left out).
+fn tap_args(args: &Value) -> Result<(), String> {
+    if args
+        .get("taps")
+        .is_some_and(|t| !t.is_null() && !t.is_array())
+    {
+        return Err("bad `taps`: a list of taps, each {t_ms, cell, value}".into());
+    }
+    if args
+        .get("since_ms")
+        .is_some_and(|t| !t.is_null() && t.as_i64().is_none())
+    {
+        return Err("bad `since_ms`: a whole number of milliseconds".into());
+    }
+    Ok(())
+}
+
+/// The call's tap log (None: none sent).
+pub fn taps_of(args: &Value) -> Option<&Vec<Value>> {
+    args.get("taps")?.as_array()
+}
+
+/// A tap may claim a clock this far past the server's: the app's clock is the server's figure at the
+/// start plus the time since, so it runs behind by the network, never ahead (La Promo's
+/// `taplog.AHEAD_MS`).
+const TAPS_AHEAD_MS: i64 = 3_000;
+/// The log may go back this far from one tap to the next (`taplog.BACK_MS`).
+const TAPS_BACK_MS: i64 = 250;
+
+/// Whether a tap log's times are believable `since_ms` after the game started on the server's
+/// clock (La Promo's `taplog.fits_clock`): whole milliseconds, none past it (and the slack), none
+/// going back. `since_ms` None: the clock isn't known, no tap is past it.
+pub fn fits_clock(taps: &[Value], since_ms: Option<i64>) -> bool {
+    let mut last = 0;
+    for tap in taps {
+        let Some(t_ms) = whole(tap.get("t_ms"), 0, 1_000_000_000) else {
+            return false;
+        };
+        if since_ms.is_some_and(|s| t_ms > s + TAPS_AHEAD_MS) || t_ms < last - TAPS_BACK_MS {
+            return false;
+        }
+        last = last.max(t_ms);
+    }
+    true
+}
+
 fn puzzle_arg<G: Game>(args: &Value) -> Result<G::Puzzle, String> {
     let puzzle: G::Puzzle = arg(args, "puzzle")?;
     if G::fits(&puzzle, None) {
@@ -193,7 +258,7 @@ pub fn serve<G: Game>(name: &str, args: &Value) -> Option<Result<Value, String>>
         "result" => Some(both_args::<G>(args).map(|(p, s)| G::result(&p, &s))),
         "reveal" => Some(both_args::<G>(args).map(|(p, s)| G::reveal(&p, &s))),
         "move" => step::<G>(args),
-        "check" => match puzzle_arg::<G>(args) {
+        "check" => match puzzle_arg::<G>(args).and_then(|p| tap_args(args).map(|_| p)) {
             Ok(p) => G::check(&p, args.get("answers").unwrap_or(&Value::Null), args).map(Ok),
             Err(e) => Some(Err(e)),
         },
@@ -330,7 +395,13 @@ fn step<G: Game>(args: &Value) -> Option<Result<Value, String>> {
         Ok(s) => {
             json!({"state": s.state, "answer": s.answer, "finished": s.finished, "pause_ms": s.pause_ms})
         }
-        Err(r) => json!({"error": {"code": r.code, "message": r.message}}),
+        Err(r) => {
+            let mut error = json!({"code": r.code, "message": r.message});
+            if let Some(state) = r.state {
+                error["state"] = state;
+            }
+            json!({"error": error})
+        }
     }))
 }
 
@@ -348,6 +419,24 @@ fn hint<G: Game>(args: &Value) -> Option<Result<Value, String>> {
         Ok((state, hint)) => json!({"state": state, "hint": hint}),
         Err(r) => json!({"error": {"code": r.code, "message": r.message}}),
     }))
+}
+
+/// One of `issues`' entries: `{code, level, message, field}` (`field` null).
+pub fn issue(code: &str, level: &str, message: &str) -> Value {
+    json!({"code": code, "level": level, "message": message, "field": null})
+}
+
+/// `timing`'s answer for a game that has a floor (`min_time_ms`) and no `fast_play`.
+pub fn floor(min_time_ms: i64) -> Value {
+    json!({"min_time_ms": min_time_ms, "fast_play": {}})
+}
+
+/// A submit game's answers as a set of cells: La Promo's `kit.int_list(kit.answers_list(…))` on a
+/// board of `cells` cells, with the repeats gone (the games read them as a `set`); None when it
+/// isn't such a list (a malformed list is no answer).
+pub fn cell_set(answers: &Value, cells: usize) -> Option<std::collections::BTreeSet<usize>> {
+    let list = int_list(answers, 0, cells as i64 - 1, cells)?;
+    Some(list.into_iter().map(|k| k as usize).collect())
 }
 
 // ---------------------------------------------------------------- reading a move like La Promo's kit

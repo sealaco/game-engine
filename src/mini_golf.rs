@@ -61,7 +61,7 @@ pub struct Hole {
 }
 
 /// A shot that sinks the ball from the tee: degrees and power (0 to 1).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ace {
     pub angle: f64,
     pub power: f64,
@@ -475,4 +475,213 @@ pub fn stars(par: u32, shots: u32) -> u8 {
     } else {
         1
     }
+}
+
+// ---------------------------------------------------------------- the contract's calls
+
+use crate::game::{Game, Moved, Step, playing, refuse, serve};
+use serde_json::{Value, json};
+
+/// La Promo's settings the rules read (its points ladder and clock stay with the caller).
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub par: u32,
+    pub max_shots: u32,
+    /// `few` or `many`.
+    pub obstacles: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            par: 3,
+            max_shots: 8,
+            obstacles: "few".into(),
+        }
+    }
+}
+
+/// The day's hole as La Promo's content has it: the hole, its par, the most shots and an ace on
+/// it (a shot that sinks the ball from the tee).
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub hole: Hole,
+    pub par: u32,
+    pub max_shots: u32,
+    pub ace: Ace,
+}
+
+/// A shot played: its aim, where it started and stopped, whether it sank and its time.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Shot {
+    pub angle: f64,
+    pub power: f64,
+    pub from: Point,
+    pub to: Point,
+    pub sunk: bool,
+    pub ms: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct State {
+    pub ball: Point,
+    pub shots: Vec<Shot>,
+    pub sunk: bool,
+    pub finished: bool,
+}
+
+pub struct MiniGolf;
+
+/// A number a shot is aimed with: a whole or decimal number that is finite (a bool is none).
+fn number(value: Option<&Value>) -> Option<f64> {
+    value?.as_f64().filter(|v| v.is_finite())
+}
+
+/// The ball and the count: what a shot answers and the view holds.
+fn numbers(d: &Day, s: &State) -> Value {
+    let shots = s.shots.len() as u32;
+    json!({"ball": s.ball, "shots": shots,
+           "stops": s.shots.iter().map(|x| x.to).collect::<Vec<_>>(),
+           "sunk": s.sunk, "finished": s.finished,
+           "outcome": if s.finished { json!(outcome(shots, d.par, s.sunk)) } else { Value::Null }})
+}
+
+impl Game for MiniGolf {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        if !(2..=5).contains(&s.par)
+            || !(5..=12).contains(&s.max_shots)
+            || !["few", "many"].contains(&s.obstacles.as_str())
+        {
+            return Err("par 2 to 5, max_shots 5 to 12, obstacles few or many".into());
+        }
+        let (hole, ace) = make_hole(&mut Rng::new(seed), s.obstacles == "many")
+            .ok_or("No hole with a hole in one came from this seed.")?;
+        Ok(Day {
+            hole,
+            par: s.par,
+            max_shots: s.max_shots,
+            ace,
+        })
+    }
+
+    fn fits(d: &Day, state: Option<&State>) -> bool {
+        let inside = |p: &Point| (0.0..=100.0).contains(&p.x) && (0.0..=140.0).contains(&p.y);
+        inside(&d.hole.tee)
+            && inside(&d.hole.cup)
+            && d.hole.walls.len() + d.hole.sand.len() + d.hole.trees.len() <= 30
+            && d.max_shots >= 1
+            && state.is_none_or(|s| {
+                inside(&s.ball)
+                    && s.shots.len() <= d.max_shots as usize
+                    && s.shots.iter().all(|x| inside(&x.from) && inside(&x.to))
+            })
+    }
+
+    fn start(d: &Day) -> State {
+        State {
+            ball: d.hole.tee,
+            shots: vec![],
+            sunk: false,
+            finished: false,
+        }
+    }
+
+    fn view(d: &Day, s: &State) -> Value {
+        let mut out = numbers(d, s);
+        out["hole"] = json!(d.hole);
+        out["par"] = json!(d.par);
+        out["max_shots"] = json!(d.max_shots);
+        out
+    }
+
+    /// A shot `{angle: degrees, power: 0 to 1}` (0° aims right, 270° up), to a tenth of a degree
+    /// and a hundredth of power (at least 5%). The answer holds the ball's `path` (a point every
+    /// 1000/60 ms, `ms` in all, taken off the clock as `pause_ms`); a sunk ball or the last shot
+    /// ends the game.
+    fn step(
+        d: &Day,
+        s: &State,
+        mv: &Value,
+        _elapsed_ms: i64,
+        _args: &Value,
+    ) -> Option<Moved<State>> {
+        Some((|| {
+            playing(s.finished)?;
+            let (Some(angle), Some(power)) = (number(mv.get("angle")), number(mv.get("power")))
+            else {
+                return Err(refuse("invalid_move", "Aim and pull back to shoot."));
+            };
+            let (tenths, pct) = shot_of(angle, power);
+            let rolled = roll(&d.hole, s.ball.x, s.ball.y, tenths, pct);
+            let to = Point {
+                x: rolled.x,
+                y: rolled.y,
+            };
+            let shot = Shot {
+                angle: f64::from(tenths) / 10.0,
+                power: f64::from(pct) / 100.0,
+                from: s.ball,
+                to,
+                sunk: rolled.sunk,
+                ms: rolled.ms,
+            };
+            let mut shots = s.shots.clone();
+            shots.push(shot.clone());
+            let finished = rolled.sunk || shots.len() >= d.max_shots as usize;
+            let next = State {
+                ball: to,
+                shots,
+                sunk: rolled.sunk,
+                finished,
+            };
+            let mut answer = numbers(d, &next);
+            answer["shot"] = json!(next.shots.len());
+            answer["angle"] = json!(shot.angle);
+            answer["power"] = json!(shot.power);
+            answer["path"] = json!(rolled.path);
+            answer["ms"] = json!(rolled.ms);
+            Ok(Step {
+                state: next,
+                answer,
+                finished,
+                pause_ms: i64::from(rolled.ms),
+            })
+        })())
+    }
+
+    /// Whether the ball is `sunk`, in how many `shots` of the most (`max_shots`) against `par`,
+    /// and the hole's name for it (`outcome`).
+    fn result(d: &Day, s: &State) -> Value {
+        let shots = s.shots.len() as u32;
+        json!({"sunk": s.sunk, "shots": shots, "par": d.par, "max_shots": d.max_shots,
+               "finished": s.finished, "outcome": outcome(shots, d.par, s.sunk)})
+    }
+
+    /// The hole, every shot's start, stop and aim, the outcome and the ace.
+    fn reveal(d: &Day, s: &State) -> Value {
+        json!({"hole": d.hole, "par": d.par, "max_shots": d.max_shots,
+               "shots": s.shots.iter().map(|x| json!({"from": x.from, "to": x.to, "sunk": x.sunk,
+                   "angle": x.angle, "power": x.power})).collect::<Vec<_>>(),
+               "sunk": s.sunk, "outcome": outcome(s.shots.len() as u32, d.par, s.sunk),
+               "ace": d.ace})
+    }
+
+    /// A hole in one found from the hole alone (null when there is none).
+    fn solve(d: &Day) -> Option<Value> {
+        Some(json!({"ace": find_ace(&d.hole)}))
+    }
+}
+
+/// Every `mini_golf.*` call: the contract's (`make` with `settings`), and the older ones
+/// Mossgrid's screens use (`make` with `many`, `shot`, `outcome`, `stars`, `level`, `daily`).
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if name == "make" && args.get("settings").is_none() {
+        return None;
+    }
+    serve::<MiniGolf>(name, args)
 }

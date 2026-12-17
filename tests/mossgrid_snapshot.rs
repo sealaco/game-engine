@@ -137,7 +137,10 @@ fn plan(r: &mut Rec) {
 
 fn tube_sort(r: &mut Rec) {
     for seed in [1u64, 5, 99] {
-        r.ask("tube_sort.deal", json!({"seed": seed, "colors": [2, 4, 5, 6, 7]}));
+        r.ask(
+            "tube_sort.deal",
+            json!({"seed": seed, "colors": [2, 4, 5, 6, 7]}),
+        );
     }
     r.ask("tube_sort.deal", json!({"seed": 1, "colors": []}));
     for level in SAMPLE {
@@ -150,10 +153,19 @@ fn tube_sort(r: &mut Rec) {
         r.ask("tube_sort.is_sorted", json!({"tubes": tubes}));
         r.ask("tube_sort.is_sorted", json!({"tubes": done["tubes"]}));
         let empty = tubes.as_array().unwrap().len() - 1;
-        r.ask("tube_sort.replay", json!({"tubes": tubes, "pours": [[empty, 0]]}));
-        r.ask("tube_sort.replay", json!({"tubes": tubes, "pours": [[0, 99]]}));
+        r.ask(
+            "tube_sort.replay",
+            json!({"tubes": tubes, "pours": [[empty, 0]]}),
+        );
+        r.ask(
+            "tube_sort.replay",
+            json!({"tubes": tubes, "pours": [[0, 99]]}),
+        );
         for (a, b) in [(0, 1), (1, 0), (0, empty), (empty, 0), (2, 2)] {
-            r.ask("tube_sort.pour", json!({"tubes": tubes, "from": a, "to": b}));
+            r.ask(
+                "tube_sort.pour",
+                json!({"tubes": tubes, "from": a, "to": b}),
+            );
         }
         let par = lv["par"].as_u64().unwrap();
         for pours in [par, par + 2, par * 2, par * 3] {
@@ -177,9 +189,15 @@ fn light_up(r: &mut Rec) {
         let few: Vec<usize> = whites.iter().copied().step_by(3).collect();
         let many: Vec<usize> = whites.iter().copied().step_by(2).collect();
         for bulbs in [vec![], few, many, whites.clone(), vec![0, 1, 2]] {
-            r.ask("light_up.check", json!({"size": size, "cells": cells, "bulbs": bulbs}));
+            r.ask(
+                "light_up.check",
+                json!({"size": size, "cells": cells, "bulbs": bulbs}),
+            );
         }
-        r.ask("light_up.check", json!({"size": 3, "cells": cells, "bulbs": []}));
+        r.ask(
+            "light_up.check",
+            json!({"size": 3, "cells": cells, "bulbs": []}),
+        );
         let par = lv["par_s"].as_u64().unwrap();
         for ms in [1000, par * 1000, par * 2000, par * 4000, par * 9000] {
             r.ask("light_up.stars", json!({"par_s": par, "ms": ms}));
@@ -190,9 +208,7 @@ fn light_up(r: &mut Rec) {
 fn half_half(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("half_half.level", json!({"level": level}));
-        let mk = |board: Value| {
-            json!({"size": lv["size"], "board": board, "givens": lv["givens"], "signs": lv["signs"]})
-        };
+        let mk = |board: Value| json!({"size": lv["size"], "board": board, "givens": lv["givens"], "signs": lv["signs"]});
         r.ask("half_half.check", mk(lv["solution"].clone()));
         r.ask("half_half.check", mk(bent(&lv["solution"], json!(1))));
         r.ask("half_half.check", mk(lv["givens"].clone()));
@@ -207,9 +223,8 @@ fn half_half(r: &mut Rec) {
 fn seeds(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("seeds.level", json!({"level": level}));
-        let mk = |placed: Value| {
-            json!({"size": lv["size"], "regions": lv["regions"], "seeds": placed})
-        };
+        let mk =
+            |placed: Value| json!({"size": lv["size"], "regions": lv["regions"], "seeds": placed});
         r.ask("seeds.check", mk(lv["solution"].clone()));
         r.ask("seeds.check", mk(bent(&lv["solution"], json!(0))));
         r.ask("seeds.check", mk(json!([])));
@@ -225,10 +240,20 @@ fn seeds(r: &mut Rec) {
 fn pipe_pairs(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("pipe_pairs.level", json!({"level": level}));
-        let (size, dots, solution) = (lv["size"].clone(), lv["dots"].clone(), lv["solution"].clone());
-        r.ask("pipe_pairs.is_filled", json!({"size": size, "dots": dots, "paths": solution}));
+        let (size, dots, solution) = (
+            lv["size"].clone(),
+            lv["dots"].clone(),
+            lv["solution"].clone(),
+        );
+        r.ask(
+            "pipe_pairs.is_filled",
+            json!({"size": size, "dots": dots, "paths": solution}),
+        );
         let n = dots.as_array().unwrap().len();
-        r.ask("pipe_pairs.is_filled", json!({"size": size, "dots": dots, "paths": vec![vec![0u8; 0]; n]}));
+        r.ask(
+            "pipe_pairs.is_filled",
+            json!({"size": size, "dots": dots, "paths": vec![vec![0u8; 0]; n]}),
+        );
         let empty = json!(vec![vec![0u8; 0]; n]);
         let first = dots[0][0].as_u64().unwrap();
         let step = lv["solution"][0][1].clone();
@@ -256,7 +281,10 @@ fn pipe_pairs(r: &mut Rec) {
             "pipe_pairs.drag",
             json!({"size": size, "dots": dots, "pipes": pressed["pipes"], "pair": 99, "cell": 0}),
         );
-        r.ask("pipe_pairs.press", json!({"size": size, "dots": dots, "pipes": [], "active": null, "cell": 0}));
+        r.ask(
+            "pipe_pairs.press",
+            json!({"size": size, "dots": dots, "pipes": [], "active": null, "cell": 0}),
+        );
     }
 }
 
@@ -269,15 +297,26 @@ fn trail(r: &mut Rec) {
             lv["walls"].clone(),
             lv["solution"].clone(),
         );
-        r.ask("trail.is_solved", json!({"size": size, "numbers": numbers, "walls": walls, "line": sol}));
+        r.ask(
+            "trail.is_solved",
+            json!({"size": size, "numbers": numbers, "walls": walls, "line": sol}),
+        );
         r.ask("trail.is_solved", json!({"size": size, "numbers": numbers, "walls": walls, "line": sol.as_array().unwrap()[..5]}));
         for upto in [0usize, 1, 2, 3, 6] {
             let line: Vec<Value> = sol.as_array().unwrap()[..upto].to_vec();
-            for cell in [sol[upto].clone(), sol[(upto + 3) % 20].clone(), json!(0), sol[0].clone()] {
+            for cell in [
+                sol[upto].clone(),
+                sol[(upto + 3) % 20].clone(),
+                json!(0),
+                sol[0].clone(),
+            ] {
                 r.ask("trail.step", json!({"size": size, "numbers": numbers, "walls": walls, "line": line, "cell": cell}));
             }
         }
-        r.ask("trail.step", json!({"size": size, "numbers": [0], "walls": [], "line": [], "cell": 0}));
+        r.ask(
+            "trail.step",
+            json!({"size": size, "numbers": [0], "walls": [], "line": [], "cell": 0}),
+        );
     }
 }
 
@@ -297,23 +336,41 @@ fn nonogram(r: &mut Rec) {
 }
 
 fn bridges(r: &mut Rec) {
-    for (seed, size, islands, max_b) in [(1u64, 6, 8, 2), (2, 8, 14, 2), (3, 9, 20, 1), (u64::MAX, 7, 10, 2)] {
-        let b = r.ask("bridges.make", json!({"seed": seed, "size": size, "islands": islands, "max_bridges": max_b}));
-        let mk = |bridges: Value| {
-            json!({"islands": b["islands"], "edges": b["edges"], "crosses": b["crosses"], "bridges": bridges})
-        };
+    for (seed, size, islands, max_b) in [
+        (1u64, 6, 8, 2),
+        (2, 8, 14, 2),
+        (3, 9, 20, 1),
+        (u64::MAX, 7, 10, 2),
+    ] {
+        let b = r.ask(
+            "bridges.make",
+            json!({"seed": seed, "size": size, "islands": islands, "max_bridges": max_b}),
+        );
+        let mk = |bridges: Value| json!({"islands": b["islands"], "edges": b["edges"], "crosses": b["crosses"], "bridges": bridges});
         r.ask("bridges.check", mk(b["solution"].clone()));
         r.ask("bridges.check", mk(bent(&b["solution"], json!(2))));
         let links = b["edges"].as_array().unwrap().len();
         r.ask("bridges.check", mk(json!(vec![0; links])));
         r.ask("bridges.check", mk(json!([1])));
         for link in [0, 1, links - 1] {
-            r.ask("bridges.toggle", json!({"crosses": b["crosses"], "bridges": b["solution"], "link": link}));
-            r.ask("bridges.toggle", json!({"crosses": b["crosses"], "bridges": vec![0; links], "link": link}));
+            r.ask(
+                "bridges.toggle",
+                json!({"crosses": b["crosses"], "bridges": b["solution"], "link": link}),
+            );
+            r.ask(
+                "bridges.toggle",
+                json!({"crosses": b["crosses"], "bridges": vec![0; links], "link": link}),
+            );
         }
-        r.ask("bridges.toggle", json!({"crosses": b["crosses"], "bridges": b["solution"], "link": 999}));
+        r.ask(
+            "bridges.toggle",
+            json!({"crosses": b["crosses"], "bridges": b["solution"], "link": 999}),
+        );
     }
-    r.ask("bridges.make", json!({"seed": 1, "size": 99, "islands": 14, "max_bridges": 2}));
+    r.ask(
+        "bridges.make",
+        json!({"seed": 1, "size": 99, "islands": 14, "max_bridges": 2}),
+    );
 }
 
 fn cage_maths(r: &mut Rec) {
@@ -331,21 +388,33 @@ fn cage_maths(r: &mut Rec) {
 fn safe_sweep(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("safe_sweep.level", json!({"level": level}));
-        let (rows, cols, mines, start) = (lv["rows"].clone(), lv["cols"].clone(), lv["mines"].clone(), lv["start"].clone());
-        let first = r.ask("safe_sweep.open", json!({"rows": rows, "cols": cols, "mines": mines, "opened": [], "cell": start}));
+        let (rows, cols, mines, start) = (
+            lv["rows"].clone(),
+            lv["cols"].clone(),
+            lv["mines"].clone(),
+            lv["start"].clone(),
+        );
+        let first = r.ask(
+            "safe_sweep.open",
+            json!({"rows": rows, "cols": cols, "mines": mines, "opened": [], "cell": start}),
+        );
         for cell in [0, 1, 7, 20, 30] {
-            r.ask("safe_sweep.open", json!({"rows": rows, "cols": cols, "mines": mines, "opened": first, "cell": cell}));
+            r.ask(
+                "safe_sweep.open",
+                json!({"rows": rows, "cols": cols, "mines": mines, "opened": first, "cell": cell}),
+            );
         }
-        r.ask("safe_sweep.open", json!({"rows": rows, "cols": cols, "mines": mines, "opened": [], "cell": 9999}));
+        r.ask(
+            "safe_sweep.open",
+            json!({"rows": rows, "cols": cols, "mines": mines, "opened": [], "cell": 9999}),
+        );
     }
 }
 
 fn sudoku(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("sudoku.level", json!({"level": level}));
-        let mk = |grid: Value| {
-            json!({"size": lv["size"], "box_rows": lv["box_rows"], "box_cols": lv["box_cols"], "givens": lv["givens"], "grid": grid})
-        };
+        let mk = |grid: Value| json!({"size": lv["size"], "box_rows": lv["box_rows"], "box_cols": lv["box_cols"], "givens": lv["givens"], "grid": grid});
         r.ask("sudoku.check", mk(lv["solution"].clone()));
         r.ask("sudoku.check", mk(bent(&lv["solution"], json!(9))));
         r.ask("sudoku.check", mk(lv["givens"].clone()));
@@ -363,9 +432,15 @@ fn nut_sort(r: &mut Rec) {
         let (bolts, capacity) = (lv["bolts"].clone(), lv["capacity"].clone());
         let last = bolts.as_array().unwrap().len() - 1;
         for (a, b) in [(0, 1), (1, 0), (0, last), (last, 0), (1, 1), (0, 99)] {
-            r.ask("nut_sort.move", json!({"bolts": bolts, "capacity": capacity, "from": a, "to": b}));
+            r.ask(
+                "nut_sort.move",
+                json!({"bolts": bolts, "capacity": capacity, "from": a, "to": b}),
+            );
         }
-        r.ask("nut_sort.is_sorted", json!({"bolts": bolts, "capacity": capacity}));
+        r.ask(
+            "nut_sort.is_sorted",
+            json!({"bolts": bolts, "capacity": capacity}),
+        );
         let par = lv["par"].as_u64().unwrap();
         for moves in [par, par + 3, par * 2, par * 4] {
             r.ask("nut_sort.stars", json!({"par": par, "moves": moves}));
@@ -379,9 +454,15 @@ fn arrow_escape(r: &mut Rec) {
         let (rows, cols, arrows) = (lv["rows"].clone(), lv["cols"].clone(), lv["arrows"].clone());
         let n = arrows.as_array().unwrap().len();
         for k in [0, 1, 2, n / 2, n - 1] {
-            r.ask("arrow_escape.tap", json!({"rows": rows, "cols": cols, "arrows": arrows, "cell": arrows[k]["cell"]}));
+            r.ask(
+                "arrow_escape.tap",
+                json!({"rows": rows, "cols": cols, "arrows": arrows, "cell": arrows[k]["cell"]}),
+            );
         }
-        r.ask("arrow_escape.tap", json!({"rows": rows, "cols": cols, "arrows": arrows, "cell": 9999}));
+        r.ask(
+            "arrow_escape.tap",
+            json!({"rows": rows, "cols": cols, "arrows": arrows, "cell": 9999}),
+        );
         let par = lv["par_s"].as_u64().unwrap();
         for ms in [1000, par * 1000, par * 3000, par * 9000] {
             r.ask("arrow_escape.stars", json!({"par_s": par, "ms": ms}));
@@ -394,7 +475,10 @@ fn block_fill(r: &mut Rec) {
     for seed in [1u64, 7, 123456] {
         let game = r.ask("block_fill.new_game", json!({"seed": seed}));
         for (hand, cell) in [(0, 0), (1, 20), (2, 40), (0, 63), (3, 0), (0, 99)] {
-            r.ask("block_fill.place", json!({"state": game, "hand_index": hand, "cell": cell}));
+            r.ask(
+                "block_fill.place",
+                json!({"state": game, "hand_index": hand, "cell": cell}),
+            );
         }
         r.ask("block_fill.game_over", json!({"state": game}));
     }
@@ -439,17 +523,25 @@ fn grids(r: &mut Rec) {
         stars(r, "skyscrapers", &lv);
 
         let lv = r.ask("hitori.level", json!({"level": level}));
-        let mk = |shaded: Value| json!({"size": lv["size"], "numbers": lv["numbers"], "shaded": shaded});
+        let mk =
+            |shaded: Value| json!({"size": lv["size"], "numbers": lv["numbers"], "shaded": shaded});
         r.ask("hitori.check", mk(lv["solution"].clone()));
         r.ask("hitori.check", mk(json!([])));
         r.ask("hitori.check", mk(json!([0, 1])));
         stars(r, "hitori", &lv);
 
         let lv = r.ask("rectangles.level", json!({"level": level}));
-        let mk = |rects: Value| json!({"size": lv["size"], "numbers": lv["numbers"], "rects": rects});
+        let mk =
+            |rects: Value| json!({"size": lv["size"], "numbers": lv["numbers"], "rects": rects});
         r.ask("rectangles.check", mk(lv["solution"].clone()));
         r.ask("rectangles.check", mk(json!([])));
-        r.ask("rectangles.check", mk(bent(&lv["solution"], json!({"row": 0, "col": 0, "height": 1, "width": 1}))));
+        r.ask(
+            "rectangles.check",
+            mk(bent(
+                &lv["solution"],
+                json!({"row": 0, "col": 0, "height": 1, "width": 1}),
+            )),
+        );
         stars(r, "rectangles", &lv);
 
         let lv = r.ask("tents.level", json!({"level": level}));
@@ -472,10 +564,19 @@ fn grids(r: &mut Rec) {
 fn unjam(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("unjam.level", json!({"level": level}));
-        let (size, vehicles, walls, start) = (lv["size"].clone(), lv["vehicles"].clone(), lv["walls"].clone(), lv["start"].clone());
-        let board = |pos: &Value| json!({"size": size, "vehicles": vehicles, "walls": walls, "pos": pos});
+        let (size, vehicles, walls, start) = (
+            lv["size"].clone(),
+            lv["vehicles"].clone(),
+            lv["walls"].clone(),
+            lv["start"].clone(),
+        );
+        let board =
+            |pos: &Value| json!({"size": size, "vehicles": vehicles, "walls": walls, "pos": pos});
         let solved = r.ask("unjam.solve", board(&start));
-        r.ask("unjam.solve", json!({"size": size, "vehicles": vehicles, "walls": walls, "pos": start}));
+        r.ask(
+            "unjam.solve",
+            json!({"size": size, "vehicles": vehicles, "walls": walls, "pos": start}),
+        );
         let n = vehicles.as_array().unwrap().len();
         for v in [0, 1, n / 2, n - 1] {
             let mut args = board(&start);
@@ -486,7 +587,11 @@ fn unjam(r: &mut Rec) {
                 r.ask("unjam.slide", args.clone());
             }
         }
-        let slides = if solved.is_array() { solved.clone() } else { lv["solution"].clone() };
+        let slides = if solved.is_array() {
+            solved.clone()
+        } else {
+            lv["solution"].clone()
+        };
         let log: String = slides
             .as_array()
             .map(|s| {
@@ -510,21 +615,34 @@ fn waterworks(r: &mut Rec) {
         let lv = r.ask("waterworks.level", json!({"level": level}));
         let n = lv["tiles"].as_array().unwrap().len();
         let turns = json!(vec![0; n]);
-        r.ask("waterworks.check", json!({"size": lv["size"], "tiles": lv["tiles"], "turns": turns}));
+        r.ask(
+            "waterworks.check",
+            json!({"size": lv["size"], "tiles": lv["tiles"], "turns": turns}),
+        );
         r.ask("waterworks.hint", json!({"size": lv["size"], "tiles": lv["tiles"], "turns": turns, "built": lv["built"], "route": lv["route"]}));
         let right: Vec<Value> = (0..n)
             .map(|k| {
-                let (tile, built) = (lv["tiles"][k].as_u64().unwrap(), lv["built"][k].as_u64().unwrap());
+                let (tile, built) = (
+                    lv["tiles"][k].as_u64().unwrap(),
+                    lv["built"][k].as_u64().unwrap(),
+                );
                 let turn = (0..4u64).find(|&q| {
-                    let rot = |mask: u64, q: u64| (0..q).fold(mask, |m, _| ((m << 1) | (m >> 3)) & 15);
+                    let rot =
+                        |mask: u64, q: u64| (0..q).fold(mask, |m, _| ((m << 1) | (m >> 3)) & 15);
                     rot(tile, q) == built
                 });
                 json!(turn.unwrap_or(0))
             })
             .collect();
-        r.ask("waterworks.check", json!({"size": lv["size"], "tiles": lv["tiles"], "turns": right}));
+        r.ask(
+            "waterworks.check",
+            json!({"size": lv["size"], "tiles": lv["tiles"], "turns": right}),
+        );
         r.ask("waterworks.hint", json!({"size": lv["size"], "tiles": lv["tiles"], "turns": right, "built": lv["built"], "route": lv["route"]}));
-        r.ask("waterworks.check", json!({"size": lv["size"], "tiles": [1], "turns": [0]}));
+        r.ask(
+            "waterworks.check",
+            json!({"size": lv["size"], "tiles": [1], "turns": [0]}),
+        );
         let par = lv["par_s"].as_u64().unwrap();
         for ms in [1000, par * 1000, par * 3000, par * 9000] {
             r.ask("waterworks.stars", json!({"par_s": par, "ms": ms}));
@@ -535,11 +653,21 @@ fn waterworks(r: &mut Rec) {
 fn sprint_2048(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("sprint_2048.level", json!({"level": level}));
-        let (size, seed, four) = (lv["size"].clone(), lv["seed"].clone(), lv["four_pct"].clone());
-        let mut state = r.ask("sprint_2048.new_game", json!({"size": size, "seed": seed, "four_pct": four}));
+        let (size, seed, four) = (
+            lv["size"].clone(),
+            lv["seed"].clone(),
+            lv["four_pct"].clone(),
+        );
+        let mut state = r.ask(
+            "sprint_2048.new_game",
+            json!({"size": size, "seed": seed, "four_pct": four}),
+        );
         for dir in lv["solution"].as_array().unwrap().iter().take(25) {
             let name = ["up", "down", "left", "right"][dir.as_u64().unwrap() as usize];
-            let played = r.ask("sprint_2048.play", json!({"size": size, "seed": seed, "four_pct": four, "state": state, "dir": name}));
+            let played = r.ask(
+                "sprint_2048.play",
+                json!({"size": size, "seed": seed, "four_pct": four, "state": state, "dir": name}),
+            );
             if played["state"].is_object() {
                 state = played["state"].clone();
             }
@@ -574,7 +702,8 @@ fn make_24(r: &mut Rec) {
 fn code_breaker(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("code_breaker.level", json!({"level": level}));
-        let rules = json!({"length": lv["length"], "symbols": lv["symbols"], "repeats": lv["repeats"]});
+        let rules =
+            json!({"length": lv["length"], "symbols": lv["symbols"], "repeats": lv["repeats"]});
         let mut guesses = vec![lv["secret"].clone()];
         let mut shifted = lv["secret"].as_array().unwrap().clone();
         shifted.rotate_left(1);
@@ -612,21 +741,42 @@ fn mini_golf(r: &mut Rec) {
             if made.is_object() {
                 let hole = &made["hole"];
                 r.ask("mini_golf.shot", json!({"hole": hole, "ball": hole["tee"], "angle": made["ace"]["angle"], "power": made["ace"]["power"]}));
-                r.ask("mini_golf.shot", json!({"hole": hole, "ball": hole["tee"], "angle": 12.5, "power": 0.4}));
+                r.ask(
+                    "mini_golf.shot",
+                    json!({"hole": hole, "ball": hole["tee"], "angle": 12.5, "power": 0.4}),
+                );
             }
         }
     }
     for level in SAMPLE {
         let lv = r.ask("mini_golf.level", json!({"level": level}));
         let hole = &lv["hole"];
-        for (angle, power) in [(0.0, 0.5), (90.0, 0.9), (lv["ace"]["angle"].as_f64().unwrap(), lv["ace"]["power"].as_f64().unwrap()), (181.5, 0.07), (359.9, 1.0)] {
-            r.ask("mini_golf.shot", json!({"hole": hole, "ball": hole["tee"], "angle": angle, "power": power}));
+        for (angle, power) in [
+            (0.0, 0.5),
+            (90.0, 0.9),
+            (
+                lv["ace"]["angle"].as_f64().unwrap(),
+                lv["ace"]["power"].as_f64().unwrap(),
+            ),
+            (181.5, 0.07),
+            (359.9, 1.0),
+        ] {
+            r.ask(
+                "mini_golf.shot",
+                json!({"hole": hole, "ball": hole["tee"], "angle": angle, "power": power}),
+            );
         }
-        r.ask("mini_golf.shot", json!({"hole": hole, "ball": {"x": 500.0, "y": 0.5}, "angle": 1.5, "power": 0.5}));
+        r.ask(
+            "mini_golf.shot",
+            json!({"hole": hole, "ball": {"x": 500.0, "y": 0.5}, "angle": 1.5, "power": 0.5}),
+        );
         let par = lv["par"].as_u64().unwrap();
         for shots in [1, par, par + 1, par + 3] {
             for sunk in [true, false] {
-                r.ask("mini_golf.outcome", json!({"shots": shots, "par": par, "sunk": sunk}));
+                r.ask(
+                    "mini_golf.outcome",
+                    json!({"shots": shots, "par": par, "sunk": sunk}),
+                );
             }
             r.ask("mini_golf.stars", json!({"par": par, "shots": shots}));
         }
@@ -637,13 +787,22 @@ fn light_toggle(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("light_toggle.level", json!({"level": level}));
         let (size, lights) = (lv["size"].clone(), lv["lights"].clone());
-        r.ask("light_toggle.solve", json!({"size": size, "lights": lights}));
+        r.ask(
+            "light_toggle.solve",
+            json!({"size": size, "lights": lights}),
+        );
         let mut now = lights.clone();
         for cell in lv["solution"].as_array().unwrap() {
-            let tapped = r.ask("light_toggle.tap", json!({"size": size, "lights": now, "cell": cell}));
+            let tapped = r.ask(
+                "light_toggle.tap",
+                json!({"size": size, "lights": now, "cell": cell}),
+            );
             now = tapped["lights"].clone();
         }
-        r.ask("light_toggle.tap", json!({"size": size, "lights": lights, "cell": 9999}));
+        r.ask(
+            "light_toggle.tap",
+            json!({"size": size, "lights": lights, "cell": 9999}),
+        );
         let par = lv["par"].as_u64().unwrap();
         for taps in [par, par + 2, par * 2, par * 3] {
             r.ask("light_toggle.stars", json!({"par": par, "taps": taps}));
@@ -654,9 +813,7 @@ fn light_toggle(r: &mut Rec) {
 fn mirrors(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("mirrors.level", json!({"level": level}));
-        let mk = |slants: &Value| {
-            json!({"size": lv["size"], "laser": lv["laser"], "targets": lv["targets"], "walls": lv["walls"], "mirrors": lv["mirrors"], "slants": slants})
-        };
+        let mk = |slants: &Value| json!({"size": lv["size"], "laser": lv["laser"], "targets": lv["targets"], "walls": lv["walls"], "mirrors": lv["mirrors"], "slants": slants});
         for slants in [&lv["start"], &lv["solution"]] {
             r.ask("mirrors.beam", mk(slants));
             r.ask("mirrors.solve", mk(slants));
@@ -674,12 +831,13 @@ fn shape_fit(r: &mut Rec) {
         let lv = r.ask("shape_fit.level", json!({"level": level}));
         let pieces = lv["pieces"].as_array().unwrap();
         for turns in 0..5 {
-            r.ask("shape_fit.turned", json!({"piece": pieces[0], "turns": turns}));
+            r.ask(
+                "shape_fit.turned",
+                json!({"piece": pieces[0], "turns": turns}),
+            );
         }
         let none = json!(vec![Value::Null; pieces.len()]);
-        let board = |placed: &Value| {
-            json!({"rows": lv["rows"], "cols": lv["cols"], "shape": lv["shape"], "pieces": lv["pieces"], "placed": placed})
-        };
+        let board = |placed: &Value| json!({"rows": lv["rows"], "cols": lv["cols"], "shape": lv["shape"], "pieces": lv["pieces"], "placed": placed});
         r.ask("shape_fit.check", board(&none));
         r.ask("shape_fit.check", board(&lv["solution"]));
         let mut args = board(&none);
@@ -700,9 +858,7 @@ fn shape_fit(r: &mut Rec) {
 fn brick_jam(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("brick_jam.level", json!({"level": level}));
-        let board = |out: u64| {
-            json!({"rows": lv["rows"], "cols": lv["cols"], "gates": lv["gates"], "ice": lv["ice"], "bricks": lv["bricks"], "out": out})
-        };
+        let board = |out: u64| json!({"rows": lv["rows"], "cols": lv["cols"], "gates": lv["gates"], "ice": lv["ice"], "bricks": lv["bricks"], "out": out});
         let n = lv["bricks"].as_array().unwrap().len();
         for k in [0, 1, n - 1, n + 4] {
             let mut args = board(0);
@@ -727,7 +883,10 @@ fn snapshot_path() -> std::path::PathBuf {
 
 #[test]
 fn mossgrids_answers_are_byte_for_byte_what_they_were() {
-    let mut rec = Rec { calls: vec![], errors: Default::default() };
+    let mut rec = Rec {
+        calls: vec![],
+        errors: Default::default(),
+    };
     plan(&mut rec);
     assert!(rec.calls.len() > 5000, "{} calls", rec.calls.len());
     if std::env::var("MOSSGRID_RECORD").is_ok() {

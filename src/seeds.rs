@@ -3,7 +3,7 @@
 //! `apps/api/app/games/crowns/game.py` (tests/parity.rs checks them against it).
 
 use crate::rng::Rng;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Search states one puzzle may take, all its searches together.
@@ -477,6 +477,17 @@ pub struct Puzzle {
 
 /// A colour map with exactly one solution, its colours of the asked shape where the budget allows.
 pub fn make_puzzle(rng: &mut Rng, size: usize, shape: Shape, given: usize) -> Puzzle {
+    make_checked(rng, size, shape, given).0
+}
+
+/// `make_puzzle`, whether the map has exactly one solution (false: the budget ran out and the map
+/// may have more) and the shape its colours came out as.
+pub fn make_checked(
+    rng: &mut Rng,
+    size: usize,
+    shape: Shape,
+    given: usize,
+) -> (Puzzle, bool, Shape) {
     let mut budget = BUILD_BUDGET;
     let mut others: Vec<(Vec<usize>, Vec<usize>)> = vec![];
     let mut made: Option<(Vec<usize>, Vec<usize>)> = None;
@@ -495,24 +506,35 @@ pub fn make_puzzle(rng: &mut Rng, size: usize, shape: Shape, given: usize) -> Pu
             }
         }
     }
-    let (regions, mut solution) = made
-        .or_else(|| others.into_iter().next())
-        .unwrap_or_else(|| {
-            // Past the budget: a map that may have more than one solution (never seen in tests).
-            let seeds = layout(rng, size);
-            (grow(rng, size, &seeds, shape), seeds)
-        });
+    let (regions, mut solution, unique, shape_made) =
+        match made.or_else(|| others.into_iter().next()) {
+            Some((regions, seeds)) => {
+                let shape_made = shape_of(size, &regions);
+                (regions, seeds, true, shape_made)
+            }
+            None => {
+                // Past the budget: a map that may have more than one solution (never seen in tests).
+                let seeds = layout(rng, size);
+                let regions = grow(rng, size, &seeds, shape);
+                let shape_made = shape_of(size, &regions);
+                (regions, seeds, false, shape_made)
+            }
+        };
     solution.sort();
     let mut pool = solution.clone();
     rng.shuffle(&mut pool);
     let mut shown: Vec<usize> = pool.into_iter().take(given).collect();
     shown.sort();
-    Puzzle {
-        size,
-        regions: in_reading_order(&regions),
-        given: shown,
-        solution,
-    }
+    (
+        Puzzle {
+            size,
+            regions: in_reading_order(&regions),
+            given: shown,
+            solution,
+        },
+        unique,
+        shape_made,
+    )
 }
 
 // ---------------------------------------------------------------- levels
@@ -568,4 +590,505 @@ pub fn check(size: usize, regions: &[usize], seeds: &[usize]) -> Check {
 /// Stars for a solve in `ms`: 3 within the par, 2 within twice the par, else 1.
 pub fn stars(par_s: u32, ms: u64) -> u8 {
     crate::half_half::stars(par_s, ms)
+}
+
+// ---------------------------------------------------------------- the contract's calls
+// (La Promo's Cedars: `crowns.*`; this file's `seeds.*` calls are Mossgrid's)
+
+use crate::game::{
+    Game, HintKind, HintKinds, Refused, cell_set, fits_clock, floor, issue, refuse, serve,
+    state_arg, taps_of, whole,
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The least time a person takes a cell of the board (La Promo's `MS_PER_CELL`).
+const MS_PER_CELL: i64 = 250;
+const HINTS: [&str; 3] = ["plant_cedar", "check_cedars", "show_colour"];
+
+/// A weekday's puzzle row (La Promo's `CedarsDay`: which row plays on which day is the caller's),
+/// the day's auto-mark (`off`, `on` or `choice`) and the clash costs that make a log that can't
+/// be believed count the most clashes.
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub size: usize,
+    /// `simple`, `mixed` or `tricky`.
+    pub shape: String,
+    pub given: usize,
+    pub fast_s: u32,
+    pub auto_mark: String,
+    pub clash_cost: u32,
+    pub clash_max: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            size: 6,
+            shape: "simple".into(),
+            given: 1,
+            fast_s: 45,
+            auto_mark: "choice".into(),
+            clash_cost: 20,
+            clash_max: 200,
+        }
+    }
+}
+
+/// The day's puzzle as La Promo's content has it, with `clash_cap`: the clashes that cost the
+/// most (what a log that can't be believed counts; 0 when clashes are free).
+#[derive(Serialize, Deserialize)]
+pub struct Day {
+    pub size: usize,
+    pub regions: Vec<usize>,
+    pub given: Vec<usize>,
+    pub shape: String,
+    pub fast_s: u32,
+    pub auto_mark: String,
+    pub solution: Vec<usize>,
+    #[serde(default = "yes")]
+    pub unique: bool,
+    #[serde(default)]
+    pub shape_made: Option<String>,
+    pub clash_cap: usize,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The cedars handed in, the clashes counted from the taps, whether auto-mark was used, why the
+/// tap log is no proof (`bad_log`: `no_log`, `clock` or `board`) and the hints given (`{key, at_ms,
+/// hint}`).
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct State {
+    pub answers: Value,
+    pub clashes: usize,
+    pub auto_used: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bad_log: Option<String>,
+    #[serde(default)]
+    pub hints: Vec<Value>,
+}
+
+pub struct Cedars;
+
+/// A cell of the board, as the taps say: empty, ✕ or a cedar (the auto-mark switch is the cell
+/// after the board's last: 1 on, 0 off).
+const MARK: i64 = 1;
+const CEDAR: i64 = 2;
+
+/// Python's `value == n` for a tap's value (a bool equals 0 or 1).
+fn is_value(value: Option<&Value>, n: i64) -> bool {
+    match value {
+        Some(Value::Bool(b)) => i64::from(*b) == n,
+        Some(Value::Number(x)) => x.as_i64() == Some(n) || x.as_f64() == Some(n as f64),
+        _ => false,
+    }
+}
+
+/// The cedars the "Plant a cedar" hints planted: cell → the clock when it did.
+fn planted(s: &State) -> BTreeMap<usize, i64> {
+    s.hints
+        .iter()
+        .filter(|h| h["key"] == "plant_cedar")
+        .filter_map(|h| {
+            Some((
+                whole(h["hint"].get("cell"), 0, 81)? as usize,
+                h["at_ms"].as_i64().unwrap_or(0),
+            ))
+        })
+        .collect()
+}
+
+fn breaks(d: &Day, cedars: &BTreeSet<usize>, cell: usize) -> bool {
+    let list: Vec<usize> = cedars.iter().copied().collect();
+    breaks_rule(d.size, &d.regions, &list, cell)
+}
+
+fn solved(d: &Day, cedars: &BTreeSet<usize>) -> bool {
+    let list: Vec<usize> = cedars.iter().copied().collect();
+    is_solved(d.size, &d.regions, &list)
+}
+
+/// The taps played again, oldest first: the clashes (each planting that breaks a rule), whether
+/// auto-mark was on and the cedars standing at the end (the fixed ones among them). A tap the game
+/// can't take changes nothing.
+fn play(d: &Day, taps: &[Value], hinted: &BTreeMap<usize, i64>) -> (usize, bool, BTreeSet<usize>) {
+    let cells = (d.size * d.size) as i64;
+    let mut fixed: BTreeSet<usize> = d.given.iter().copied().collect();
+    let mut cedars = fixed.clone();
+    let mut coming: Vec<(i64, usize)> = hinted.iter().map(|(&c, &at)| (at, c)).collect();
+    coming.sort();
+    let mut coming = coming.into_iter().peekable();
+    let (mut clashes, mut switched_on) = (0, false);
+    for tap in taps {
+        let (Some(t_ms), Some(cell)) = (
+            whole(tap.get("t_ms"), 0, 1_000_000_000),
+            whole(tap.get("cell"), 0, cells),
+        ) else {
+            continue;
+        };
+        while let Some(&(_, hint_cell)) = coming.peek().filter(|(at, _)| *at <= t_ms) {
+            coming.next();
+            fixed.insert(hint_cell);
+            cedars.insert(hint_cell);
+        }
+        let value = tap.get("value");
+        if cell == cells {
+            switched_on = switched_on || is_value(value, 1);
+            continue;
+        }
+        let cell = cell as usize;
+        let known = [0, MARK, CEDAR].iter().any(|&n| is_value(value, n));
+        if fixed.contains(&cell) || !known {
+            continue;
+        }
+        if !is_value(value, CEDAR) {
+            cedars.remove(&cell);
+        } else if !cedars.contains(&cell) {
+            clashes += usize::from(breaks(d, &cedars, cell));
+            cedars.insert(cell);
+        }
+    }
+    (clashes, switched_on, cedars)
+}
+
+/// The cedars handed in as a set, None when they aren't cells of the board.
+fn board(d: &Day, answers: &Value) -> Option<BTreeSet<usize>> {
+    cell_set(answers, d.size * d.size)
+}
+
+fn fixed_of(d: &Day, s: &State) -> BTreeSet<usize> {
+    d.given
+        .iter()
+        .copied()
+        .chain(planted(s).into_keys())
+        .collect()
+}
+
+/// The clashes of the taps so far (never fewer than counted before) and whether auto-mark was
+/// turned on (its cost, on a day the student chooses, once on stays).
+fn take_moves(d: &Day, s: &State, taps: &[Value]) -> State {
+    let (clashes, switched_on) = {
+        let (c, on, _) = play(d, taps, &planted(s));
+        (c, on)
+    };
+    State {
+        clashes: s.clashes.max(clashes),
+        auto_used: s.auto_used || (switched_on && d.auto_mark == "choice"),
+        ..s.clone()
+    }
+}
+
+/// Why the log can't be believed (`no_log`, `clock`, `board`), None when it can.
+fn doubt(
+    d: &Day,
+    s: &State,
+    taps: Option<&[Value]>,
+    answers: &Value,
+    since_ms: Option<i64>,
+) -> Option<&'static str> {
+    let taps = taps.map_or(Err("no_log"), Ok);
+    let taps = match taps {
+        Ok(t) => t,
+        Err(why) => return Some(why),
+    };
+    if !fits_clock(taps, since_ms) {
+        return Some("clock");
+    }
+    let mine = board(d, answers).filter(|m| !m.is_empty());
+    if let Some(mine) = mine {
+        let standing = play(d, taps, &planted(s)).2;
+        let fixed = fixed_of(d, s);
+        if !mine.difference(&fixed).all(|c| standing.contains(c)) {
+            return Some("board");
+        }
+    }
+    None
+}
+
+/// The log against the cedars sent with it and the clock. A missing, backward or too-long log, or
+/// one that leaves out the student's own cedar, is charged as the most clashes and auto-mark.
+fn check_moves(
+    d: &Day,
+    s: &State,
+    taps: Option<&[Value]>,
+    answers: &Value,
+    since_ms: Option<i64>,
+) -> State {
+    if s.bad_log.is_some() {
+        return s.clone();
+    }
+    match doubt(d, s, taps, answers, since_ms) {
+        None => s.clone(),
+        Some(why) => State {
+            bad_log: Some(why.into()),
+            clashes: s.clashes.max(d.clash_cap),
+            auto_used: s.auto_used || d.auto_mark == "choice",
+            ..s.clone()
+        },
+    }
+}
+
+/// What the cedars make of the puzzle, as La Promo's `score` reads them: `valid`, `solved`, the
+/// player's own cedars `right` and `wrong`, the `clashes` counted and `auto_used` (charged on a
+/// day the student chooses), and the log's `bad_log`.
+fn judge(d: &Day, s: &State, answers: &Value) -> Value {
+    let found = board(d, answers);
+    let valid = found.is_some();
+    let mine = found.unwrap_or_default();
+    let fixed = fixed_of(d, s);
+    let all: BTreeSet<usize> = mine.union(&fixed).copied().collect();
+    let own: Vec<usize> = mine.difference(&fixed).copied().collect();
+    let right = own.iter().filter(|c| d.solution.contains(c)).count();
+    json!({"valid": valid, "solved": solved(d, &all), "right": right, "wrong": own.len() - right,
+           "clashes": s.clashes, "auto_used": d.auto_mark == "choice" && s.auto_used,
+           "bad_log": s.bad_log, "hints": s.hints.len()})
+}
+
+impl Game for Cedars {
+    type Settings = Settings;
+    type Puzzle = Day;
+    type State = State;
+
+    fn make(seed: u64, s: &Settings, _content: &Value) -> Result<Day, String> {
+        let shape = match s.shape.as_str() {
+            "simple" => Shape::Simple,
+            "mixed" => Shape::Mixed,
+            "tricky" => Shape::Tricky,
+            _ => return Err("shape is simple, mixed or tricky".into()),
+        };
+        if !(5..=9).contains(&s.size)
+            || s.given > 3
+            || !(10..=600).contains(&s.fast_s)
+            || !["off", "on", "choice"].contains(&s.auto_mark.as_str())
+            || s.clash_cost > 200
+            || s.clash_max > 1000
+        {
+            return Err(
+                "size 5 to 9, given 0 to 3, fast_s 10 to 600, auto_mark off, on or choice".into(),
+            );
+        }
+        let (p, unique, made) = make_checked(&mut Rng::new(seed), s.size, shape, s.given);
+        let name = |sh: Shape| match sh {
+            Shape::Simple => "simple",
+            Shape::Mixed => "mixed",
+            Shape::Tricky => "tricky",
+        };
+        Ok(Day {
+            size: p.size,
+            regions: p.regions,
+            given: p.given,
+            shape: s.shape.clone(),
+            fast_s: s.fast_s,
+            auto_mark: s.auto_mark.clone(),
+            solution: p.solution,
+            unique,
+            shape_made: Some(name(made).into()),
+            clash_cap: if s.clash_cost == 0 {
+                0
+            } else {
+                s.clash_max.div_ceil(s.clash_cost) as usize
+            },
+        })
+    }
+
+    fn fits(d: &Day, state: Option<&State>) -> bool {
+        let cells = d.size * d.size;
+        (2..=9).contains(&d.size)
+            && d.regions.len() == cells
+            && d.regions.iter().all(|&r| r < d.size)
+            && d.given.iter().chain(&d.solution).all(|&c| c < cells)
+            && state.is_none_or(|s| {
+                s.hints
+                    .iter()
+                    .filter(|h| h["key"] == "plant_cedar")
+                    .all(|h| whole(h["hint"].get("cell"), 0, cells as i64 - 1).is_some())
+            })
+    }
+
+    fn start(_d: &Day) -> State {
+        State {
+            answers: json!([]),
+            clashes: 0,
+            auto_used: false,
+            bad_log: None,
+            hints: vec![],
+        }
+    }
+
+    fn view(d: &Day, s: &State) -> Value {
+        json!({"size": d.size, "regions": d.regions, "given": d.given,
+               "planted": planted(s).keys().collect::<Vec<_>>(), "fast_s": d.fast_s,
+               "auto_mark": d.auto_mark, "auto_used": s.auto_used, "clashes": s.clashes})
+    }
+
+    /// The cedars a save or submit hands in (`answers`), with the tap log (`taps`, each `{t_ms,
+    /// cell, value}`: 0 empties a cell, 1 a ✕, 2 a cedar; the cell after the board's last is the
+    /// auto-mark switch) read as La Promo's `take_moves` and `check_moves` read it. The answer is
+    /// `valid`, `solved`, the player's own cedars `right` and `wrong`, the `clashes`, `auto_used`
+    /// and `bad_log` (`no_log`, `clock` with `since_ms`, or `board`: the log leaves out a cedar the
+    /// player handed in: charged at the most clashes and auto-mark, never refused), and the `state`
+    /// after the log (for `result` and the next save). The hints given come in `state`.
+    fn check(d: &Day, answers: &Value, args: &Value) -> Option<Value> {
+        let before = state_arg::<State>(args).unwrap_or_else(|| Self::start(d));
+        let taps = taps_of(args);
+        let read = match taps {
+            Some(t) => take_moves(d, &before, t),
+            None => before,
+        };
+        let since_ms = args.get("since_ms").and_then(Value::as_i64);
+        let mut after = check_moves(d, &read, taps.map(Vec::as_slice), answers, since_ms);
+        after.answers = answers.clone();
+        let mut out = judge(d, &after, answers);
+        out["state"] = json!(after);
+        Some(out)
+    }
+
+    fn result(d: &Day, s: &State) -> Value {
+        judge(d, s, &s.answers)
+    }
+
+    /// La Promo shows it when the settings say so (`show_solution`): the caller decides.
+    fn reveal(d: &Day, _s: &State) -> Value {
+        json!({"solution": d.solution})
+    }
+
+    /// The colour map's solution found from the map alone and whether it is the only one.
+    fn solve(d: &Day) -> Option<Value> {
+        let found = solutions(d.size, &d.regions, 2);
+        Some(json!({"solution": found.first(), "unique": found.len() == 1}))
+    }
+
+    fn timing(d: &Day, _s: Option<&State>) -> Option<Value> {
+        Some(floor((d.size * d.size) as i64 * MS_PER_CELL))
+    }
+
+    fn hint_kinds(_d: &Day, s: &State, _elapsed_ms: i64) -> Option<HintKinds> {
+        Some(HintKinds {
+            current_try: 1,
+            lock: None,
+            given: s.hints.len(),
+            in_order: false,
+            keys: HINTS
+                .iter()
+                .map(|&key| HintKind {
+                    key,
+                    unavailable: s
+                        .hints
+                        .iter()
+                        .any(|h| h["key"] == key)
+                        .then(|| json!({"code": "used"})),
+                })
+                .collect(),
+        })
+    }
+
+    /// The hint for the cedars on the board (`{answer: the cedars}`): `plant_cedar` the first
+    /// missing right cedar, in reading order, that breaks no rule; `check_cedars` the cedars not
+    /// in the solution; `show_colour` the row of the first colour's right cedar, with that
+    /// colour's cells in it. A board with more cedars than its size is refused (`invalid_board`).
+    /// The clock the hint came at (`elapsed_ms`) is kept with it: a planted cedar counts from then.
+    fn hint(
+        d: &Day,
+        s: &State,
+        key: &str,
+        args: &Value,
+    ) -> Option<Result<(State, Value), Refused>> {
+        Some((|| {
+            if !HINTS.contains(&key) {
+                return Err(refuse("no_hint", "Cedars has no such hint."));
+            }
+            if s.hints.iter().any(|h| h["key"] == key) {
+                return Err(refuse("no_hint", "You've had this hint already."));
+            }
+            let mine = board(d, args.get("answer").unwrap_or(&Value::Null)).ok_or_else(|| {
+                refuse(
+                    "invalid_board",
+                    "Send the cedars so far, as the game's answer.",
+                )
+            })?;
+            let all: BTreeSet<usize> = mine.union(&fixed_of(d, s)).copied().collect();
+            if all.len() > d.size {
+                return Err(refuse(
+                    "invalid_board",
+                    format!("A board holds at most {} cedars.", d.size),
+                ));
+            }
+            if solved(d, &all) {
+                return Err(refuse("no_hint", "The puzzle is solved already."));
+            }
+            let hint = if key == "check_cedars" {
+                let wrong: Vec<usize> = all
+                    .iter()
+                    .copied()
+                    .filter(|c| !d.solution.contains(c))
+                    .collect();
+                if wrong.is_empty() {
+                    return Err(refuse("no_hint", "Your cedars are all right so far."));
+                }
+                json!({"cells": wrong})
+            } else {
+                let missing: Vec<usize> = d
+                    .solution
+                    .iter()
+                    .copied()
+                    .filter(|c| !all.contains(c))
+                    .collect();
+                if missing.is_empty() {
+                    return Err(refuse(
+                        "no_hint",
+                        "Every right cedar is planted: take off the others.",
+                    ));
+                }
+                if key == "plant_cedar" {
+                    let free = missing.iter().copied().find(|&c| !breaks(d, &all, c));
+                    json!({"cell": free.unwrap_or(missing[0])})
+                } else {
+                    let cell = *missing.iter().min_by_key(|&&c| d.regions[c]).unwrap();
+                    let (colour, row) = (d.regions[cell], cell / d.size);
+                    let cells: Vec<usize> = (row * d.size..(row + 1) * d.size)
+                        .filter(|&c| d.regions[c] == colour)
+                        .collect();
+                    json!({"colour": colour, "row": row, "cells": cells})
+                }
+            };
+            let at_ms = args.get("elapsed_ms").and_then(Value::as_i64).unwrap_or(0);
+            let mut next = s.clone();
+            next.hints
+                .push(json!({"key": key, "at_ms": at_ms, "hint": hint}));
+            Ok((next, hint))
+        })())
+    }
+
+    fn issues(d: &Day, _args: &Value) -> Option<Vec<Value>> {
+        let mut found = vec![];
+        if !d.unique {
+            found.push(issue(
+                "not_unique",
+                "bad",
+                "This puzzle may have more than one solution: make a new one for the day.",
+            ));
+        }
+        let made = d.shape_made.as_deref().unwrap_or(&d.shape);
+        if made != d.shape {
+            found.push(issue(
+                "shape_off",
+                "warn",
+                &format!(
+                    "The colour shapes came out {made}, not {}: make a new puzzle for the day.",
+                    d.shape
+                ),
+            ));
+        }
+        Some(found)
+    }
+}
+
+/// Every `crowns.*` call of the contract.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    serve::<Cedars>(name, args)
 }
