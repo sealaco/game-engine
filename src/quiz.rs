@@ -3,6 +3,9 @@
 //! hint records, a map tap and its distance, an issue's JSON, and the shuffles of a player's own
 //! copy. The games themselves are `src/<game>.rs`.
 
+// A build without the `promo` feature holds only Equation's few calls of it.
+#![cfg_attr(not(feature = "promo"), allow(dead_code))]
+
 use crate::arith::Frac;
 use crate::game::{Refused, Step, playing, refuse};
 use crate::rng::Rng;

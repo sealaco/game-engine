@@ -5,8 +5,8 @@
 #   ./build-js.sh            the full engine (the default cargo features: every game's calls)
 #   ./build-js.sh full       the same
 #   ./build-js.sh mossgrid   only what Mossgrid calls (`--no-default-features --features mossgrid`):
-#                            its own calls for its games and La Promo's rules for the four games it plays
-#                            by them; a quarter of the size, and what `scripts/release.sh` packs
+#                            its own calls for its games and La Promo's rules for the ten games it plays
+#                            by them; about a third of the size, and what `scripts/release.sh` packs
 #
 # OUT=path ./build-js.sh …   writes the JS there instead of js/engine.js (to keep both builds)
 set -e

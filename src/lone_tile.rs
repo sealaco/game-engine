@@ -16,7 +16,7 @@ const COLORS: [&str; 6] = ["lime", "pink", "cyan", "sunny", "lilac", "orange"];
 /// A right tap's flash before the next round, off the clock.
 const FOUND_MS: i64 = 350;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub rounds: usize,
@@ -264,4 +264,44 @@ fn tap(p: &Puzzle, s: &State, mv: &Value, elapsed_ms: i64) -> Moved<State> {
         finished,
         pause_ms,
     })
+}
+
+// ---------------------------------------------------------------- Mossgrid's levels
+
+/// La Promo's clock for the game, in seconds (the caller's: the rules hold no clock).
+const TIME_LIMIT_S: i64 = 180;
+
+/// A level's rounds and first pair count, from 1: 3 rounds from 2 pairs (boards of 5, 7 and 9 tiles) up to
+/// 10 rounds from 6 pairs (La Promo's hard: the last board holds 31). La Promo's easy starts from 2 pairs,
+/// its default from 4 over 10 rounds.
+pub fn level_settings(level: u32) -> Settings {
+    let t = crate::climb(level);
+    Settings {
+        rounds: 3 + (7.0 * t).round() as usize,
+        first_pairs: 2 + (4.0 * t).round() as usize,
+    }
+}
+
+/// Stars for a clear with `misses` wrong taps (`result.misses`): 3 for none, a star off for each, one at the
+/// least. Every tap is a pick among the tiles, and the clock is La Promo's (a level is lost when it runs
+/// out), so the stars are for care.
+pub fn stars(misses: usize) -> u8 {
+    crate::arrow_escape::stars(misses)
+}
+
+/// Every `lone_tile.*` call: Mossgrid's `level`, `daily` and `stars`, and the contract's.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if let Some(made) = crate::game::levelled::<LoneTile>(
+        "lone_tile",
+        name,
+        args,
+        |level| (level_settings(level), Value::Null),
+        |_, _| json!({"time_limit_s": TIME_LIMIT_S}),
+    ) {
+        return Some(made);
+    }
+    match name {
+        "stars" => Some(crate::game::arg(args, "misses").map(|m| json!(stars(m)))),
+        _ => crate::game::serve::<LoneTile>(name, args),
+    }
 }

@@ -18,7 +18,7 @@ const FAST_PICKS: usize = 3; // … when it happens this many times in a game
 const FEATURES: [&str; 4] = ["shape", "colour", "number", "fill"];
 const MAX_HINTS: usize = 2; // a hint lights one card of a triple, then a second: no more on a table
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub time_limit_s: i64,
@@ -391,4 +391,65 @@ fn take(p: &Puzzle, st: &mut State, slots: &[usize; 3]) {
     }
     st.hint_level = 0;
     ensure_triple(p, st);
+}
+
+// ---------------------------------------------------------------- Mossgrid's levels
+
+/// A level's cards, from 1, by the triples a table holds (the more it holds the sooner one is found):
+/// three features on 15, 12 and 9 cards, then four features on 15, 12 and 9 (La Promo's easy is 3 on 12 with
+/// the count shown, its hard 4 on 12; the clock stays La Promo's 120 s).
+/// (last level, features, cards on the table, the count of triples shown)
+const STAGES: [(u32, usize, usize, bool); 7] = [
+    (7, 3, 15, true),
+    (15, 3, 12, true),
+    (23, 3, 12, false),
+    (31, 3, 9, false),
+    (38, 4, 15, false),
+    (45, 4, 12, false),
+    (50, 4, 9, false),
+];
+
+pub fn level_settings(level: u32) -> Settings {
+    let &(_, features, table, show_count) = STAGES
+        .iter()
+        .find(|s| level <= s.0)
+        .unwrap_or(&STAGES[STAGES.len() - 1]);
+    Settings {
+        features,
+        table,
+        show_count,
+        ..Settings::default()
+    }
+}
+
+/// The triples a level asks for within the clock: 4 at the first level up to 8 (one in 15 s, La Promo's hard
+/// par is 14 s) at the last.
+pub fn goal(level: u32) -> usize {
+    4 + (4.0 * crate::climb(level)).round() as usize
+}
+
+/// Stars for a clear with `wrong` picks and `hints` taken (`result.wrong`, `result.hints`): 3 for neither, a
+/// star off for each, one at the least. La Promo charges a hint more than a wrong pick.
+pub fn stars(wrong: usize, hints: usize) -> u8 {
+    crate::arrow_escape::stars(wrong + hints)
+}
+
+/// Every `triples.*` call: Mossgrid's `level`, `daily` and `stars`, and the contract's.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if let Some(made) = crate::game::levelled::<Triples>(
+        "triples",
+        name,
+        args,
+        |level| (level_settings(level), Value::Null),
+        |level, _| json!({"goal": goal(level), "time_limit_s": level_settings(level).time_limit_s}),
+    ) {
+        return Some(made);
+    }
+    match name {
+        "stars" => Some(
+            crate::game::arg(args, "wrong")
+                .and_then(|w| Ok(json!(stars(w, crate::game::arg(args, "hints")?)))),
+        ),
+        _ => crate::game::serve::<Triples>(name, args),
+    }
 }

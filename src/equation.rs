@@ -57,7 +57,7 @@ pub fn symbol(op: char) -> char {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Tries.
@@ -88,7 +88,7 @@ impl Default for Settings {
     }
 }
 
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy)]
 #[serde(default)]
 pub struct Row {
     pub length: usize,
@@ -430,6 +430,19 @@ impl Pools {
             .collect()
     }
 
+    /// Every hidden equation of `length` with only `ops`, as `pool` has it, without copying them.
+    fn pool_refs(&mut self, length: usize, ops: &[char]) -> Vec<&String> {
+        let shapes = shapes_for(length, ops);
+        for &shape in &shapes {
+            self.of(shape, length);
+        }
+        let pools = &self.0;
+        shapes
+            .into_iter()
+            .flat_map(|s| pools[&(s, length)].iter())
+            .collect()
+    }
+
     /// The hidden equations of `length` with only `ops` that make `result`.
     fn promo(&mut self, length: usize, ops: &[char], result: i64) -> Vec<String> {
         self.pool(length, ops)
@@ -503,11 +516,17 @@ pub fn starter_score(text: &str, answer: &str) -> i64 {
 /// The first guesses `texts` may give on the day: of the answer's length, never the answer (nor
 /// its swapped order), with `=` where the answer's is on days that show it (it is locked there)
 /// and elsewhere on days that don't. Not `strict`: any of the others when none places `=` so.
-fn starters(answer: &str, show_eq: bool, texts: &[String], strict: bool) -> Vec<String> {
+fn starters<'a>(
+    answer: &str,
+    show_eq: bool,
+    texts: &[&'a String],
+    strict: bool,
+) -> Vec<&'a String> {
     let eq_at = answer.find('=');
     let swap = swapped(answer);
     let ok: Vec<&String> = texts
         .iter()
+        .copied()
         .filter(|t| t.len() == answer.len() && t.as_str() != answer && Some(*t) != swap.as_ref())
         .collect();
     let right: Vec<&String> = ok
@@ -515,12 +534,11 @@ fn starters(answer: &str, show_eq: bool, texts: &[String], strict: bool) -> Vec<
         .copied()
         .filter(|t| (t.find('=') == eq_at) == show_eq)
         .collect();
-    let chosen = if strict || !right.is_empty() {
+    if strict || !right.is_empty() {
         right
     } else {
         ok
-    };
-    chosen.into_iter().cloned().collect()
+    }
 }
 
 // ---------------------------------------------------------------- what a hint places
@@ -987,13 +1005,15 @@ fn draw(
             skipped = Some(year);
         }
     }
-    let mut by_shape: Vec<(&'static str, Vec<String>)> = vec![];
-    for shape in shapes_for(length, ops) {
-        let texts: Vec<String> = pools
-            .of(shape, length)
+    let shapes = shapes_for(length, ops);
+    for &shape in &shapes {
+        pools.of(shape, length);
+    }
+    let mut by_shape: Vec<(&'static str, Vec<&String>)> = vec![];
+    for shape in shapes {
+        let texts: Vec<&String> = pools.0[&(shape, length)]
             .iter()
             .filter(|t| result.is_none_or(|r| result_of(t) == r))
-            .cloned()
             .collect();
         if !texts.is_empty() {
             by_shape.push((shape, texts));
@@ -1004,13 +1024,13 @@ fn draw(
             "No {length}-character equation with these operations."
         ));
     }
-    let fresh: Vec<(&'static str, Vec<String>)> = by_shape
+    let fresh: Vec<(&'static str, Vec<&String>)> = by_shape
         .iter()
         .filter_map(|(shape, texts)| {
-            let kept: Vec<String> = texts
+            let kept: Vec<&String> = texts
                 .iter()
-                .filter(|t| !avoid.contains(t))
-                .cloned()
+                .copied()
+                .filter(|t| !avoid.contains(*t))
                 .collect();
             (!kept.is_empty()).then_some((*shape, kept))
         })
@@ -1033,19 +1053,18 @@ fn pick_starter(
 ) -> Option<String> {
     if let Some(text) = wanted {
         let text = normalized(text);
-        if check(&text, ops).is_none()
-            && !starters(answer, show_eq, std::slice::from_ref(&text), true).is_empty()
-        {
+        if check(&text, ops).is_none() && !starters(answer, show_eq, &[&text], true).is_empty() {
             return Some(text);
         }
     }
-    let pool = pools.pool(answer.len(), ops);
+    let pool = pools.pool_refs(answer.len(), ops);
     let candidates = starters(answer, show_eq, &pool, false);
-    let best = candidates.iter().map(|t| starter_score(t, answer)).max()?;
-    let mut top: Vec<&String> = candidates
-        .iter()
-        .filter(|t| starter_score(t, answer) == best)
+    let scored: Vec<(i64, &String)> = candidates
+        .into_iter()
+        .map(|t| (starter_score(t, answer), t))
         .collect();
+    let best = scored.iter().map(|s| s.0).max()?;
+    let mut top: Vec<&String> = scored.iter().filter(|s| s.0 == best).map(|s| s.1).collect();
     top.sort();
     Some(top[rng.below(top.len())].clone())
 }
@@ -1142,4 +1161,120 @@ fn give_hint(p: &Puzzle, s: &State, key: &str) -> Result<(State, Value), Refused
     let mut new = s.clone();
     new.hints.push(json!({"key": key, "hint": hint}));
     Ok((new, hint))
+}
+
+// ---------------------------------------------------------------- Mossgrid's levels
+
+/// La Promo's clock for the game, in seconds (the caller's: the rules hold no clock).
+const TIME_LIMIT_S: i64 = 240;
+
+/// The weekday rows of La Promo's table, easiest first (its CRM difficulty pill: 0, 8, 18, 20, 28, 38
+/// tenths): 6 characters with a first guess played and `=` shown, with `=` hidden, with no first guess, then
+/// the same three for 8 characters. (last level, row)
+const ROWS: [(u32, Row); 6] = [
+    (
+        8,
+        Row {
+            length: 6,
+            starter: true,
+            show_eq: true,
+        },
+    ),
+    (
+        17,
+        Row {
+            length: 6,
+            starter: true,
+            show_eq: false,
+        },
+    ),
+    (
+        26,
+        Row {
+            length: 6,
+            starter: false,
+            show_eq: false,
+        },
+    ),
+    (
+        34,
+        Row {
+            length: 8,
+            starter: true,
+            show_eq: true,
+        },
+    ),
+    (
+        42,
+        Row {
+            length: 8,
+            starter: true,
+            show_eq: false,
+        },
+    ),
+    (
+        50,
+        Row {
+            length: 8,
+            starter: false,
+            show_eq: false,
+        },
+    ),
+];
+
+/// A level's settings and weekday row, from 1: tries from 8 down to La Promo's 6, the operations + −, then
+/// + − ×, then all four (La Promo's default), and the row of ROWS. `make` draws the equation itself.
+pub fn level_settings(level: u32) -> (Settings, Row) {
+    let row = ROWS.iter().find(|r| level <= r.0).unwrap_or(&ROWS[5]).1;
+    let ops: &[&str] = match level {
+        0..=10 => &["+", "-"],
+        11..=25 => &["+", "-", "*"],
+        _ => &["+", "-", "*", "/"],
+    };
+    let settings = Settings {
+        tries: 8 - (2.0 * crate::climb(level)).round() as usize,
+        ops_allowed: ops.iter().map(|o| o.to_string()).collect(),
+        ..Settings::default()
+    };
+    (settings, row)
+}
+
+/// Stars for a find on try `tries` of `max_tries` (`result.tries`, the puzzle's `max_tries`) with `hints`
+/// taken (`result.hints`, a list): 3 within the first half of the tries, 2 with a try to spare, 1 on the last;
+/// a star off for each hint, one at the least. The first guess played for the student is try 1.
+pub fn stars(tries: usize, max_tries: usize, hints: usize) -> u8 {
+    let found: usize = if 2 * tries <= max_tries + 1 {
+        3
+    } else if tries < max_tries {
+        2
+    } else {
+        1
+    };
+    found.saturating_sub(hints).max(1) as u8
+}
+
+/// Every `equation.*` call: Mossgrid's `level`, `daily` and `stars`, and the contract's.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if let Some(made) = crate::game::levelled::<Equation>(
+        "equation",
+        name,
+        args,
+        |level| {
+            let (settings, row) = level_settings(level);
+            (settings, json!({"row": row}))
+        },
+        |_, _| json!({"time_limit_s": TIME_LIMIT_S}),
+    ) {
+        return Some(made);
+    }
+    match name {
+        "stars" => Some(crate::game::arg(args, "tries").and_then(|tries| {
+            Ok(json!(stars(
+                tries,
+                crate::game::arg(args, "max_tries")?,
+                crate::game::arg(args, "hints")?
+            )))
+        })),
+        _ => crate::game::serve::<Equation>(name, args),
+    }
 }

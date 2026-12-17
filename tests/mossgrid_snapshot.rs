@@ -9,6 +9,11 @@
 //! `stars` (and `turned`, `beam`) and the contract's `start`, `move`, `result`. The other 28 games' calls
 //! are the very requests and answers they were (checked against the old snapshot by request).
 //!
+//! Added to on 17 Dec 2026 (engine 0.5.0): the calls of the nine games that came after (Lone Tile, Triples,
+//! Missing Piece, What Comes Next, Equation and Trace on La Promo's rules; Slitherlink, Nurikabe and Fillomino,
+//! Mossgrid's own), at the end of the plan. The 5,772 calls before them are the very requests and answers they
+//! were (checked against the old snapshot by request: the first 5,772 entries are the same).
+//!
 //! Re-record only on purpose: `MOSSGRID_RECORD=1 cargo test --release --test mossgrid_snapshot`
 //! (a change that makes this test fail is a change of Mossgrid's answers: don't).
 
@@ -138,6 +143,9 @@ fn plan(r: &mut Rec) {
     mirrors(r);
     shape_fit(r);
     brick_jam(r);
+    // 0.5.0
+    levelled_games(r);
+    new_logic(r);
 }
 
 fn tube_sort(r: &mut Rec) {
@@ -988,4 +996,107 @@ fn mossgrids_answers_are_byte_for_byte_what_they_were() {
         wrong.len(),
         wrong[0]
     );
+}
+
+/// The six games Mossgrid plays by La Promo's rules since 0.5.0 (and four of 0.4.0's): their `level`, `daily`
+/// and `stars` (the contract's own calls are tested against La Promo's Python in `tests/contract/`).
+fn levelled_games(r: &mut Rec) {
+    for game in [
+        "lone_tile",
+        "triples",
+        "missing_piece",
+        "what_comes_next",
+        "equation",
+        "trace",
+    ] {
+        for level in 1..=50 {
+            r.ask(&format!("{game}.level"), json!({"level": level}));
+        }
+        r.ask(&format!("{game}.level"), json!({"level": 0}));
+        r.ask(&format!("{game}.level"), json!({"level": 51}));
+        for day in 0..30u32 {
+            r.ask(
+                &format!("{game}.daily"),
+                json!({"day": day, "like": 1 + (day * 7) % 50}),
+            );
+        }
+        r.ask(&format!("{game}.daily"), json!({"day": 5, "like": 51}));
+    }
+    for n in [0, 1, 2, 3, 40] {
+        r.ask("lone_tile.stars", json!({"misses": n}));
+        r.ask("trace.stars", json!({"lost": n}));
+    }
+    for (wrong, hints) in [(0, 0), (1, 0), (0, 1), (1, 1), (4, 4)] {
+        r.ask("triples.stars", json!({"wrong": wrong, "hints": hints}));
+    }
+    for (of, right) in [(3, 3), (3, 2), (8, 8), (8, 7), (8, 6), (10, 2)] {
+        r.ask(
+            "missing_piece.stars",
+            json!({"puzzles": of, "right": right}),
+        );
+        r.ask(
+            "what_comes_next.stars",
+            json!({"rounds": of, "right": right}),
+        );
+    }
+    for (tries, max_tries, hints) in [
+        (1, 6, 0),
+        (3, 6, 0),
+        (4, 6, 0),
+        (6, 6, 0),
+        (4, 8, 0),
+        (5, 8, 0),
+        (2, 6, 2),
+    ] {
+        r.ask(
+            "equation.stars",
+            json!({"tries": tries, "max_tries": max_tries, "hints": hints}),
+        );
+    }
+}
+
+/// Slitherlink, Nurikabe and Fillomino: `level`, `daily`, `check`, `solve` and `stars`.
+fn new_logic(r: &mut Rec) {
+    for game in ["slitherlink", "nurikabe", "fillomino"] {
+        for level in 1..=50 {
+            r.ask(&format!("{game}.level"), json!({"level": level}));
+        }
+        r.ask(&format!("{game}.level"), json!({"level": 0}));
+        r.ask(&format!("{game}.level"), json!({"level": 51}));
+        for day in 0..30u32 {
+            r.ask(
+                &format!("{game}.daily"),
+                json!({"day": day, "like": 1 + (day * 7) % 50}),
+            );
+        }
+        for level in SAMPLE {
+            let lv = r.ask(&format!("{game}.level"), json!({"level": level}));
+            let (n, solution) = (lv["size"].clone(), lv["solution"].clone());
+            let cells = lv["size"].as_u64().unwrap() as usize;
+            let (key, given) = match game {
+                "fillomino" => ("givens", lv["givens"].clone()),
+                _ => ("clues", lv["clues"].clone()),
+            };
+            let (drawn, empty) = match game {
+                "slitherlink" => ("lines", json!([])),
+                "nurikabe" => ("shaded", json!([])),
+                _ => ("grid", json!(vec![0; cells * cells])),
+            };
+            let mk = |what: Value| json!({"size": n, key: given, drawn: what});
+            r.ask(&format!("{game}.check"), mk(solution.clone()));
+            r.ask(&format!("{game}.check"), mk(empty));
+            let wrong = match game {
+                "fillomino" => bent(&solution, json!(1)),
+                _ => bent(&solution, json!(0)),
+            };
+            r.ask(&format!("{game}.check"), mk(wrong));
+            r.ask(&format!("{game}.solve"), json!({"size": n, key: given}));
+            let par = lv["par_s"].as_u64().unwrap();
+            for ms in [1000, par * 1000, par * 3000, par * 9000] {
+                r.ask(&format!("{game}.stars"), json!({"par_s": par, "ms": ms}));
+            }
+        }
+        r.ask(&format!("{game}.check"), json!({"size": 3}));
+        r.ask(&format!("{game}.solve"), json!({"size": 99}));
+    }
 }

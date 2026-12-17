@@ -3,6 +3,7 @@
 //! the parsing, the state checks and the answer shapes are written once. `src/bridges.rs` is the
 //! pattern to copy.
 
+use crate::rng::level_seed;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -428,14 +429,51 @@ const SEEDS_TRIED: u64 = 20;
 /// The puzzle of a Mossgrid level (or of a day, as hard as a level): `G::make` from `seed`, and from the
 /// seeds after it while a seed makes none.
 pub fn made<G: Game>(seed: u64, settings: &G::Settings) -> Result<G::Puzzle, String> {
+    made_with::<G>(seed, settings, &Value::Null)
+}
+
+/// `made`, with the `content` the game takes beside its settings (Equation's weekday row).
+pub fn made_with<G: Game>(
+    seed: u64,
+    settings: &G::Settings,
+    content: &Value,
+) -> Result<G::Puzzle, String> {
     let mut last = String::new();
     for next in 0..SEEDS_TRIED {
-        match G::make(seed.wrapping_add(next), settings, &Value::Null) {
+        match G::make(seed.wrapping_add(next), settings, content) {
             Ok(puzzle) => return Ok(puzzle),
             Err(error) => last = error,
         }
     }
     Err(last)
+}
+
+/// Mossgrid's `level {level}` and `daily {day, like}` for a game that plays by the contract, as the answer
+/// `{puzzle, …}`: the puzzle `make` gives from the level's seed (`daily`: the day's) with the settings and
+/// content `row` gives for the level (`daily`: as hard as level `like`), and what `extra` adds beside it (what
+/// clears the level, the game's clock). None for any other call.
+pub fn levelled<G: Game>(
+    key: &str,
+    name: &str,
+    args: &Value,
+    row: fn(u32) -> (G::Settings, Value),
+    extra: fn(u32, &G::Puzzle) -> Value,
+) -> Option<Result<Value, String>> {
+    let made = |level: u32, seed: u64| -> Result<Value, String> {
+        let (settings, content) = row(level);
+        let puzzle = made_with::<G>(seed, &settings, &content)?;
+        let mut answer = extra(level, &puzzle);
+        answer["puzzle"] = json!(puzzle);
+        Ok(answer)
+    };
+    match name {
+        "level" => Some(crate::level_arg(args).and_then(|n| made(n, level_seed(key, n)))),
+        "daily" => Some(crate::like_arg(args).and_then(|like| {
+            let day: u32 = arg(args, "day")?;
+            made(like, level_seed(&format!("{key}.daily"), day))
+        })),
+        _ => None,
+    }
 }
 
 /// One of `issues`' entries: `{code, level, message, field}` (`field` null).

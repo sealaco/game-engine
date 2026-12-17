@@ -4,9 +4,9 @@
  *
  * The engine is built twice (`build-js.sh`): the full build has every call below; the Mossgrid build
  * (`build-js.sh mossgrid`, what the package ships) has Mossgrid's own calls for its games (everything
- * outside `lapromo`) and `lapromo.arrowEscape`, `lapromo.lightToggle`, `lapromo.mirrors` and
- * `lapromo.shapeFit`, the four games it plays by La Promo's rules. Any other call there throws
- * `no function`.
+ * outside `lapromo`) and, in `lapromo`, the ten games it plays by La Promo's rules: `arrowEscape`,
+ * `lightToggle`, `mirrors`, `shapeFit` (since 0.4.0) and `loneTile`, `triples`, `missingPiece`,
+ * `whatComesNext`, `equation`, `trace` (since 0.5.0). Any other call there throws `no function`.
  */
 import * as wasm from './engine.js'
 
@@ -933,6 +933,201 @@ export const shapeFit = {
   stars: (par_s: number, ms: number) => call<Stars>('shape_fit.stars', { par_s, ms }),
 }
 
+/** A level of Lone Tile: La Promo's puzzle (`lapromo.loneTile` plays it), made from the level's seed and settings. */
+export interface LoneTileLevel {
+  puzzle: LoneTilePuzzle
+  /** La Promo's clock for the game, in seconds: a level is lost when it runs out. */
+  time_limit_s: number
+}
+
+export const loneTile = {
+  /** Level 1 to 50: 3 rounds from 2 pairs (boards of 5, 7 and 9 tiles) up to 10 rounds from 6 pairs (the last board holds 31). A level is cleared when every round's lone tile is found. */
+  level: (level: number) => call<LoneTileLevel>('lone_tile.level', { level }),
+  /** The game for a day (days since 1970), as big as level `like`'s. */
+  daily: (day: number, like: number) => call<LoneTileLevel>('lone_tile.daily', { day, like }),
+  /** 3 stars for a clear with no wrong tap (`result.misses`), a star off for each, one at the least. */
+  stars: (misses: number) => call<Stars>('lone_tile.stars', { misses }),
+}
+
+/** A level of Triples: La Promo's puzzle (`lapromo.triples` plays it), made from the level's seed and settings. */
+export interface TriplesLevel {
+  puzzle: TriplesPuzzle
+  /** The triples to find within the clock: the level is cleared at that many (`result.found`). */
+  goal: number
+  /** La Promo's clock for the game, in seconds (also `puzzle.time_limit_s`). */
+  time_limit_s: number
+}
+
+export const triples = {
+  /** Level 1 to 50: three features on 15, 12 and 9 cards (the count of triples shown at first), then four features on 15, 12 and 9; a goal of 4 triples up to 8. */
+  level: (level: number) => call<TriplesLevel>('triples.level', { level }),
+  /** The game for a day (days since 1970), as hard as level `like`'s. */
+  daily: (day: number, like: number) => call<TriplesLevel>('triples.daily', { day, like }),
+  /** 3 stars for a clear with no wrong pick and no hint (`result.wrong`, `result.hints`), a star off for each of either, one at the least. */
+  stars: (wrong: number, hints: number) => call<Stars>('triples.stars', { wrong, hints }),
+}
+
+/** A level of Missing Piece: La Promo's puzzle (`lapromo.missingPiece` plays it), made from the level's seed and settings. */
+export interface MissingPieceLevel {
+  puzzle: MissingPiecePuzzle
+  /** The right picks that clear the level (three in five of the puzzles): a wrong pick moves on, there is no second try. */
+  need: number
+  /** La Promo's clock for the game, in seconds. */
+  time_limit_s: number
+}
+
+export const missingPiece = {
+  /** Level 1 to 50: 3 puzzles with 3 tiles to pick from up to 10 puzzles with 6. */
+  level: (level: number) => call<MissingPieceLevel>('missing_piece.level', { level }),
+  /** The game for a day (days since 1970), as hard as level `like`'s. */
+  daily: (day: number, like: number) => call<MissingPieceLevel>('missing_piece.daily', { day, like }),
+  /** 3 stars for a clear with every pick right, a star off for each wrong one (`puzzles` and `right` of `result`), one at the least. */
+  stars: (puzzles: number, right: number) => call<Stars>('missing_piece.stars', { puzzles, right }),
+}
+
+/** A level of What Comes Next: La Promo's puzzle (`lapromo.whatComesNext` plays it), made from the level's seed and settings. */
+export interface WhatComesNextLevel {
+  puzzle: WhatComesNextPuzzle
+  /** The right answers that clear the level (three in five of the puzzles). */
+  need: number
+  /** La Promo's clock for the game, in seconds (also `puzzle.time_limit_s`; a puzzle has `puzzle.round_s`). */
+  time_limit_s: number
+}
+
+export const whatComesNext = {
+  /** Level 1 to 50: 3 puzzles with one rule, 3 figures and no intruder up to 8 puzzles with three rules, 8 figures and 40 in 100 of them spot the intruder. */
+  level: (level: number) => call<WhatComesNextLevel>('what_comes_next.level', { level }),
+  /** The game for a day (days since 1970), as hard as level `like`'s. */
+  daily: (day: number, like: number) => call<WhatComesNextLevel>('what_comes_next.daily', { day, like }),
+  /** 3 stars for a clear with every answer right, a star off for each wrong one or time out (`rounds` and `right` of `result`), one at the least. */
+  stars: (rounds: number, right: number) => call<Stars>('what_comes_next.stars', { rounds, right }),
+}
+
+/** A level of Equation: La Promo's puzzle (`lapromo.equation` plays it), made from the level's seed and settings, with the equation drawn by the engine. */
+export interface EquationLevel {
+  puzzle: EquationPuzzle
+  /** La Promo's clock for the game, in seconds. */
+  time_limit_s: number
+}
+
+export const equation = {
+  /** Level 1 to 50: 6 characters with a first guess played, `=` shown, + and − only and 8 tries, up to 8 characters with no first guess, `=` hidden, all four operations and 6 tries (La Promo's Monday to its Sunday). */
+  level: (level: number) => call<EquationLevel>('equation.level', { level }),
+  /** The game for a day (days since 1970), as hard as level `like`'s. */
+  daily: (day: number, like: number) => call<EquationLevel>('equation.daily', { day, like }),
+  /** 3 stars for a find within the first half of the tries, 2 with a try to spare, 1 on the last; a star off for each hint (`result.tries`, `puzzle.max_tries`, `result.hints.length`), one at the least. */
+  stars: (tries: number, max_tries: number, hints: number) => call<Stars>('equation.stars', { tries, max_tries, hints }),
+}
+
+/** A level of Trace: La Promo's puzzle (`lapromo.trace` plays it), made from the level's seed and settings. */
+export interface TraceLevel {
+  puzzle: TracePuzzle
+  /** La Promo's clock for a run, in seconds. */
+  time_limit_s: number
+}
+
+export const trace = {
+  /** Level 1 to 50: 5 paths on the 3 × 3 grid up to La Promo's hard run of 12 paths (bigger grids, loops, coal, twists, the hexagon). A level is cleared when every path is traced (`result.traced`) with a life left. */
+  level: (level: number) => call<TraceLevel>('trace.level', { level }),
+  /** The run for a day (days since 1970), as hard as level `like`'s. */
+  daily: (day: number, like: number) => call<TraceLevel>('trace.daily', { day, like }),
+  /** 3 stars for a clear with no life lost (`result.lost`), a star off for each, one at the least. */
+  stars: (lost: number) => call<Stars>('trace.stars', { lost }),
+}
+
+/** What `solve` says of a board: how many solutions it has (2 for two or more), the first, and whether the search finished. */
+export interface Solved<T> {
+  count: number
+  solution: T | null
+  done: boolean
+}
+
+/**
+ * A level of Slitherlink: draw one closed loop along the lines of the grid; a number in a cell says how many of its
+ * four sides the loop uses. A board is `size` × `size` cells with (`size` + 1)² dots, and its lines are numbered: the
+ * horizontal line under dot row `r` between columns `c` and `c + 1` is `r * size + c` (`r` 0 to `size`, `c` 0 to
+ * `size - 1`), the vertical line between dot rows `r` and `r + 1` in dot column `c` is
+ * `(size + 1) * size + r * (size + 1) + c` (`r` 0 to `size - 1`, `c` 0 to `size`). One solution.
+ */
+export interface SlitherlinkLevel {
+  size: number
+  /** Row by row: the sides of the cell the loop uses (0 to 3), or null. */
+  clues: (number | null)[]
+  /** The loop's lines, in order of number. */
+  solution: number[]
+  par_s: number
+}
+
+export const slitherlink = {
+  /** Level 1 to 50: 4 × 4 up to 8 × 8, the numbers thinning out as it goes. */
+  level: (level: number) => call<SlitherlinkLevel>('slitherlink.level', { level }),
+  /** The board for a day (days since 1970), as big as level `like`'s. */
+  daily: (day: number, like: number) => call<SlitherlinkLevel>('slitherlink.daily', { day, like }),
+  /** Cells with more of their sides drawn than the number says (`over`), cells with fewer (`short`: most of them until the loop is done), dots where three or four lines meet (`branches`), whether the lines make one closed loop, and whether solved. */
+  check: (b: Pick<SlitherlinkLevel, 'size' | 'clues'>, lines: number[]) =>
+    call<{ over: number[]; short: number[]; branches: number[]; closed: boolean; solved: boolean }>('slitherlink.check', {
+      size: b.size,
+      clues: b.clues,
+      lines,
+    }),
+  /** The loops that fit the numbers (up to two are looked for), with the first. */
+  solve: (b: Pick<SlitherlinkLevel, 'size' | 'clues'>) => call<Solved<number[]>>('slitherlink.solve', { size: b.size, clues: b.clues }),
+  stars: (par_s: number, ms: number) => call<Stars>('slitherlink.stars', { par_s, ms }),
+}
+
+/**
+ * A level of Nurikabe: shade cells so that each number sits in an unshaded island of that many cells, with one number
+ * to an island, no two islands touching side by side, every shaded cell joined to the others and no 2 × 2 block shaded.
+ * One solution.
+ */
+export interface NurikabeLevel {
+  size: number
+  /** Row by row: the cells the island holds where its number sits, or null. */
+  clues: (number | null)[]
+  /** The shaded cells, in order. */
+  solution: number[]
+  par_s: number
+}
+
+export const nurikabe = {
+  /** Level 1 to 50: 5 × 5 up to 8 × 8, the islands growing bigger as it goes. */
+  level: (level: number) => call<NurikabeLevel>('nurikabe.level', { level }),
+  /** The board for a day (days since 1970), as big as level `like`'s. */
+  daily: (day: number, like: number) => call<NurikabeLevel>('nurikabe.daily', { day, like }),
+  /** Cells of an unshaded group holding two numbers or more cells than its number, and shaded numbers (`wrong`), cells of a shaded 2 × 2 block (`pools`), shaded cells cut off from the biggest shaded group (`cut_off`), and whether solved. */
+  check: (b: Pick<NurikabeLevel, 'size' | 'clues'>, shaded: number[]) =>
+    call<{ wrong: number[]; pools: number[]; cut_off: number[]; solved: boolean }>('nurikabe.check', { size: b.size, clues: b.clues, shaded }),
+  /** The shadings that fit the numbers (up to two are looked for), with the first. */
+  solve: (b: Pick<NurikabeLevel, 'size' | 'clues'>) => call<Solved<number[]>>('nurikabe.solve', { size: b.size, clues: b.clues }),
+  stars: (par_s: number, ms: number) => call<Stars>('nurikabe.stars', { par_s, ms }),
+}
+
+/**
+ * A level of Fillomino: fill every cell with a number (1 to 9) so that each region of equal numbers side by side holds
+ * as many cells as the number says, which keeps two regions of one size apart. Some numbers are given. One solution.
+ */
+export interface FillominoLevel {
+  size: number
+  /** Row by row: the number given, or 0. */
+  givens: number[]
+  /** Row by row: the number in every cell. */
+  solution: number[]
+  par_s: number
+}
+
+export const fillomino = {
+  /** Level 1 to 50: 4 × 4 up to 9 × 9, the numbers given thinning out and the regions growing bigger as it goes. */
+  level: (level: number) => call<FillominoLevel>('fillomino.level', { level }),
+  /** The board for a day (days since 1970), as big as level `like`'s. */
+  daily: (day: number, like: number) => call<FillominoLevel>('fillomino.daily', { day, like }),
+  /** `grid` holds a number a cell, 0 for none yet. Cells in a region bigger than its number, or not the number given there (`wrong`), and whether solved. */
+  check: (b: Pick<FillominoLevel, 'size' | 'givens'>, grid: number[]) =>
+    call<{ wrong: number[]; solved: boolean }>('fillomino.check', { size: b.size, givens: b.givens, grid }),
+  /** The fillings that fit the givens (up to two are looked for), with the first. */
+  solve: (b: Pick<FillominoLevel, 'size' | 'givens'>) => call<Solved<number[]>>('fillomino.solve', { size: b.size, givens: b.givens }),
+  stars: (par_s: number, ms: number) => call<Stars>('fillomino.stars', { par_s, ms }),
+}
+
 /** A Brick Jam brick: its top-left cell and size, its colour (0..7), a stacked top layer's colour, an arrow's axis. */
 export interface JamBrick {
   r: number
@@ -1127,7 +1322,7 @@ export interface LoneTileRound {
   shown_ms: number
 }
 
-export const loneTile = {
+const loneTileRules = {
   make: (seed: number, settings: { rounds?: number; first_pairs?: number } = {}) =>
     call<LoneTilePuzzle>('lone_tile.make', { seed, settings }),
   start: (puzzle: LoneTilePuzzle) => call<LoneTileState>('lone_tile.start', { puzzle }),
@@ -1219,7 +1414,7 @@ export interface TriplesState {
   end: 'time' | null
 }
 
-export const triples = {
+const triplesRules = {
   make: (
     seed: number,
     settings: { time_limit_s?: number; features?: 3 | 4; table?: 9 | 12 | 15; hint_button?: boolean; show_count?: boolean } = {},
@@ -1382,7 +1577,7 @@ export type TraceSettings = Partial<{
   twist_quarter: boolean; twist_half: boolean; twist_mirror: boolean; twist_back: boolean; twist_ink: boolean
 }>
 
-export const trace = {
+const traceRules = {
   make: (seed: number, settings: TraceSettings = {}) => call<TracePuzzle>('trace.make', { seed, settings }),
   start: (puzzle: TracePuzzle) => call<TraceState>('trace.start', { puzzle }),
   view: (puzzle: TracePuzzle, state: TraceState) =>
@@ -1579,7 +1774,7 @@ export interface MissingPieceView {
   shown_ms: number
 }
 
-export const missingPiece = {
+const missingPieceRules = {
   make: (seed: number, settings: { puzzles?: number; options?: number } = {}) =>
     call<MissingPiecePuzzle>('missing_piece.make', { seed, settings }),
   start: (puzzle: MissingPiecePuzzle) => call<MissingPieceState>('missing_piece.start', { puzzle }),
@@ -1716,7 +1911,7 @@ export interface WhatComesNextVerdict {
   fix?: string
 }
 
-export const whatComesNext = {
+const whatComesNextRules = {
   make: (
     seed: number,
     settings: { time_limit_s?: number; rounds?: number; round_s?: number; rules?: number; options?: number; intruder_pct?: number; show_rule?: boolean } = {},
@@ -1812,7 +2007,7 @@ export interface EquationState {
   hints: { key: string; hint: Record<string, unknown> }[]
 }
 
-export const equation = {
+const equationRules = {
   /** `content` (all optional): the weekday's `row`, the day's `equation`, a first guess (`starter`), equations to `avoid`, the `promo` year and a `message`. */
   make: (
     seed: number,
@@ -3544,4 +3739,10 @@ export const lapromo = {
     ...quizCalls<ShapeFitPuzzle, ShapeFitState, { place: number; turns: number; at: number } | { lift: number }>('shape_fit'),
     ...timingCall<ShapeFitPuzzle, ShapeFitState>('shape_fit'),
   },
+  loneTile: loneTileRules,
+  triples: triplesRules,
+  missingPiece: missingPieceRules,
+  whatComesNext: whatComesNextRules,
+  equation: equationRules,
+  trace: traceRules,
 }

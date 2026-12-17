@@ -19,7 +19,7 @@ const COUNTS: [i64; 3] = [1, 2, 3];
 const REVEAL_RIGHT_MS: i64 = 500;
 const REVEAL_WRONG_MS: i64 = 1_200;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Puzzles in a game.
@@ -347,4 +347,52 @@ fn pick(p: &Puzzle, s: &State, mv: &Value, elapsed_ms: i64) -> Moved<State> {
         finished,
         pause_ms: pause,
     })
+}
+
+// ---------------------------------------------------------------- Mossgrid's levels
+
+/// La Promo's clock for the game, in seconds (the caller's: the rules hold no clock).
+const TIME_LIMIT_S: i64 = 240;
+
+/// A level's puzzles and options, from 1: 3 puzzles of 3 tiles to pick from up to 10 puzzles of 6 (La Promo's
+/// easy has 3 options, its hard 6, its default 8 puzzles of 5). The rules climb with the puzzle's place in
+/// the game (the first three keep one thing the same), so a longer game meets the harder ones.
+pub fn level_settings(level: u32) -> Settings {
+    let t = crate::climb(level);
+    Settings {
+        puzzles: 3 + (7.0 * t).round() as usize,
+        options: 3 + (3.0 * t).round() as usize,
+    }
+}
+
+/// The right picks that clear a game of `puzzles`: three in five, rounded up.
+pub fn need(puzzles: usize) -> usize {
+    (puzzles * 3).div_ceil(5)
+}
+
+/// Stars for a clear with `right` of `puzzles` picked right (`result.right`, `result.puzzles`): 3 for none
+/// wrong, a star off for each wrong pick, one at the least. A wrong pick moves on (no second try), so the
+/// level asks `need` right ones.
+pub fn stars(puzzles: usize, right: usize) -> u8 {
+    crate::arrow_escape::stars(puzzles.saturating_sub(right))
+}
+
+/// Every `missing_piece.*` call: Mossgrid's `level`, `daily` and `stars`, and the contract's.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if let Some(made) = crate::game::levelled::<MissingPiece>(
+        "missing_piece",
+        name,
+        args,
+        |level| (level_settings(level), Value::Null),
+        |_, p| json!({"need": need(p.puzzles.len()), "time_limit_s": TIME_LIMIT_S}),
+    ) {
+        return Some(made);
+    }
+    match name {
+        "stars" => Some(
+            crate::game::arg(args, "puzzles")
+                .and_then(|n| Ok(json!(stars(n, crate::game::arg(args, "right")?)))),
+        ),
+        _ => crate::game::serve::<MissingPiece>(name, args),
+    }
 }

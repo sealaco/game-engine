@@ -42,7 +42,7 @@ fn max_dots(kind: &str) -> usize {
 
 /// La Promo's settings that make the paths and judge the strokes (the points and the screen's
 /// own switches are the caller's).
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub target: usize,
@@ -233,9 +233,11 @@ impl Settings {
     }
 }
 
+type Grid = (Vec<(f64, f64)>, Vec<Vec<usize>>, i64);
+
 /// The dots of a grid (3, 4, 5: squares; hex: 37 dots), the dots one step from each, and the angle
 /// of a quarter turn (90°, 60° on the hexagon).
-pub fn make_grid(kind: &str) -> (Vec<(f64, f64)>, Vec<Vec<usize>>, i64) {
+pub fn make_grid(kind: &str) -> Grid {
     if kind == "hex" {
         let cells: Vec<(i64, i64)> = (-HEX_R..=HEX_R)
             .flat_map(|r| (-HEX_R..=HEX_R).map(move |q| (q, r)))
@@ -278,6 +280,14 @@ pub fn make_grid(kind: &str) -> (Vec<(f64, f64)>, Vec<Vec<usize>>, i64) {
         }
     }
     (pts, nbrs, 90)
+}
+
+/// How many dots a grid has: 9, 16 or 25 for the squares, 37 for the hexagon (what `make_grid(kind).0.len()` is).
+fn dot_count(kind: &str) -> usize {
+    match kind {
+        "hex" => 37,
+        n => n.parse::<usize>().map_or(0, |n| n * n),
+    }
 }
 
 fn edge(a: usize, b: usize) -> (usize, usize) {
@@ -325,15 +335,26 @@ pub fn straight_lines(pts: &[Pt], path: &[usize]) -> usize {
 }
 
 fn distinct(path: &[usize]) -> usize {
-    path.iter().collect::<HashSet<_>>().len()
+    let mut dots = path.to_vec();
+    dots.sort_unstable();
+    dots.dedup();
+    dots.len()
 }
 
 /// How hard a path is to keep in mind: its straight lines, a quarter for each further dot along
 /// them, half for each crossing and `LOOP_LOAD` for each dot it comes back through.
 pub fn path_load(pts: &[Pt], path: &[usize]) -> f64 {
+    let (lines, longer, loops) = load_parts(pts, path);
+    exact_load(pts, path, lines, longer, loops)
+}
+
+/// The straight lines, the further dots along them and the dots come back through.
+fn load_parts(pts: &[Pt], path: &[usize]) -> (usize, usize, usize) {
     let lines = straight_lines(pts, path);
-    let longer = path.len() - 1 - lines;
-    let loops = path.len() - distinct(path);
+    (lines, path.len() - 1 - lines, path.len() - distinct(path))
+}
+
+fn exact_load(pts: &[Pt], path: &[usize], lines: usize, longer: usize, loops: usize) -> f64 {
     lines as f64
         + 0.25 * longer as f64
         + 0.5 * crossings(pts, path) as f64
@@ -351,27 +372,30 @@ fn walk(
     straight: f64,
 ) -> Vec<usize> {
     let mut path = vec![rng.below(nbrs.len())];
-    let mut seen: HashSet<usize> = path.iter().copied().collect();
-    let mut used: HashSet<(usize, usize)> = HashSet::new();
+    let mut seen = vec![false; nbrs.len()];
+    seen[path[0]] = true;
+    let mut used: Vec<(usize, usize)> = Vec::with_capacity(length);
+    // (a dot has at most 8 dots one step from it)
+    let (mut options, mut back) = ([0usize; 8], [0usize; 8]);
     while path.len() < length {
         let at = path[path.len() - 1];
         let prev = (path.len() > 1).then(|| path[path.len() - 2]);
-        let options: Vec<usize> = if revisit {
-            nbrs[at]
-                .iter()
-                .copied()
-                .filter(|&j| Some(j) != prev && !used.contains(&edge(at, j)))
-                .collect()
-        } else {
-            nbrs[at]
-                .iter()
-                .copied()
-                .filter(|j| !seen.contains(j))
-                .collect()
-        };
-        if options.is_empty() {
+        let mut count = 0;
+        for &j in &nbrs[at] {
+            let open = if revisit {
+                Some(j) != prev && !used.contains(&edge(at, j))
+            } else {
+                !seen[j]
+            };
+            if open {
+                options[count] = j;
+                count += 1;
+            }
+        }
+        if count == 0 {
             break;
         }
+        let options = &options[..count];
         let on = prev.and_then(|prev| {
             let ahead = (
                 pts[at].0 + (pts[at].0 - pts[prev].0),
@@ -382,24 +406,22 @@ fn walk(
                 dx * dx + dy * dy < 1e-12
             })
         });
-        let back: Vec<usize> = if revisit {
-            options
-                .iter()
-                .copied()
-                .filter(|j| seen.contains(j))
-                .collect()
-        } else {
-            vec![]
-        };
+        let mut backs = 0;
+        if revisit {
+            for &j in options.iter().filter(|&&j| seen[j]) {
+                back[backs] = j;
+                backs += 1;
+            }
+        }
         let next = if let Some(on) = on.filter(|_| rng.unit() < straight) {
             on
-        } else if !back.is_empty() && rng.unit() < 0.35 {
-            *rng.pick(&back)
+        } else if backs > 0 && rng.unit() < 0.35 {
+            *rng.pick(&back[..backs])
         } else {
-            *rng.pick(&options)
+            *rng.pick(options)
         };
-        used.insert(edge(at, next));
-        seen.insert(next);
+        used.push(edge(at, next));
+        seen[next] = true;
         path.push(next);
     }
     path
@@ -431,7 +453,14 @@ fn make_path(
         {
             continue;
         }
-        let off = (path_load(pts, &path) - load).abs();
+        let (lines, longer, loops) = load_parts(pts, &path);
+        // crossings only add to the load: a path already too hard to be near, and no nearer than the best so
+        // far, is left unmeasured (the same walks are kept as without this)
+        let least = lines as f64 + 0.25 * longer as f64 + LOOP_LOAD * loops as f64 - load;
+        if least > LOAD_BAND + 1e-9 && best.as_ref().is_some_and(|b| least - 1e-9 >= b.0) {
+            continue;
+        }
+        let off = (exact_load(pts, &path, lines, longer, loops) - load).abs();
         if off <= LOAD_BAND {
             near.push(path.clone());
             if near.len() >= ENOUGH_NEAR {
@@ -517,18 +546,18 @@ pub struct Round {
 
 /// Round `index` of the run; `variant` 1, 2…: the path served there after a miss, made for the
 /// same difficulty.
-fn make_round(s: &Settings, seed: u64, index: usize, variant: usize) -> Round {
+fn make_round(s: &Settings, seed: u64, index: usize, variant: usize, grid: &Grid) -> Round {
     let mut rng = Rng::new(
         seed.wrapping_mul(977)
             .wrapping_add(index as u64 * 131 + 7 + variant as u64 * 7919),
     );
     let kind = s.grid_at(index).to_string();
-    let (pts, nbrs, quarter) = make_grid(&kind);
+    let (pts, nbrs, quarter) = (&grid.0, &grid.1, grid.2);
     let room = if s.hazards > 0 { s.hazards + 1 } else { 0 };
     let path = make_path(
         &mut rng,
-        &pts,
-        &nbrs,
+        pts,
+        nbrs,
         max_dots(&kind),
         s.load_at(index),
         s.revisit,
@@ -575,7 +604,7 @@ fn make_round(s: &Settings, seed: u64, index: usize, variant: usize) -> Round {
     } else {
         None
     };
-    let lines = straight_lines(&pts, &path);
+    let lines = straight_lines(pts, &path);
     let loops = path.len() - distinct(&path);
     Round {
         kind,
@@ -719,10 +748,23 @@ impl Game for Trace {
         if !s.valid() {
             return Err("a setting is out of its range (see La Promo's Trace settings)".into());
         }
+        // the grids the run uses, built once
+        let grids: Vec<(&str, Grid)> = ["3", "4", "5", "hex"]
+            .into_iter()
+            .filter(|k| (0..s.target).any(|i| s.grid_at(i) == *k))
+            .map(|k| (k, make_grid(k)))
+            .collect();
+        let grid_at = |i: usize| &grids.iter().find(|g| g.0 == s.grid_at(i)).unwrap().1;
         Ok(Puzzle {
-            rounds: (0..s.target).map(|i| make_round(s, seed, i, 0)).collect(),
+            rounds: (0..s.target)
+                .map(|i| make_round(s, seed, i, 0, grid_at(i)))
+                .collect(),
             spares: (0..s.target)
-                .map(|i| (1..s.lives).map(|v| make_round(s, seed, i, v)).collect())
+                .map(|i| {
+                    (1..s.lives)
+                        .map(|v| make_round(s, seed, i, v, grid_at(i)))
+                        .collect()
+                })
                 .collect(),
             direction: s.direction.clone(),
             lives: s.lives,
@@ -733,7 +775,7 @@ impl Game for Trace {
     fn fits(p: &Puzzle, state: Option<&State>) -> bool {
         let sound = |r: &Round| {
             ["3", "4", "5", "hex"].contains(&r.kind.as_str()) && {
-                let dots = make_grid(&r.kind).0.len();
+                let dots = dot_count(&r.kind);
                 r.path.len() >= 2 && r.path.iter().chain(&r.hazards).all(|&d| d < dots)
             }
         };
@@ -804,7 +846,7 @@ fn stroke(p: &Puzzle, s: &State, mv: &Value, elapsed_ms: i64) -> Moved<State> {
     else {
         return Err(refuse("not_current", "That isn't the path on screen."));
     };
-    let dots = make_grid(&round.kind).0.len() as i64;
+    let dots = dot_count(&round.kind) as i64;
     let trail: Vec<usize> = int_list(
         mv.get("trail").unwrap_or(&Value::Null),
         0,
@@ -885,5 +927,88 @@ fn missed(p: &Puzzle, s: &State, round: &Round, why: &str, elapsed_ms: i64) -> S
             finished: false,
             pause_ms: FAIL_MS + wait_ms(next),
         },
+    }
+}
+
+// ---------------------------------------------------------------- Mossgrid's levels
+
+/// La Promo's clock for a run, in seconds (the caller's: the rules hold no clock).
+const TIME_LIMIT_S: i64 = 127;
+
+/// A level's run, from 1: 5 paths on the 3 × 3 grid, as gentle as La Promo's easy (loads from 2.5 to 3), up to
+/// 12 paths (La Promo's default is 20: every path is made with two spares, so more cost more to make on a phone) on La Promo's hard (loads from 3.5 to 6.5 with a final stretch of 8, the
+/// bigger grids early, loops, coal, twists and the hexagon). Every number is between La Promo's easy and
+/// hard, on its own steps (loads and stretch by 0.5, previews by 50 and 10 ms, odds by 5), and a run fits the
+/// clock at a good pace (`tests/mossgrid_levels.rs`).
+pub fn level_settings(level: u32) -> Settings {
+    let t = crate::climb(level);
+    let at = |lo: f64, hi: f64| lo + (hi - lo) * t;
+    let stepped = |x: f64, step: f64| (x / step).round() * step;
+    // from `from` on the share of the way between `from` and 1
+    let late = |from: f64| ((t - from) / (1.0 - from)).max(0.0);
+    let target = at(5.0, 12.0).round() as usize;
+    Settings {
+        target,
+        grid_4_from: at(6.0, 1.0).round() as usize,
+        grid_5_from: at(10.0, 3.0).round() as usize,
+        hex_from: if t >= 0.6 {
+            (9.0 - 2.0 * late(0.6)).round() as usize
+        } else {
+            0
+        },
+        revisit: t >= 0.6,
+        hazards: if t < 0.4 {
+            0
+        } else if t < 0.8 {
+            1
+        } else {
+            2
+        },
+        load_start: stepped(at(2.5, 3.5), 0.5),
+        load_end: stepped(at(3.0, 6.5), 0.5),
+        stretch_paths: (at(2.0, 8.0).round() as usize).min(target / 2),
+        stretch_step: stepped(at(1.0, 2.5), 0.5),
+        preview_base_ms: stepped(at(500.0, 250.0), 50.0) as u32 as i64,
+        preview_per_line_ms: stepped(at(500.0, 320.0), 10.0) as u32 as i64,
+        preview_per_line_end_ms: stepped(at(450.0, 270.0), 10.0) as u32 as i64,
+        twist_from: if t < 0.5 {
+            0
+        } else {
+            (15.0 - 12.0 * late(0.5)).round() as usize
+        },
+        twist_odds: stepped(at(50.0, 60.0), 5.0) as u32,
+        twist_max: if t < 0.8 { 1 } else { 2 },
+        twist_two: if t < 0.8 {
+            0
+        } else {
+            stepped(35.0 * late(0.8), 5.0) as u32
+        },
+        twist_mirror: t >= 0.7,
+        twist_back: t >= 0.8,
+        twist_ink: t >= 0.9,
+        ..Settings::default()
+    }
+}
+
+/// Stars for a run cleared with `lost` lives lost (`result.lost`): 3 for none, a star off for each, one at
+/// the least (La Promo gives three lives, so a third lost ends the run).
+pub fn stars(lost: usize) -> u8 {
+    crate::arrow_escape::stars(lost)
+}
+
+/// Every `trace.*` call: Mossgrid's `level`, `daily` and `stars`, and the contract's.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if let Some(made) = crate::game::levelled::<Trace>(
+        "trace",
+        name,
+        args,
+        |level| (level_settings(level), Value::Null),
+        |_, _| json!({"time_limit_s": TIME_LIMIT_S}),
+    ) {
+        return Some(made);
+    }
+    match name {
+        "stars" => Some(crate::game::arg(args, "lost").map(|l| json!(stars(l)))),
+        _ => crate::game::serve::<Trace>(name, args),
     }
 }

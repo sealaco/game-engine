@@ -29,8 +29,9 @@ pub mod dir;
 pub mod dominoes;
 #[cfg(feature = "promo")]
 pub mod emoji_says;
-#[cfg(feature = "promo")]
 pub mod equation;
+#[cfg(feature = "mossgrid")]
+pub mod fillomino;
 #[cfg(feature = "promo")]
 pub mod flip_arrows;
 #[cfg(feature = "mossgrid")]
@@ -71,7 +72,6 @@ pub mod light_toggle;
 pub mod light_up;
 #[cfg(feature = "promo")]
 pub mod link_chain;
-#[cfg(feature = "promo")]
 pub mod lone_tile;
 pub mod make_24;
 pub mod marks;
@@ -79,7 +79,6 @@ pub mod marks;
 pub mod math_sprint;
 pub mod mini_golf;
 pub mod mirrors;
-#[cfg(feature = "promo")]
 pub mod missing_piece;
 #[cfg(feature = "mossgrid")]
 pub mod mosaic;
@@ -95,6 +94,8 @@ pub mod number_chain;
 #[cfg(feature = "promo")]
 pub mod number_recall;
 #[cfg(feature = "mossgrid")]
+pub mod nurikabe;
+#[cfg(feature = "mossgrid")]
 pub mod nut_sort;
 #[cfg(feature = "promo")]
 pub mod odd_one_out;
@@ -106,7 +107,6 @@ pub mod pipe_pairs;
 mod pyrandom;
 #[cfg(feature = "python")]
 mod python;
-#[cfg(feature = "promo")]
 mod quiz;
 #[cfg(feature = "mossgrid")]
 pub mod rectangles;
@@ -118,6 +118,8 @@ pub mod shape_fit;
 pub mod signal;
 #[cfg(feature = "mossgrid")]
 pub mod skyscrapers;
+#[cfg(feature = "mossgrid")]
+pub mod slitherlink;
 #[cfg(feature = "promo")]
 pub mod sound_guess;
 #[cfg(feature = "promo")]
@@ -129,10 +131,8 @@ pub mod sudoku;
 pub mod tents;
 #[cfg(feature = "promo")]
 pub mod this_or_that;
-#[cfg(feature = "promo")]
 pub mod trace;
 pub mod trail;
-#[cfg(feature = "promo")]
 pub mod triples;
 pub mod tube_sort;
 #[cfg(feature = "promo")]
@@ -141,7 +141,6 @@ pub mod unjam;
 #[cfg(feature = "promo")]
 pub mod waffle;
 pub mod waterworks;
-#[cfg(feature = "promo")]
 pub mod what_comes_next;
 #[cfg(feature = "promo")]
 pub mod word_of_the_day;
@@ -184,6 +183,11 @@ pub(crate) fn like_arg(args: &Value) -> Result<u32, String> {
     } else {
         Err(format!("like is 1 to {LEVELS}"))
     }
+}
+
+/// How far up the 50 levels a level is: 0 for the first, 1 for the last.
+pub(crate) fn climb(level: u32) -> f64 {
+    (level.clamp(1, LEVELS) - 1) as f64 / (LEVELS - 1) as f64
 }
 
 /// A level's place on a ramp of (last level, size, par seconds) bands: its band's size, how far
@@ -238,8 +242,7 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "daily_quiz" => game::serve::<daily_quiz::QuickFire>(call, args),
         #[cfg(feature = "promo")]
         "emoji_says" => game::serve::<emoji_says::EmojiSays>(call, args),
-        #[cfg(feature = "promo")]
-        "equation" => game::serve::<equation::Equation>(call, args),
+        "equation" => equation::call(call, args),
         #[cfg(feature = "promo")]
         "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
         #[cfg(feature = "promo")]
@@ -273,8 +276,7 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "light_up" => light_up::call(call, args),
         #[cfg(feature = "promo")]
         "link_chain" => link_chain::call(call, args),
-        #[cfg(feature = "promo")]
-        "lone_tile" => game::serve::<lone_tile::LoneTile>(call, args),
+        "lone_tile" => lone_tile::call(call, args),
         #[cfg(feature = "promo")]
         "make_24" => make_24::call(call, args),
         #[cfg(feature = "promo")]
@@ -282,8 +284,7 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         #[cfg(feature = "promo")]
         "mini_golf" => mini_golf::call(call, args),
         "mirrors" => mirrors::call(call, args),
-        #[cfg(feature = "promo")]
-        "missing_piece" => game::serve::<missing_piece::MissingPiece>(call, args),
+        "missing_piece" => missing_piece::call(call, args),
         #[cfg(feature = "promo")]
         "n_back" => game::serve::<n_back::NBack>(call, args),
         #[cfg(feature = "promo")]
@@ -317,22 +318,19 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "sun_moon" => half_half::call(call, args),
         #[cfg(feature = "promo")]
         "this_or_that" => game::serve::<this_or_that::ThisOrThat>(call, args),
-        #[cfg(feature = "promo")]
-        "trace" => game::serve::<trace::Trace>(call, args),
+        "trace" => trace::call(call, args),
         #[cfg(feature = "promo")]
         "trail" => trail::call(call, args),
         #[cfg(feature = "promo")]
         "tube_sort" => tube_sort::call(call, args),
-        #[cfg(feature = "promo")]
-        "triples" => game::serve::<triples::Triples>(call, args),
+        "triples" => triples::call(call, args),
         #[cfg(feature = "promo")]
         "two_truths" => game::serve::<two_truths::TwoTruths>(call, args),
         #[cfg(feature = "promo")]
         "waterworks" => waterworks::call(call, args),
         #[cfg(feature = "promo")]
         "waffle" => game::serve::<waffle::Waffle>(call, args),
-        #[cfg(feature = "promo")]
-        "what_comes_next" => game::serve::<what_comes_next::WhatComesNext>(call, args),
+        "what_comes_next" => what_comes_next::call(call, args),
         #[cfg(feature = "promo")]
         "word_of_the_day" => game::serve::<word_of_the_day::MysteryWord>(call, args),
         #[cfg(feature = "promo")]

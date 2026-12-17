@@ -57,7 +57,7 @@ fn domain(a: usize) -> &'static [i64] {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// The game's clock, in seconds: the game is over a little after it.
@@ -909,4 +909,51 @@ fn next(p: &Puzzle, s: &State, elapsed_ms: i64) -> Moved<State> {
         finished: false,
         pause_ms: pause,
     })
+}
+
+// ---------------------------------------------------------------- Mossgrid's levels
+
+/// A level's puzzles, from 1: 3 puzzles with one rule, 3 figures to pick from and no intruder, up to 8 with
+/// three rules, 8 figures and 40 in 100 of them spot the intruder (La Promo's hard: three rules, 8 figures,
+/// 40; its default is 8 puzzles of two rules with 6 figures). The clocks stay La Promo's (300 s, 40 s a puzzle).
+pub fn level_settings(level: u32) -> Settings {
+    let t = crate::climb(level);
+    Settings {
+        rounds: 3 + (5.0 * t).round() as usize,
+        rules: 1 + (2.999 * t) as usize,
+        options: 3 + (5.0 * t).round() as usize,
+        intruder_pct: 5 * (8.0 * t).round() as usize,
+        ..Settings::default()
+    }
+}
+
+/// The right answers that clear a game of `rounds`: three in five, rounded up.
+pub fn need(rounds: usize) -> usize {
+    (rounds * 3).div_ceil(5)
+}
+
+/// Stars for a clear with `right` of `rounds` puzzles right (`result.right`, `result.rounds`): 3 for none
+/// wrong, a star off for each wrong answer or time out, one at the least.
+pub fn stars(rounds: usize, right: usize) -> u8 {
+    crate::arrow_escape::stars(rounds.saturating_sub(right))
+}
+
+/// Every `what_comes_next.*` call: Mossgrid's `level`, `daily` and `stars`, and the contract's.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if let Some(made) = crate::game::levelled::<WhatComesNext>(
+        "what_comes_next",
+        name,
+        args,
+        |level| (level_settings(level), Value::Null),
+        |_, p| json!({"need": need(p.puzzles.len()), "time_limit_s": p.time_limit_s}),
+    ) {
+        return Some(made);
+    }
+    match name {
+        "stars" => Some(
+            crate::game::arg(args, "rounds")
+                .and_then(|n| Ok(json!(stars(n, crate::game::arg(args, "right")?)))),
+        ),
+        _ => crate::game::serve::<WhatComesNext>(name, args),
+    }
 }

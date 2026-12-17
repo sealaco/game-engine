@@ -23,7 +23,8 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | daily_quiz | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | dominoes | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | emoji_says | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
-| equation | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| equation | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| fillomino | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | flip_arrows | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | futoshiki | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | globle | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
@@ -44,17 +45,18 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | light_toggle | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | light_up | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | link_chain | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| lone_tile | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| lone_tile | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | make_24 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | math_sprint | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | mini_golf | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | mirrors | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
-| missing_piece | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| missing_piece | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | mosaic | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | n_back | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | nerdle | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | number_chain | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | number_recall | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
+| nurikabe | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | nut_sort | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | odd_one_out | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | one_to_25 | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
@@ -65,6 +67,7 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | safe_sweep | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | signal | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
+| slitherlink | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | skyscrapers | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | sound_guess | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | spot_difference | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
@@ -73,14 +76,14 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | sun_moon (`half_half.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | tents | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | this_or_that | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
-| trace | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| trace | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | trail | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
-| triples | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| triples | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | tube_sort | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | two_truths | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | waffle | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | waterworks | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
-| what_comes_next | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| what_comes_next | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | word_of_the_day | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | word_search | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 
@@ -212,6 +215,21 @@ Notes on the twenty games that were in the engine only in Mossgrid's shape (batc
     - *Mirrors.* La Promo: the laser a cell and `dir` 0 to 3, a tilt 0 "/" or 1 "\"; the beam may cross itself but never on a mirror; the targets sit after the first bend; the start has at least `max(2, (turns + 1) / 2)` path mirrors turned wrong; no par, no undo. Mossgrid's was: `laser {cell, dir: "up" | …}`, a path crossing itself only the other way, a `par` and a solver.
     - *Shape Fit.* La Promo: `shape` a 0/1 mask of the `rows × cols` box; pieces grown one beside another in a square (no hole in the shape); a placing is `{place, turns, at}` (`at` the corner of the turned piece's box), refused when it leaves the shape or lies on another (`no_fit`), `{lift}` takes one back, won when every piece is down. Mossgrid's was: `shape` the list of its cells, a `Spot {turns, cell}`, a fill checked by `check`.
   - *What a saved game keeps.* The finished level numbers of these four stay (they are Mossgrid's, by game and level); the boards behind them are other boards.
+
+Notes on the six more La Promo games Mossgrid plays (0.5.0):
+- **Lone Tile, Triples, Missing Piece, What Comes Next, Equation, Trace** are in every build now (`Cargo.toml`: the Mossgrid and the full one), with the contract's calls unchanged (every parity test of them passes untouched) and Mossgrid's `<game>.level {level}` and `<game>.daily {day, like}`, which return `{puzzle, …}`: **La Promo's puzzle made by `make`** from the level's seed (`rng::level_seed`, the next seeds if one makes none: `game::levelled`) and settings that climb from level 1 to 50 inside La Promo's own ranges (`tests/mossgrid_levels.rs` checks every range, step and the way up, and clears every level and daily from the puzzle alone). **The clocks stay La Promo's** (each answer has `time_limit_s`; the engine's rules hold no clock, the screen runs it); only the settings that make the puzzles climb. A game that has no end of its own gets what clears the level beside the puzzle (`goal`, `need`). The typed calls moved: `loneTile`, `triples`… are Mossgrid's `level`/`daily`/`stars`, and the contract's calls are `lapromo.loneTile`… as for the first four. A level's settings, from 1 to 50 (La Promo's range in brackets):
+  - *Lone Tile* (rounds 3 to 15, `first_pairs` 2 to 12). 3 rounds from 2 pairs (boards of 5, 7 and 9 tiles) up to 10 rounds from 6 pairs (La Promo's hard: the last board holds 31). Clock 180 s. **Stars: the wrong taps** (`result.misses`): 3 for none, a star off for each, one at the least (`lone_tile.stars {misses}`). Each tap is a pick among the tiles; time is the clock's (a level is lost when it runs out), so the stars are for care.
+  - *Triples* (features 3 or 4, table 9, 12 or 15). Only these change, so the ramp is seven steps of how many triples the table holds (more is easier): three features on 15 cards with the count shown (levels 1 to 7), on 12 with it (8 to 15), on 12 without it (16 to 23), on 9 (24 to 31), then four features on 15 (32 to 38), 12 (39 to 45) and 9 (46 to 50). `goal`: the triples to find in the 120 s, 4 at level 1 up to 8 (one in 15 s; La Promo's hard par is 14 s). **Stars: the wrong picks and the hints** taken together (`result.wrong`, `result.hints`), a star off for each (`triples.stars {wrong, hints}`); La Promo charges a hint more than a wrong pick.
+  - *Missing Piece* (puzzles 3 to 12, options 3 to 6). 3 puzzles with 3 tiles to pick from up to 10 with 6 (the rules harden with a puzzle's place in the game, so a longer game meets the harder ones). Clock 240 s. A wrong pick moves on (no second try), so a level asks `need` right picks (three in five, rounded up). **Stars: the picks not right** (`missing_piece.stars {puzzles, right}`, from `result`), a star off for each, one at the least.
+  - *What Comes Next* (rounds 3 to 30, rules 1 to 3, options 3 to 8, `intruder_pct` 0 to 100). 3 puzzles with one rule, 3 figures and no intruder up to 8 with three rules, 8 figures and 40 in 100 spot the intruder (La Promo's hard; the first puzzle is never one): rules 1 for levels 1 to 17, 2 for 18 to 34, 3 for 35 to 50. Clocks 300 s and 40 s a puzzle. `need` as Missing Piece's. **Stars: the answers not right**, wrong or timed out (`what_comes_next.stars {rounds, right}`).
+  - *Equation* (`tries` 3 to 8, the weekday row, the operations). The weekday rows of La Promo's table, easiest first (its CRM pill: 0, 8, 18, 20, 28, 38 tenths): 6 characters with a first guess played and `=` shown (levels 1 to 8), `=` hidden (9 to 17), no first guess (18 to 26), then 8 characters the same three ways (27 to 34, 35 to 42, 43 to 50); the operations + − (1 to 10), + − × (11 to 25), all four (26 to 50); `tries` 8 down to La Promo's 6. `make` draws the equation itself (no `content`: `row` goes in `content`, the level sends it). Clock 240 s. **Stars: the try it was found on** of the tries there are: 3 within the first half (the first guess played for the student is try 1), 2 with a try to spare, 1 on the last, and a star off for each hint (`equation.stars {tries, max_tries, hints}`).
+  - *Trace* (`target` 5 to 60, loads 1 to 20 by 0.5, and the rest). 5 paths on the 3 × 3 grid, as gentle as La Promo's easy (loads 2.5 to 3, a final stretch of 2), up to 12 paths (La Promo's default is 20; a run's paths are all made at once, each with two spares, so more cost more to make on a phone) on its hard (loads 3.5 to 6.5, the 4 × 4 grid from the first path, the 5 × 5 from the third and the hexagon from the seventh, loops, two coal dots, twists from the third path with mirror, back and ink), every number between the two on its own steps. Clock 127 s: every run fits it at a good pace (La Promo's `run_s`, with its room: 108 s at the most; level 50's takes 88 s). **Stars: the lives lost** (`result.lost`, three lives): 3 for none, a star off for each (`trace.stars {lost}`).
+  - *Time as stars* is left out on purpose: the clocks are La Promo's and a level is lost when one runs out; the stars say how carefully it was cleared.
+
+Notes on Mossgrid's own Slitherlink, Nurikabe and Fillomino (0.5.0), in the `mossgrid` feature: no Python original, shaped like Hitori and Rectangles (`level`, `daily`, `check`, `stars {par_s, ms}`: 3 within the par, 2 within twice it) with a board's `solve` beside them (`{count, solution, done}`; `count` 2 means two or more). Each board has **exactly one solution**: the engine's solver finds just one, and `tests/new_logic.rs` counts the solutions again with a second solver written there from the rules alone, by brute force (every board to 5 × 5, levels and days). No move call: the screen keeps the drawing and sends it to `check`, as Hitori's. No hint: no other logic game has one. The solvers push the rules through and search (a node is a guess); how far a maker lets them search is the way a board asks for guessing.
+- **Slitherlink** (`src/slitherlink.rs`): one closed loop along the lines of the grid, a number in a cell says how many of its four sides the loop uses. Levels 1 to 50: 4 × 4 (1 to 6), 5 × 5 (7 to 15), 6 × 6 (16 to 25), 7 × 7 (26 to 37), 8 × 8 (38 to 50), the numbers thinning as a size goes. A loop is cut from a random shape (one piece, no hole, no cells meeting at a corner only), part of its numbers are shown and numbers are added where another loop still fits until none does. Lines are numbered `r * size + c` (horizontal, `r` 0 to `size`) and `(size + 1) * size + r * (size + 1) + c` (vertical, `c` 0 to `size`). `check {size, clues, lines}`: `over` (cells with too many sides drawn), `short` (too few), `branches` (dots with three lines or four), `closed` (one loop, nothing else), `solved`. Par: 5 s a cell.
+- **Nurikabe** (`src/nurikabe.rs`): shade cells so each number sits in an unshaded island of that many cells, one number to an island, islands never touching, the shaded cells joined and no shaded 2 × 2. Levels 1 to 50: 5 × 5 (1 to 10), 6 × 6 (11 to 22), 7 × 7 (23 to 36), 8 × 8 (37 to 50). A board is cut from an all-shaded one (a cell of every shaded 2 × 2 whitened, the sea kept joined, the islands grown some more); where a second shading fits the numbers a cell it leaves white becomes an island of one or joins the island beside it, until the solver finds one. `check {size, clues, shaded}`: `wrong` (an unshaded group holding two numbers or more cells than its number, and shaded numbers), `pools`, `cut_off`, `solved`. Par: 4 s a cell.
+- **Fillomino** (`src/fillomino.rs`): fill every cell with a number (1 to 9) so each region of equal numbers side by side holds that many cells (so two regions of one size never touch). Levels 1 to 50: 4 × 4 (1 to 6), 5 × 5 (7 to 14), 6 × 6 (15 to 24), 7 × 7 (25 to 34), 8 × 8 (35 to 43), 9 × 9 (44 to 50), regions of up to 5 to 9 cells. A board is cut into regions (no two of a size side by side), every number given, then numbers taken away in random order while the solver still finds one filling by the rules alone (no guess), until the share left (0.8 down to 0.3) or no more can go (about half). Uniqueness is among the numbers 1 to 9: a region of ten cells is not part of a puzzle. `check {size, givens, grid}` (0 for an empty cell): `wrong` (a region bigger than its number, a number not the one given), `solved`. Par: 4 s a cell.
 
 Notes on the nineteen games' calls beyond play (batch 5b):
 - **Only the hooks La Promo's Python overrides** (`grep` of `min_time_ms`, `fast_play`, `play_copy`, `content_issues`, `hint_lock`, `hint_unavailable`, `current_try`, `waiting_ms`, `take_moves`, `check_moves` in each game's folder, and its `DailyGame` class read at run time by `hooks()` in `tests/make_fixtures.py`). Per game: **Bridges** `min_time_ms` (600 ms an island) and `content_issues` (`not_unique`): `timing`, `issues`. **1 to 25** `min_time_ms` (200 ms a number, read from the puzzle's `size`; La Promo reads the settings'): `timing`. **Flip Arrows**, **Triples**, **Odd One Out**, **What Comes Next** `fast_play`: `timing`. **Waffle** `min_time_ms` (600 ms a swap of the fewest): `timing`. **Word Search** `min_time_ms` (1.5 s a listed word), `fast_play`, `content_issues` (`short_list`, `short_bonus`): `timing`, `issues`. **In Order** `play_copy`, `content_issues`, hints (`hint_lock` of `RevealSteps`, `hint_unavailable`): `copy`, `issues`, `hints`. **Link Chain** `content_issues`, `hint_unavailable`: `issues`, `hints`. **Equation** `content_issues`, `hint_unavailable`, `current_try`: `issues`, `hints`. **Nerdle** `content_issues`, `current_try`: `issues`, `hints` (the try alone). **Honeycomb** `content_issues` (`answers_count`): `issues`. **Liftoff** `content_issues` (`prompt_gone`): `issues`. **Lone Tile**, **Trace**, **Number Chain**, **Letter Cross**, **Missing Piece** override none: no call.

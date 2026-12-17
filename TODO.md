@@ -15,6 +15,9 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
   gzipped; +52 KB) after the calls beyond play, and 7.2 MB (1.4 MB gzipped) at v0.4.0. The full JavaScript
   build at v0.4.0 (17 Dec 2026, after Mossgrid's own Arrow Escape, Light Toggle, Mirrors and Shape Fit left
   the engine): 53.0 MB (4.3 MB gzipped), 33 minutes on the shared server under load (3.7 of them cargo).
+  At v0.5.0 the full build was **not built** (33 minutes on the shared server), so its size isn't measured: it gained only
+  Slitherlink, Nurikabe and Fillomino (the six La Promo games Mossgrid plays now were in it already), so less than the
+  Mossgrid build's 5 MB. The Mossgrid build's WebAssembly is 2.6 MB (0.59 MB gzipped) at v0.5.0.
   (MB are millions of bytes; gzip -6.)
   La Promo's students play in the web app, and
   browsers run WebAssembly: load the `.wasm` there and keep the JavaScript build for native apps
@@ -36,16 +39,33 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
 
 ## When Mossgrid moves to a newer engine
 - **Mossgrid's download** is the JavaScript build, which grew with every La Promo game (about 11 MB at
-  v0.3.0, 51.2 MB on `main` on 17 Dec 2026). Cargo features split it now (`./build-js.sh mossgrid`, v0.4.0):
-  the Mossgrid build is 11.3 MB of JavaScript (1.0 MB gzipped)
-  and 1.7 MB of WebAssembly (0.4 MB gzipped), built in 6 minutes: about what v0.3.0 was (~11 MB) and a
-  fifth of the full build (53.0 MB, 7.2 MB WebAssembly). The cargo features are `mossgrid` (Mossgrid's own
-  calls for its 32 games, the games only it has) and `promo` (the contract's calls for all the games, and
-  the games only La Promo has); four games (Arrow Escape, Light Toggle, Mirrors, Shape Fit) are in both,
-  because Mossgrid plays them by La Promo's rules. The full build stays: `./build-js.sh` (or `full`), for La
-  Promo's app later. Still to do: give Mossgrid the engine as native code (a new APK) instead of JavaScript, and
-  time the phone's first start and a level's making either way (`design/STATUS.md` in Mossgrid has the
-  node timings of v0.4.0's dailies).
+  v0.3.0, 51.2 MB on `main` on 17 Dec 2026). Cargo features split it now (`./build-js.sh mossgrid`): the
+  Mossgrid build was 11.3 MB of JavaScript (1.0 MB gzipped) and 1.7 MB of WebAssembly (0.4 MB gzipped) at v0.4.0,
+  and is **16.3 MB (1.5 MB gzipped) and 2.6 MB of WebAssembly (0.59 MB gzipped) at v0.5.0** (17 Dec 2026, built in
+  6 minutes): +5 MB for nine games, six La Promo games in every build now (Equation's equation pools, Trace's
+  paths, What Comes Next's matrices weigh most) and three new puzzles. The full build was 53.0 MB (7.2 MB
+  WebAssembly) at v0.4.0. The cargo features are `mossgrid` (Mossgrid's own calls for its 41 games, the games only
+  it has) and `promo` (the contract's calls for all the games, and the games only La Promo has); ten games (Arrow
+  Escape, Light Toggle, Mirrors, Shape Fit, Lone Tile, Triples, Missing Piece, What Comes Next, Equation, Trace)
+  are in both, because Mossgrid plays them by La Promo's rules. The full build stays: `./build-js.sh` (or `full`),
+  for La Promo's app later. Still to do: give Mossgrid the engine as native code (a new APK) instead of
+  JavaScript, and time the phone's first start and a level's making either way.
+- **Dailies are made on the phone; node's timings of v0.5.0** (Mossgrid JavaScript build, a shared server under load
+  of about 8, 60 days at each level, milliseconds, median / 95th / worst of the runs): Slitherlink level 1: 1 / 5 / 13,
+  25: 4 / 34 / 111, 50: 33 / 75 / 137; Nurikabe 1: 3 / 34 / 191, 25: 10 / 45 / 102, 50: 17 / 64 / 132; Fillomino
+  1: 1 / 8 / 10, 25: 1 / 13 / 19, 50: 21 / 44 / 178. The first call of a fresh instance costs 130 to 400 ms on any
+  game (the JavaScript warming up; Nurikabe and Fillomino level 50 sometimes 700 to 1000 ms under load). Of the six
+  La Promo games, the slowest are Trace (level 50: 22 / 81 / 121) and Equation (level 50: 29 / 74 / 132). A phone's
+  Hermes is slower than node: **time dailies on a phone**, and if they are too slow cap the sizes (Slitherlink 8 × 8,
+  Nurikabe 8 × 8, Fillomino 9 × 9 and Trace's 12 paths are the caps now) or make a day's board ahead. Making all 50
+  levels of the nine games takes 6.5 s in node (`update-engine.sh`'s `make-levels`).
+- **Mossgrid's three logic puzzles are not shaped by hand.** Their boards are random and checked for one solution
+  (`tests/new_logic.rs`); the hardest ones ask for little guessing by the solvers. Real hardness (techniques a person
+  needs) isn't measured; look at the first levels on a phone and tune `level_row` in `src/slitherlink.rs`,
+  `src/nurikabe.rs` and `src/fillomino.rs`.
+- **La Promo's CRM would warn `best_score` on the gentle levels** of Lone Tile and Missing Piece (3 to 5 rounds can't
+  reach 1,000 points): points are La Promo's and Mossgrid has none. Every other check of La Promo's own settings
+  classes passes for all 50 levels of the six games.
 
 ## Not in the contract yet
 - **Checks of a day that need the days around it.** `issues` reads a day against the bank it is sent

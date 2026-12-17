@@ -1,10 +1,14 @@
-//! Mossgrid's Arrow Escape, Light Toggle, Mirrors and Shape Fit, which it plays by La Promo's rules
+//! Mossgrid's Arrow Escape, Light Toggle, Mirrors and Shape Fit (since 0.4.0) and Lone Tile, Triples,
+//! Missing Piece, What Comes Next, Equation and Trace (since 0.5.0), which it plays by La Promo's rules
 //! (the contract's `make`, `start`, `move`, `result`): its 50 levels and its dailies, made from a seed
 //! and La Promo's settings by `<game>.level` and `<game>.daily`. Every level is cleared from the
-//! puzzle alone, the par is the true fewest (for Mirrors by trying every set of tilts), and the
-//! curves climb. The rules themselves are tested against La Promo's Python in `tests/contract/`.
+//! puzzle alone, the par is the true fewest (for Mirrors by trying every set of tilts), the settings
+//! stay in La Promo's ranges and the curves climb. The rules themselves are tested against La Promo's
+//! Python in `tests/contract/`.
 
-use game_engine::{LEVELS, call};
+use game_engine::{
+    LEVELS, call, equation, lone_tile, missing_piece, trace, triples, what_comes_next,
+};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -391,7 +395,18 @@ fn shape_fit_levels_fill_with_their_pieces() {
 
 #[test]
 fn every_day_has_a_board() {
-    for game in ["arrow_escape", "light_toggle", "mirrors", "shape_fit"] {
+    for game in [
+        "arrow_escape",
+        "light_toggle",
+        "mirrors",
+        "shape_fit",
+        "lone_tile",
+        "triples",
+        "missing_piece",
+        "what_comes_next",
+        "equation",
+        "trace",
+    ] {
         let mut boards = HashSet::new();
         for day in 20_000..20_300u32 {
             for like in [1u32, 17, 33, 50] {
@@ -440,5 +455,735 @@ fn stars_follow_each_games_fact() {
     // Shape Fit: the time against the par (3 within it, 2 within twice it)
     for (ms, stars) in [(60_000, 3), (60_001, 2), (120_000, 2), (120_001, 1)] {
         assert_eq!(ok("shape_fit.stars", json!({"par_s": 60, "ms": ms})), stars);
+    }
+    // Lone Tile (misses), Trace (lives lost): a star off for each, one at the least
+    for (game, key) in [("lone_tile", "misses"), ("trace", "lost")] {
+        for (n, stars) in [(0, 3), (1, 2), (2, 1), (3, 1), (40, 1)] {
+            assert_eq!(
+                ok(&format!("{game}.stars"), json!({key: n})),
+                stars,
+                "{game}"
+            );
+        }
+        assert!(fails(&format!("{game}.stars"), json!({})));
+    }
+    // Triples: the wrong picks and the hints taken together
+    for (wrong, hints, stars) in [(0, 0, 3), (1, 0, 2), (0, 1, 2), (1, 1, 1), (5, 5, 1)] {
+        assert_eq!(
+            ok("triples.stars", json!({"wrong": wrong, "hints": hints})),
+            stars
+        );
+    }
+    // Missing Piece and What Comes Next: the puzzles not right
+    for (game, key) in [("missing_piece", "puzzles"), ("what_comes_next", "rounds")] {
+        for (of, right, stars) in [(8, 8, 3), (8, 7, 2), (8, 6, 1), (8, 2, 1), (3, 3, 3)] {
+            assert_eq!(
+                ok(&format!("{game}.stars"), json!({key: of, "right": right})),
+                stars,
+                "{game}"
+            );
+        }
+    }
+    // Equation: the try it was found on, of the tries there are, less a star a hint
+    for (tries, max, hints, stars) in [
+        (1, 6, 0, 3),
+        (3, 6, 0, 3),
+        (4, 6, 0, 2),
+        (5, 6, 0, 2),
+        (6, 6, 0, 1),
+        (4, 8, 0, 3),
+        (5, 8, 0, 2),
+        (8, 8, 0, 1),
+        (2, 6, 1, 2),
+        (2, 6, 2, 1),
+        (5, 6, 1, 1),
+    ] {
+        assert_eq!(
+            ok(
+                "equation.stars",
+                json!({"tries": tries, "max_tries": max, "hints": hints})
+            ),
+            stars,
+            "found on {tries} of {max} with {hints} hints"
+        );
+    }
+}
+
+// ---------------------------------------------------------------- Lone Tile, Triples, Missing Piece, What
+// Comes Next, Equation and Trace
+
+/// A setting inside La Promo's range for it (its `settings.py`).
+fn between(game: &str, what: &str, v: usize, lo: usize, hi: usize) {
+    assert!(
+        (lo..=hi).contains(&v),
+        "{game}: {what} {v} is not {lo} to {hi}"
+    );
+}
+
+#[test]
+fn the_six_games_settings_stay_in_la_promos_ranges_and_climb() {
+    let (mut tiles, mut pieces, mut matrices, mut runs) = (vec![], vec![], vec![], vec![]);
+    for level in 1..=LEVELS {
+        let s = lone_tile::level_settings(level);
+        between("lone_tile", "rounds", s.rounds, 3, 15);
+        between("lone_tile", "first_pairs", s.first_pairs, 2, 12);
+        tiles.push((s.rounds, s.first_pairs));
+        let s = triples::level_settings(level);
+        assert!([3, 4].contains(&s.features) && [9, 12, 15].contains(&s.table));
+        assert_eq!(s.time_limit_s, 120, "La Promo's clock");
+        assert!(s.hint_button);
+        let s = missing_piece::level_settings(level);
+        between("missing_piece", "puzzles", s.puzzles, 3, 12);
+        between("missing_piece", "options", s.options, 3, 6);
+        pieces.push((s.puzzles, s.options));
+        let s = what_comes_next::level_settings(level);
+        between("what_comes_next", "rounds", s.rounds, 3, 30);
+        between("what_comes_next", "rules", s.rules, 1, 3);
+        between("what_comes_next", "options", s.options, 3, 8);
+        between("what_comes_next", "intruder_pct", s.intruder_pct, 0, 100);
+        assert_eq!((s.time_limit_s, s.round_s), (300, 40), "La Promo's clocks");
+        assert_eq!(s.intruder_pct % 5, 0);
+        matrices.push((s.rounds, s.rules, s.options, s.intruder_pct));
+        let (s, row) = equation::level_settings(level);
+        between("equation", "tries", s.tries, 3, 8);
+        assert!(row.length == 6 || row.length == 8);
+        assert!(
+            s.ops_allowed
+                .iter()
+                .all(|o| ["+", "-", "*", "/"].contains(&o.as_str()))
+        );
+        assert!(s.ops_allowed.contains(&"+".to_string()));
+        let t = trace::level_settings(level);
+        between("trace", "target", t.target, 5, 60);
+        between("trace", "lives", t.lives, 1, 5);
+        between("trace", "hazards", t.hazards, 0, 5);
+        for (what, v) in [
+            ("grid_4_from", t.grid_4_from),
+            ("grid_5_from", t.grid_5_from),
+            ("hex_from", t.hex_from),
+            ("stretch_paths", t.stretch_paths),
+            ("twist_from", t.twist_from),
+        ] {
+            between("trace", what, v, 0, 60);
+        }
+        for (what, v) in [("load_start", t.load_start), ("load_end", t.load_end)] {
+            assert!(
+                (1.0..=20.0).contains(&v) && v * 2.0 == (v * 2.0).round(),
+                "trace {what} {v}"
+            );
+        }
+        assert!(
+            (0.0..=6.0).contains(&t.stretch_step)
+                && t.stretch_step * 2.0 == (t.stretch_step * 2.0).round()
+        );
+        assert!(t.load_start <= t.load_end, "level {level}");
+        between(
+            "trace",
+            "preview_base_ms",
+            t.preview_base_ms as usize,
+            0,
+            3000,
+        );
+        assert_eq!(t.preview_base_ms % 50, 0);
+        for (what, v) in [
+            ("preview_per_line_ms", t.preview_per_line_ms),
+            ("preview_per_line_end_ms", t.preview_per_line_end_ms),
+        ] {
+            between("trace", what, v as usize, 150, 1500);
+            assert_eq!(v % 10, 0, "trace {what}");
+        }
+        between("trace", "twist_odds", t.twist_odds as usize, 0, 100);
+        between("trace", "twist_two", t.twist_two as usize, 0, 100);
+        assert_eq!((t.twist_odds % 5, t.twist_two % 5), (0, 0));
+        between("trace", "twist_max", t.twist_max, 0, 2);
+        // each bigger grid comes at a later path (La Promo's `grid_steps`)
+        let steps: Vec<usize> = [t.grid_4_from, t.grid_5_from, t.hex_from]
+            .into_iter()
+            .filter(|&a| a > 0)
+            .collect();
+        assert!(
+            steps.windows(2).all(|w| w[0] < w[1]),
+            "level {level}: {steps:?}"
+        );
+        assert!(t.stretch_paths <= t.target, "level {level}");
+        // a run at a good pace fits La Promo's 127 s clock with the room its CRM asks for (`run_s`, `ROOM`)
+        let run_s = trace_run_s(&t);
+        assert!(run_s <= 108, "level {level}: a run takes {run_s} s");
+        runs.push((t.target, t.load_start, t.load_end, run_s));
+    }
+    // the way up: nothing gets easier from one level to the next
+    let up = |what: &str, v: Vec<usize>| climbs("six", what, &v, true);
+    up("lone tile rounds", tiles.iter().map(|t| t.0).collect());
+    up("lone tile pairs", tiles.iter().map(|t| t.1).collect());
+    up(
+        "missing piece puzzles",
+        pieces.iter().map(|t| t.0).collect(),
+    );
+    up(
+        "missing piece options",
+        pieces.iter().map(|t| t.1).collect(),
+    );
+    up(
+        "what comes next rounds",
+        matrices.iter().map(|t| t.0).collect(),
+    );
+    up(
+        "what comes next rules",
+        matrices.iter().map(|t| t.1).collect(),
+    );
+    up(
+        "what comes next options",
+        matrices.iter().map(|t| t.2).collect(),
+    );
+    up(
+        "what comes next intruders",
+        matrices.iter().map(|t| t.3).collect(),
+    );
+    up("trace paths", runs.iter().map(|t| t.0).collect());
+    // (the seconds a run takes at a good pace follow the paths and their loads, which round: a dip of 2 s or so)
+    let secs: Vec<i64> = runs.iter().map(|t| t.3).collect();
+    assert!(
+        secs.windows(2).all(|w| w[1] >= w[0] - 2) && secs[49] > 2 * secs[0],
+        "trace runs: {secs:?}"
+    );
+    assert!(
+        runs.windows(2)
+            .all(|w| w[0].1 <= w[1].1 && w[0].2 <= w[1].2),
+        "trace loads climb"
+    );
+    assert_eq!(tiles[0], (3, 2));
+    assert_eq!(tiles[49], (10, 6));
+    assert_eq!(pieces[0], (3, 3));
+    assert_eq!(pieces[49], (10, 6));
+    assert_eq!(matrices[0], (3, 1, 3, 0));
+    assert_eq!(matrices[49], (8, 3, 8, 40));
+    // Triples: more triples on the table first, then fewer, then four features
+    let stage = |l| triples::level_settings(l);
+    assert_eq!(
+        (stage(1).features, stage(1).table, stage(1).show_count),
+        (3, 15, true)
+    );
+    assert_eq!(
+        (stage(50).features, stage(50).table, stage(50).show_count),
+        (4, 9, false)
+    );
+    let hard = |l| {
+        let s = stage(l);
+        (s.features, 100 - s.table)
+    };
+    assert!(
+        (2..=LEVELS).all(|l| hard(l - 1) <= hard(l)),
+        "triples: tables never get easier"
+    );
+    let goals: Vec<usize> = (1..=LEVELS).map(triples::goal).collect();
+    climbs("triples", "goal", &goals, true);
+    assert_eq!((goals[0], goals[49]), (4, 8));
+    // Equation: the row, the operations and the tries
+    let rows: Vec<(usize, bool, bool)> = (1..=LEVELS)
+        .map(|l| {
+            let r = equation::level_settings(l).1;
+            (r.length, !r.starter, !r.show_eq)
+        })
+        .collect();
+    let pill = |r: &(usize, bool, bool)| {
+        (if r.0 == 8 { 20 } else { 0 }) + if r.1 { 10 } else { 0 } + if r.2 { 8 } else { 0 }
+    };
+    assert!(
+        rows.windows(2).all(|w| pill(&w[0]) <= pill(&w[1])),
+        "equation rows: {rows:?}"
+    );
+    assert_eq!(
+        (pill(&rows[0]), pill(&rows[49])),
+        (0, 38),
+        "from La Promo's Monday to its Sunday"
+    );
+    let ops: Vec<usize> = (1..=LEVELS)
+        .map(|l| equation::level_settings(l).0.ops_allowed.len())
+        .collect();
+    climbs("equation", "operations", &ops, true);
+    assert_eq!((ops[0], ops[49]), (2, 4));
+    let tries: Vec<usize> = (1..=LEVELS)
+        .map(|l| equation::level_settings(l).0.tries)
+        .collect();
+    climbs("equation", "tries (fewer)", &tries, false);
+    assert_eq!((tries[0], tries[49]), (8, 6));
+}
+
+/// La Promo's `Settings.run_s` for Trace (`apps/api/app/games/trace/settings.py`): a whole run at a good
+/// pace, in seconds.
+fn trace_run_s(s: &trace::Settings) -> i64 {
+    let round_ms = |index: usize| -> i64 {
+        let load = s.load_at(index);
+        let loops = if s.revisit {
+            0.3 * (load - 4.0).max(0.0)
+        } else {
+            0.0
+        };
+        let rest = load - 1.5 * loops;
+        let kind = s.grid_at(index);
+        let most = match kind {
+            "3" => 8.0,
+            "4" => 12.0,
+            "5" => 14.0,
+            _ => 16.0,
+        };
+        let dots = f64::min(most, 1.3 * rest + 0.7 + loops);
+        let lines = ((0.85 * rest + 0.2).round() as i64).max(1) as usize;
+        let steps = dots.round() as usize - 1;
+        let show = match s.preview.as_str() {
+            "whole" => s.preview_ms(index, lines),
+            "draw" => (steps.max(1) as i64 - 1) * s.step_ms + s.preview_ms(index, lines),
+            _ => steps.max(1) as i64 * s.step_ms,
+        };
+        (if index > 0 { 300 } else { 0 })
+            + 250
+            + show
+            + 600
+            + (250.0 * dots + 1000.0 * loops).round() as i64
+    };
+    ((0..s.target).map(round_ms).sum::<i64>() as f64 / 1000.0).round() as i64
+}
+
+/// The `result` of a game played to its end, after every move in `moves`.
+fn played(game: &str, puzzle: &Value, moves: &[(Value, i64)]) -> (Value, Value) {
+    let mut state = ok(&format!("{game}.start"), json!({"puzzle": puzzle}));
+    for (mv, at) in moves {
+        state = play_at(game, puzzle, &state, mv.clone(), *at);
+    }
+    let facts = ok(
+        &format!("{game}.result"),
+        json!({"puzzle": puzzle, "state": state}),
+    );
+    (state, facts)
+}
+
+fn play_at(game: &str, puzzle: &Value, state: &Value, mv: Value, at: i64) -> Value {
+    let moved = ok(
+        &format!("{game}.move"),
+        json!({"puzzle": puzzle, "state": state, "move": mv, "elapsed_ms": at}),
+    );
+    assert!(moved.get("error").is_none(), "{game} {mv}: {moved}");
+    moved["state"].clone()
+}
+
+#[test]
+fn lone_tile_levels_clear_with_no_miss() {
+    let all = levels("lone_tile");
+    for (k, l) in all.iter().enumerate() {
+        let (level, p) = (k + 1, &l["puzzle"]);
+        let s = lone_tile::level_settings(level as u32);
+        let rounds = p["rounds"].as_array().unwrap();
+        assert_eq!(rounds.len(), s.rounds, "level {level}");
+        assert_eq!(l["time_limit_s"], 180);
+        for (i, r) in rounds.iter().enumerate() {
+            assert_eq!(
+                r["tiles"].as_array().unwrap().len(),
+                2 * (s.first_pairs + i) + 1,
+                "level {level} round {i}"
+            );
+        }
+        let taps: Vec<(Value, i64)> = rounds
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                (
+                    json!({"round": i, "tile": r["lone"]}),
+                    1500 * (i as i64 + 1),
+                )
+            })
+            .collect();
+        let (state, facts) = played("lone_tile", p, &taps);
+        assert_eq!(
+            (
+                state["finished"].clone(),
+                facts["found"].clone(),
+                facts["misses"].clone()
+            ),
+            (json!(true), json!(s.rounds), json!(0)),
+            "level {level}"
+        );
+    }
+}
+
+#[test]
+fn triples_levels_have_a_triple_to_find_until_the_goal() {
+    let all = levels("triples");
+    for (k, l) in all.iter().enumerate() {
+        let (level, p) = (k + 1, &l["puzzle"]);
+        let s = triples::level_settings(level as u32);
+        let goal = number(&l["goal"]);
+        assert_eq!(goal, triples::goal(level as u32));
+        assert_eq!(
+            (
+                number(&p["features"]),
+                number(&p["base"]),
+                p["show_count"].clone()
+            ),
+            (s.features, s.table, json!(s.show_count)),
+            "level {level}"
+        );
+        assert_eq!(
+            (number(&p["time_limit_s"]), number(&l["time_limit_s"])),
+            (120, 120)
+        );
+        let mut state = ok("triples.start", json!({"puzzle": p}));
+        for n in 0..goal {
+            let table: Vec<usize> =
+                ok("triples.view", json!({"puzzle": p, "state": state}))["table"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(number)
+                    .collect();
+            let (cards, features) = (table.len(), number(&p["features"]));
+            let digit = |card: usize, f: usize| card / 3usize.pow(f as u32) % 3;
+            let slots = (0..cards)
+                .flat_map(|a| {
+                    (a + 1..cards).flat_map(move |b| (b + 1..cards).map(move |c| [a, b, c]))
+                })
+                .find(|s| {
+                    (0..features)
+                        .all(|f| s.iter().map(|&i| digit(table[i], f)).sum::<usize>() % 3 == 0)
+                })
+                .unwrap_or_else(|| panic!("level {level}: a table with no triple"));
+            state = play_at(
+                "triples",
+                p,
+                &state,
+                json!({"type": "pick", "slots": slots}),
+                4000 * (n as i64 + 1),
+            );
+        }
+        let facts = ok("triples.result", json!({"puzzle": p, "state": state}));
+        assert_eq!(
+            (
+                number(&facts["found"]),
+                number(&facts["wrong"]),
+                number(&facts["hints"])
+            ),
+            (goal, 0, 0),
+            "level {level}"
+        );
+    }
+    let tables: Vec<usize> = all.iter().map(|l| number(&l["puzzle"]["base"])).collect();
+    assert_eq!((tables[0], tables[49]), (15, 9));
+}
+
+#[test]
+fn missing_piece_levels_clear_with_every_pick_right() {
+    let all = levels("missing_piece");
+    for (k, l) in all.iter().enumerate() {
+        let (level, p) = (k + 1, &l["puzzle"]);
+        let s = missing_piece::level_settings(level as u32);
+        let pieces = p["puzzles"].as_array().unwrap();
+        assert_eq!(pieces.len(), s.puzzles, "level {level}");
+        assert_eq!(
+            (number(&l["need"]), l["time_limit_s"].clone()),
+            (missing_piece::need(s.puzzles), json!(240))
+        );
+        assert!(
+            number(&l["need"]) < s.puzzles && number(&l["need"]) * 2 > s.puzzles,
+            "level {level}: need {}",
+            l["need"]
+        );
+        assert!(
+            pieces
+                .iter()
+                .all(|x| x["options"].as_array().unwrap().len() == s.options),
+            "level {level}"
+        );
+        let picks: Vec<(Value, i64)> = pieces
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                (
+                    json!({"index": i, "choice": x["answer"]}),
+                    2000 * (i as i64 + 1),
+                )
+            })
+            .collect();
+        let (state, facts) = played("missing_piece", p, &picks);
+        assert_eq!(
+            (
+                state["finished"].clone(),
+                number(&facts["right"]),
+                number(&facts["puzzles"])
+            ),
+            (json!(true), s.puzzles, s.puzzles),
+            "level {level}"
+        );
+    }
+}
+
+#[test]
+fn what_comes_next_levels_clear_with_every_answer_right() {
+    let all = levels("what_comes_next");
+    for (k, l) in all.iter().enumerate() {
+        let (level, p) = (k + 1, &l["puzzle"]);
+        let s = what_comes_next::level_settings(level as u32);
+        let matrices = p["puzzles"].as_array().unwrap();
+        assert_eq!(matrices.len(), s.rounds, "level {level}");
+        let intruders = matrices.iter().filter(|m| m["kind"] == "intruder").count();
+        assert_eq!(intruders, s.intruder_rounds(), "level {level}");
+        assert_ne!(
+            matrices[0]["kind"], "intruder",
+            "the first puzzle is never an intruder"
+        );
+        assert_eq!(
+            (
+                number(&l["need"]),
+                number(&p["time_limit_s"]),
+                number(&p["round_s"])
+            ),
+            (what_comes_next::need(s.rounds), 300, 40)
+        );
+        for m in matrices {
+            if m["kind"] == "complete" {
+                assert_eq!(
+                    m["options"].as_array().unwrap().len(),
+                    s.options,
+                    "level {level}"
+                );
+            }
+            assert_eq!(
+                m["rules"].as_array().unwrap().len(),
+                s.rules,
+                "level {level}"
+            );
+        }
+        let mut state = ok("what_comes_next.start", json!({"puzzle": p}));
+        let mut clock = 0;
+        for (i, m) in matrices.iter().enumerate() {
+            let pick = if m["kind"] == "complete" {
+                json!({"index": i, "choice": m["answer"]})
+            } else {
+                json!({"index": i, "cell": m["cell"]})
+            };
+            state = play_at("what_comes_next", p, &state, pick, clock + 3000);
+            if i + 1 < matrices.len() {
+                state = play_at(
+                    "what_comes_next",
+                    p,
+                    &state,
+                    json!({"type": "next"}),
+                    clock + 3500,
+                );
+                clock += 3000;
+            }
+        }
+        let facts = ok(
+            "what_comes_next.result",
+            json!({"puzzle": p, "state": state}),
+        );
+        assert_eq!(
+            (
+                state["finished"].clone(),
+                number(&facts["right"]),
+                facts["end"].clone()
+            ),
+            (json!(true), s.rounds, json!("done")),
+            "level {level}"
+        );
+    }
+}
+
+#[test]
+fn equation_levels_are_made_alone_and_found_in_one_try() {
+    let all = levels("equation");
+    let mut lengths = vec![];
+    for (k, l) in all.iter().enumerate() {
+        let (level, p) = (k + 1, &l["puzzle"]);
+        let (s, row) = equation::level_settings(level as u32);
+        assert_eq!(l["time_limit_s"], 240);
+        assert_eq!(
+            (
+                number(&p["max_tries"]),
+                number(&p["length"]),
+                p["show_eq"].clone(),
+                p["starter"].is_string()
+            ),
+            (s.tries, row.length, json!(row.show_eq), row.starter),
+            "level {level}"
+        );
+        let text = p["equation"].as_str().unwrap();
+        assert_eq!(text.len(), row.length, "level {level}");
+        assert!(
+            equation::check(text, &['+', '-', '*', '/']).is_none(),
+            "level {level}: {text}"
+        );
+        let ops: Vec<char> = s
+            .ops_allowed
+            .iter()
+            .map(|o| o.chars().next().unwrap())
+            .collect();
+        assert!(
+            equation::check(text, &ops).is_none(),
+            "level {level}: {text} uses an operation that is off"
+        );
+        assert_ne!(
+            p["starter"].as_str(),
+            Some(text),
+            "the first guess is never the answer"
+        );
+        let (state, facts) = played("equation", p, &[(json!({"guess": text}), 5000)]);
+        assert_eq!(
+            (state["solved"].clone(), facts["solved"].clone()),
+            (json!(true), json!(true)),
+            "level {level}"
+        );
+        assert_eq!(
+            number(&facts["tries"]),
+            1 + number(&facts["given"]),
+            "level {level}"
+        );
+        lengths.push(row.length);
+    }
+    assert_eq!((lengths[0], lengths[49]), (6, 8));
+    // `make` with no `content` at all draws the day's equation itself
+    let alone = ok("equation.make", json!({"seed": 7, "settings": {}}));
+    assert_eq!(alone["length"], 6);
+    assert!(equation::is_equation(alone["equation"].as_str().unwrap()));
+    assert_eq!(
+        alone,
+        ok(
+            "equation.make",
+            json!({"seed": 7, "settings": {}, "content": null})
+        )
+    );
+    assert_eq!(alone, ok("equation.make", json!({"seed": 7})));
+    assert_ne!(
+        alone["equation"],
+        ok("equation.make", json!({"seed": 8}))["equation"]
+    );
+    let eight = ok(
+        "equation.make",
+        json!({"seed": 7, "content": {"row": {"length": 8, "starter": false, "show_eq": true}}}),
+    );
+    assert_eq!(
+        (
+            eight["length"].clone(),
+            eight["starter"].clone(),
+            eight["show_eq"].clone()
+        ),
+        (json!(8), json!(null), json!(true))
+    );
+}
+
+#[test]
+fn trace_levels_trace_to_the_end() {
+    let all = levels("trace");
+    for (k, l) in all.iter().enumerate() {
+        let (level, p) = (k + 1, &l["puzzle"]);
+        let s = trace::level_settings(level as u32);
+        let rounds = p["rounds"].as_array().unwrap();
+        assert_eq!(
+            (rounds.len(), l["time_limit_s"].clone(), p["lives"].clone()),
+            (s.target, json!(127), json!(3)),
+            "level {level}"
+        );
+        assert!(
+            p["spares"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|x| x.as_array().unwrap().len() == 2),
+            "a spare path for each life after the first"
+        );
+        for (i, r) in rounds.iter().enumerate() {
+            assert_eq!(r["kind"], s.grid_at(i), "level {level} path {i}");
+            if s.hazards == 0 {
+                assert!(r["hazards"].as_array().unwrap().is_empty());
+            }
+        }
+        let mut state = ok("trace.start", json!({"puzzle": p}));
+        let mut since = 0;
+        for (i, r) in rounds.iter().enumerate() {
+            let before = 250
+                + number(&r["show_ms"]) as i64
+                + if state["waived"] == true {
+                    0
+                } else {
+                    number(&r["gap_ms"]) as i64 - 250 + if r["turn"].is_null() { 0 } else { 850 }
+                };
+            let mut trail: Vec<Value> = r["path"].as_array().unwrap().clone();
+            if r["back"] == true {
+                trail.reverse();
+            }
+            state = play_at(
+                "trace",
+                p,
+                &state,
+                json!({"round": i, "try": 0, "trail": trail}),
+                since + before,
+            );
+            since += before;
+        }
+        let facts = ok("trace.result", json!({"puzzle": p, "state": state}));
+        assert_eq!(
+            (
+                number(&facts["traced"]),
+                number(&facts["lost"]),
+                state["finished"].clone()
+            ),
+            (s.target, 0, json!(true)),
+            "level {level}"
+        );
+    }
+    let paths: Vec<usize> = all
+        .iter()
+        .map(|l| l["puzzle"]["rounds"].as_array().unwrap().len())
+        .collect();
+    assert_eq!((paths[0], paths[49]), (5, 12));
+    let grids = |l: &Value| -> Vec<String> {
+        l["puzzle"]["rounds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["kind"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert!(
+        grids(&all[0]).iter().all(|g| g == "3"),
+        "the first level stays on the 3 × 3 grid"
+    );
+    assert!(
+        grids(&all[49]).contains(&"hex".to_string()),
+        "the last reaches the hexagon"
+    );
+}
+
+#[test]
+fn the_six_games_levels_are_the_same_every_time_and_differ_between_games_and_days() {
+    for game in [
+        "lone_tile",
+        "triples",
+        "missing_piece",
+        "what_comes_next",
+        "equation",
+        "trace",
+    ] {
+        let a = ok(&format!("{game}.level"), json!({"level": 20}));
+        assert_eq!(
+            a,
+            ok(&format!("{game}.level"), json!({"level": 20})),
+            "{game}"
+        );
+        assert_ne!(
+            a["puzzle"],
+            ok(&format!("{game}.level"), json!({"level": 21}))["puzzle"],
+            "{game}"
+        );
+        let d =
+            |day: u32, like: u32| ok(&format!("{game}.daily"), json!({"day": day, "like": like}));
+        assert_eq!(d(20_000, 20), d(20_000, 20), "{game}");
+        assert_ne!(d(20_000, 20)["puzzle"], d(20_001, 20)["puzzle"], "{game}");
+        assert!(
+            fails(&format!("{game}.daily"), json!({"day": 20_000})),
+            "{game}: no `like`"
+        );
+        assert!(
+            fails(&format!("{game}.daily"), json!({"like": 20})),
+            "{game}: no `day`"
+        );
     }
 }

@@ -49,6 +49,38 @@ fn mosaic_json(p: mosaic::Puzzle, par_s: u32) -> Value {
     json!({"size": p.size, "clues": p.clues, "solution": p.solution, "par_s": par_s})
 }
 
+fn slitherlink_json(p: slitherlink::Puzzle, par_s: u32) -> Value {
+    json!({"size": p.size, "clues": p.clues, "solution": p.solution, "par_s": par_s})
+}
+
+fn nurikabe_json(p: nurikabe::Puzzle, par_s: u32) -> Value {
+    json!({"size": p.size, "clues": p.clues, "solution": p.solution, "par_s": par_s})
+}
+
+fn fillomino_json(p: fillomino::Puzzle, par_s: u32) -> Value {
+    json!({"size": p.size, "givens": p.givens, "solution": p.solution, "par_s": par_s})
+}
+
+/// The answer of a `solve`: how many solutions there are (`count`, 2 for two or more), the first, and whether
+/// the search finished (it does for every puzzle the engine makes).
+fn solved_json<T: serde::Serialize>(found: &[T], done: bool) -> Value {
+    json!({"count": found.len(), "solution": found.first(), "done": done})
+}
+
+/// Solver steps a `solve` call may take.
+const SOLVE_NODES: usize = 200_000;
+
+/// A puzzle's numbers from the request: one per cell of a board of `n` × `n`, each null or 0 to `most`.
+fn clues_arg(args: &Value, n: usize, most: u8) -> Result<Vec<Option<u8>>, String> {
+    let clues: Vec<Option<u8>> = arg(args, "clues")?;
+    if clues.len() != n * n || clues.iter().flatten().any(|&v| v > most) {
+        return Err(format!(
+            "clues must be size × size, each null or 0 to {most}"
+        ));
+    }
+    Ok(clues)
+}
+
 /// A board side from the request, 1 to `most`.
 fn size_arg(args: &Value, most: usize) -> Result<usize, String> {
     let size: usize = arg(args, "size")?;
@@ -723,6 +755,86 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             ))
         }
         "mosaic.stars" => json!(mosaic::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "slitherlink.level" => {
+            let (p, par_s) = slitherlink::level(level_arg(args)?);
+            slitherlink_json(p, par_s)
+        }
+        "slitherlink.daily" => {
+            let (p, par_s) = slitherlink::daily(arg(args, "day")?, like_arg(args)?);
+            slitherlink_json(p, par_s)
+        }
+        "slitherlink.check" => {
+            let n = size_arg(args, 12)?;
+            let clues = clues_arg(args, n, 3)?;
+            let lines: Vec<usize> = arg(args, "lines")?;
+            if !lines.iter().all(|&e| slitherlink::on_board(n, e)) {
+                return Err("`lines` must be lines of the board".into());
+            }
+            json!(slitherlink::check(n, &clues, &lines))
+        }
+        "slitherlink.solve" => {
+            let n = size_arg(args, 12)?;
+            let (found, done) = slitherlink::solve(n, &clues_arg(args, n, 3)?, 2, SOLVE_NODES);
+            solved_json(&found, done)
+        }
+        "slitherlink.stars" => json!(slitherlink::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "nurikabe.level" => {
+            let (p, par_s) = nurikabe::level(level_arg(args)?);
+            nurikabe_json(p, par_s)
+        }
+        "nurikabe.daily" => {
+            let (p, par_s) = nurikabe::daily(arg(args, "day")?, like_arg(args)?);
+            nurikabe_json(p, par_s)
+        }
+        "nurikabe.check" => {
+            let n = size_arg(args, 12)?;
+            let clues = clues_arg(args, n, 99)?;
+            json!(nurikabe::check(
+                n,
+                &clues,
+                &cells_arg(args, "shaded", n * n)?
+            ))
+        }
+        "nurikabe.solve" => {
+            let n = size_arg(args, 12)?;
+            let (found, done) = nurikabe::solve(n, &clues_arg(args, n, 99)?, 2, SOLVE_NODES);
+            // each shading as the shaded cells
+            let shadings: Vec<Vec<usize>> = found
+                .iter()
+                .map(|v| (0..v.len()).filter(|&k| v[k] == 2).collect())
+                .collect();
+            solved_json(&shadings, done)
+        }
+        "nurikabe.stars" => json!(nurikabe::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "fillomino.level" => {
+            let (p, par_s) = fillomino::level(level_arg(args)?);
+            fillomino_json(p, par_s)
+        }
+        "fillomino.daily" => {
+            let (p, par_s) = fillomino::daily(arg(args, "day")?, like_arg(args)?);
+            fillomino_json(p, par_s)
+        }
+        "fillomino.check" => {
+            let n = size_arg(args, 12)?;
+            let top = fillomino::TOP as u8;
+            let givens = list_arg(args, "givens", n * n, top)?;
+            json!(fillomino::check(
+                n,
+                &givens,
+                &list_arg(args, "grid", n * n, top)?
+            ))
+        }
+        "fillomino.solve" => {
+            let n = size_arg(args, 12)?;
+            let (found, done) = fillomino::solve(
+                n,
+                &list_arg(args, "givens", n * n, fillomino::TOP as u8)?,
+                2,
+                SOLVE_NODES,
+            );
+            solved_json(&found, done)
+        }
+        "fillomino.stars" => json!(fillomino::stars(arg(args, "par_s")?, arg(args, "ms")?)),
         "unjam.level" => json!(unjam::level(level_arg(args)?)),
         "unjam.daily" => json!(unjam::daily(arg(args, "day")?, like_arg(args)?)),
         "unjam.range" => {

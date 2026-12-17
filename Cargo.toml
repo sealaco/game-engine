@@ -1,6 +1,6 @@
 [package]
 name = "game-engine"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 description = "The games' rules, shared by La Promo's server and student app and by Mossgrid"
 publish = false
@@ -19,12 +19,13 @@ pyo3 = { version = "0.30", features = ["abi3-py39"], optional = true }
 [features]
 # What a build holds. Everything is the default (the Python wheel and the full JavaScript build); a build
 # for one app names what it needs (`build-js.sh mossgrid`: `--no-default-features --features mossgrid`).
-# Four games are in every build (Arrow Escape, Light Toggle, Mirrors, Shape Fit): both apps play them by La
-# Promo's rules, and Mossgrid's `level` and `daily` for them are made from those rules.
+# Ten games are in every build (Arrow Escape, Light Toggle, Mirrors, Shape Fit, Lone Tile, Triples, Missing
+# Piece, What Comes Next, Equation, Trace): both apps play them by La Promo's rules, and Mossgrid's `level` and
+# `daily` for them are made from those rules.
 default = ["mossgrid", "promo"]
 # Mossgrid's own calls for its games (`level`, `daily`, `stars` and the moves its screens make: `tube_sort.pour`,
 # `light_up.check`…), and the games only Mossgrid has (Sudoku, Nut Sort, Block Fill, Kakuro, Dominoes,
-# Futoshiki, Skyscrapers, Hitori, Rectangles, Tents, Mosaic).
+# Futoshiki, Skyscrapers, Hitori, Rectangles, Tents, Mosaic, Slitherlink, Nurikabe, Fillomino).
 mossgrid = []
 # The contract's calls (CONTRACT.md: La Promo's rules) for every game, and the games only La Promo has.
 promo = []
