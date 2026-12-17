@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes a release: scripts/release.sh 0.2.0
-# Checks the tree is clean, sets the version (Cargo.toml + package.json), tests, builds the JS (the
+# Checks the tree is clean, sets the version (Cargo.toml + package.json), tests (the `fast-test` profile), builds the JS (the
 # Mossgrid build: `build-js.sh mossgrid`; the full one, for La Promo, is built by hand), packs
 # game-engine-<version>.tgz, commits "Release v<version>", tags it, pushes main and the tag,
 # and makes the GitHub release with the tgz attached (Mossgrid installs it with its
@@ -32,7 +32,7 @@ PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
 sed -i '0,/^version = ".*"/s//version = "'"$V"'"/' Cargo.toml
 npm pkg set version="$V" >/dev/null
 
-cargo test --release
+cargo test --profile fast-test
 ./build-js.sh mossgrid
 rm -f game-engine-*.tgz
 npm pack --silent >/dev/null

@@ -1187,3 +1187,163 @@ fn the_six_games_levels_are_the_same_every_time_and_differ_between_games_and_day
         );
     }
 }
+
+/// `trace.judge` is the rules' own verdict on a stroke so far (what `trace.move` judges a stroke by), for the screen to
+/// ask as the finger reaches each dot: from both ends unless the direction or a `back` twist says one.
+#[test]
+fn trace_judge_says_how_a_stroke_stands() {
+    let judge = |direction: &str, round: &Value, trail: &[Value]| -> String {
+        ok(
+            "trace.judge",
+            json!({"puzzle": {"direction": direction}, "round": round, "trail": trail}),
+        )
+        .as_str()
+        .unwrap()
+        .to_string()
+    };
+    let mut hazards_seen = 0;
+    for level in [1, 8, 20, 29, 36, 44, 50] {
+        let puzzle = ok("trace.level", json!({"level": level}))["puzzle"].clone();
+        let state = ok("trace.start", json!({"puzzle": puzzle}));
+        let round = ok("trace.view", json!({"puzzle": puzzle, "state": state}))["round"].clone();
+        let path = round["path"].as_array().unwrap().clone();
+        let (first, last) = (path[0].clone(), path[path.len() - 1].clone());
+        let mut back_path = path.clone();
+        back_path.reverse();
+        for direction in ["either", "order", "reverse"] {
+            let from = if round["back"] == true {
+                "reverse"
+            } else {
+                direction
+            };
+            let (first_ok, last_ok) = (from != "reverse", from != "order");
+            let want = |ok: bool| if ok { "done" } else { "start" };
+            assert_eq!(
+                judge(direction, &round, &path),
+                want(first_ok),
+                "level {level} {direction}: the path itself"
+            );
+            assert_eq!(
+                judge(direction, &round, &back_path),
+                want(last_ok),
+                "level {level} {direction}: the path backwards"
+            );
+            if first_ok {
+                // a stroke so far, the path and a dot too many, a line left out
+                assert_eq!(
+                    judge(direction, &round, &path[..2]),
+                    if path.len() > 2 { "lifted" } else { "done" },
+                    "level {level} {direction}"
+                );
+                let longer: Vec<Value> = path.iter().cloned().chain([first.clone()]).collect();
+                assert_eq!(
+                    judge(direction, &round, &longer),
+                    "extra",
+                    "level {level} {direction}"
+                );
+                assert_eq!(
+                    judge(direction, &round, &path[..1]),
+                    "lifted",
+                    "level {level} {direction}: a finger on the first dot"
+                );
+                if path.len() > 3
+                    && round["hazards"].as_array().unwrap().is_empty()
+                    && !path[2..].contains(&first)
+                {
+                    let jump = [first.clone(), path[2].clone()];
+                    let is_line = path.windows(2).any(|w| {
+                        (w[0] == jump[0] && w[1] == jump[1]) || (w[0] == jump[1] && w[1] == jump[0])
+                    });
+                    assert_eq!(
+                        judge(direction, &round, &jump),
+                        if is_line { "lifted" } else { "wrong" },
+                        "level {level} {direction}: a line skipped"
+                    );
+                }
+            }
+            // off the ends allowed: the second dot, which is neither end
+            if path.len() > 3
+                && path[1] != first
+                && path[1] != last
+                && !round["hazards"].as_array().unwrap().contains(&path[1])
+            {
+                assert_eq!(
+                    judge(direction, &round, &path[1..2]),
+                    "start",
+                    "level {level} {direction}"
+                );
+            }
+            for hazard in round["hazards"].as_array().unwrap() {
+                hazards_seen += 1;
+                assert_eq!(
+                    judge(direction, &round, std::slice::from_ref(hazard)),
+                    "hazard",
+                    "level {level} {direction}"
+                );
+                assert_eq!(
+                    judge(
+                        direction,
+                        &round,
+                        &[
+                            if first_ok {
+                                first.clone()
+                            } else {
+                                last.clone()
+                            },
+                            hazard.clone()
+                        ]
+                    ),
+                    "hazard",
+                    "level {level} {direction}"
+                );
+            }
+        }
+        assert_eq!(
+            judge("either", &round, &[]),
+            "lifted",
+            "level {level}: no dot yet"
+        );
+    }
+    assert!(hazards_seen > 0, "a level with coal was tried");
+    // the same verdict as the run's own `move`: a stroke lifted early is a miss with that reason
+    let puzzle = ok("trace.level", json!({"level": 1}))["puzzle"].clone();
+    let state = ok("trace.start", json!({"puzzle": puzzle}));
+    let round = ok("trace.view", json!({"puzzle": puzzle, "state": state}))["round"].clone();
+    let partial = round["path"].as_array().unwrap()[..2].to_vec();
+    let before = 250 + number(&round["show_ms"]) as i64;
+    let miss = ok(
+        "trace.move",
+        json!({"puzzle": puzzle, "state": state, "move": {"round": 0, "try": 0, "trail": partial}, "elapsed_ms": before}),
+    );
+    assert_eq!(miss["answer"]["why"], judge("either", &round, &partial));
+    // a round that isn't a path of its grid, a direction nobody knows
+    assert!(fails(
+        "trace.judge",
+        json!({"puzzle": {"direction": "either"}, "round": {}, "trail": []})
+    ));
+    assert!(fails(
+        "trace.judge",
+        json!({"puzzle": {"direction": "sideways"}, "round": round, "trail": []})
+    ));
+    let mut off = round.clone();
+    off["path"] = json!([0, 99]);
+    assert!(fails(
+        "trace.judge",
+        json!({"puzzle": {}, "round": off, "trail": []})
+    ));
+    // the whole puzzle may be sent, or none (`either`)
+    assert_eq!(
+        ok(
+            "trace.judge",
+            json!({"puzzle": puzzle, "round": round, "trail": round["path"]})
+        ),
+        "done"
+    );
+    assert_eq!(
+        ok(
+            "trace.judge",
+            json!({"round": round, "trail": round["path"]})
+        ),
+        "done"
+    );
+}

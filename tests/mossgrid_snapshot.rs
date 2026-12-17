@@ -146,6 +146,7 @@ fn plan(r: &mut Rec) {
     // 0.5.0
     levelled_games(r);
     new_logic(r);
+    trace_judge(r);
 }
 
 fn tube_sort(r: &mut Rec) {
@@ -1099,4 +1100,50 @@ fn new_logic(r: &mut Rec) {
         r.ask(&format!("{game}.check"), json!({"size": 3}));
         r.ask(&format!("{game}.solve"), json!({"size": 99}));
     }
+}
+
+/// `trace.judge`: strokes on a few levels' paths, from either end, partial, with a hazard, off the path.
+fn trace_judge(r: &mut Rec) {
+    for level in [1u32, 20, 40, 50] {
+        let lv = r.ask("trace.level", json!({"level": level}));
+        let puzzle = json!({"direction": lv["puzzle"]["direction"]});
+        let state = r.ask("trace.start", json!({"puzzle": lv["puzzle"]}));
+        let served = r.ask(
+            "trace.view",
+            json!({"puzzle": lv["puzzle"], "state": state}),
+        )["round"]
+            .clone();
+        let path = served["path"].as_array().unwrap().clone();
+        let mut back = path.clone();
+        back.reverse();
+        let hazard = served["hazards"].as_array().unwrap().first().cloned();
+        let mut strokes = vec![
+            path.clone(),
+            back,
+            path[..2].to_vec(),
+            vec![path[1].clone()],
+            vec![path[0].clone(), path[path.len() - 1].clone()],
+            path.iter().cloned().chain([path[0].clone()]).collect(),
+            vec![],
+        ];
+        strokes.extend(hazard.map(|h| vec![path[0].clone(), h]));
+        for trail in strokes {
+            r.ask(
+                "trace.judge",
+                json!({"puzzle": puzzle, "round": served, "trail": trail}),
+            );
+        }
+        r.ask(
+            "trace.judge",
+            json!({"puzzle": {"direction": "order"}, "round": served, "trail": path}),
+        );
+        r.ask(
+            "trace.judge",
+            json!({"puzzle": {"direction": "reverse"}, "round": served, "trail": path}),
+        );
+    }
+    r.ask(
+        "trace.judge",
+        json!({"puzzle": {"direction": "sideways"}, "round": {}, "trail": []}),
+    );
 }

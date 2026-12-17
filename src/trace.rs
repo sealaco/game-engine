@@ -737,6 +737,14 @@ pub fn judge(direction: &str, r: &Round, trail: &[usize]) -> &'static str {
     "lifted"
 }
 
+/// Whether a round is a path of its grid: a known grid, two dots at least, every dot (and coal) on it.
+pub fn round_fits(r: &Round) -> bool {
+    ["3", "4", "5", "hex"].contains(&r.kind.as_str()) && {
+        let dots = dot_count(&r.kind);
+        r.path.len() >= 2 && r.path.iter().chain(&r.hazards).all(|&d| d < dots)
+    }
+}
+
 pub struct Trace;
 
 impl Game for Trace {
@@ -773,15 +781,12 @@ impl Game for Trace {
     }
 
     fn fits(p: &Puzzle, state: Option<&State>) -> bool {
-        let sound = |r: &Round| {
-            ["3", "4", "5", "hex"].contains(&r.kind.as_str()) && {
-                let dots = dot_count(&r.kind);
-                r.path.len() >= 2 && r.path.iter().chain(&r.hazards).all(|&d| d < dots)
-            }
-        };
         !p.rounds.is_empty()
             && ["either", "order", "reverse"].contains(&p.direction.as_str())
-            && p.rounds.iter().chain(p.spares.iter().flatten()).all(sound)
+            && p.rounds
+                .iter()
+                .chain(p.spares.iter().flatten())
+                .all(round_fits)
             && state.is_none_or(|s| s.at < p.rounds.len() || s.finished)
     }
 

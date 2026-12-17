@@ -835,6 +835,20 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             solved_json(&found, done)
         }
         "fillomino.stars" => json!(fillomino::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "trace.judge" => {
+            // How a stroke so far stands, by the rules `trace.move` judges it by: the round as `view` serves it,
+            // the dots the finger passed, and the direction of the puzzle (which may be sent without its rounds).
+            let round: trace::Round = arg(args, "round")?;
+            let trail: Vec<usize> = arg(args, "trail")?;
+            let direction = args["puzzle"]["direction"].as_str().unwrap_or("either");
+            if !trace::round_fits(&round) || trail.len() > 200 {
+                return Err("round must be a path of its grid, trail at most 200 dots".into());
+            }
+            if !["either", "order", "reverse"].contains(&direction) {
+                return Err("direction is either, order or reverse".into());
+            }
+            json!(trace::judge(direction, &round, &trail))
+        }
         "unjam.level" => json!(unjam::level(level_arg(args)?)),
         "unjam.daily" => json!(unjam::daily(arg(args, "day")?, like_arg(args)?)),
         "unjam.range" => {

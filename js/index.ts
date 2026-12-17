@@ -1033,6 +1033,16 @@ export const trace = {
   daily: (day: number, like: number) => call<TraceLevel>('trace.daily', { day, like }),
   /** 3 stars for a clear with no life lost (`result.lost`), a star off for each, one at the least. */
   stars: (lost: number) => call<Stars>('trace.stars', { lost }),
+  /**
+   * How a stroke stands as the finger reaches each dot, by the very rules `lapromo.trace.move` judges it by: `round` is
+   * the path as `lapromo.trace.view` serves it (it holds `path`, `hazards` and `back`), `trail` the dots passed, in order,
+   * and the direction comes from the puzzle (a `{ direction }` will do). `done` (every line drawn once, from an end
+   * allowed: both ends, or the first only for `order`, the last only for `reverse` or a `back` path), `hazard` (a red
+   * dot), `start` (off the ends allowed), `wrong` (along no line left), `lifted` (lines left: a stroke so far) or
+   * `extra` (dots after the last line).
+   */
+  judge: (puzzle: Pick<TracePuzzle, 'direction'>, round: TraceRound, trail: number[]) =>
+    call<'done' | 'hazard' | 'start' | 'wrong' | 'lifted' | 'extra'>('trace.judge', { puzzle: { direction: puzzle.direction }, round, trail }),
 }
 
 /** What `solve` says of a board: how many solutions it has (2 for two or more), the first, and whether the search finished. */
