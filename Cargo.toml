@@ -1,6 +1,6 @@
 [package]
 name = "game-engine"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 description = "The games' rules, shared by La Promo's server and student app and by Mossgrid"
 publish = false
