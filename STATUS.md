@@ -8,18 +8,18 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | --- | --- | --- | --- | --- | --- | --- |
 | a_day_as | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | anagram_rush | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| arrow_escape | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
+| arrow_escape | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | bac_sprint | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | ballpark | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
-| beirut_traffic (`unjam.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| beirut_traffic (`unjam.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | block_fill | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| brick_jam | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| brick_jam | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | bridges | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
-| cage_maths | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| cage_maths | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | chimp_test | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| code_breaker | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| code_breaker | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | color_clash | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| crowns (`seeds.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| crowns (`seeds.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | daily_quiz | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | dominoes | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | emoji_says | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
@@ -41,14 +41,14 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | lebanon_guessr | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | letter_cross | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | liftoff | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| light_toggle | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
-| light_up | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| light_toggle | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| light_up | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | link_chain | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | lone_tile | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| make_24 | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| make_24 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | math_sprint | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| mini_golf | puzzle/word | ✓ | ✓ | ✓ | part | ✓ |
-| mirrors | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
+| mini_golf | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| mirrors | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | missing_piece | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | mosaic | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | n_back | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
@@ -59,27 +59,27 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | odd_one_out | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | one_to_25 | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | pin_it | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
-| pipe_pairs | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
-| pixel_art (`nonogram.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| pipe_pairs | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| pixel_art (`nonogram.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | rectangles | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| safe_sweep | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
-| shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✗ |
+| safe_sweep | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | signal | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | skyscrapers | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | sound_guess | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | spot_difference | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
-| sprint_2048 | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| sprint_2048 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | sudoku | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
-| sun_moon (`half_half.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| sun_moon (`half_half.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | tents | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | this_or_that | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | trace | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| trail | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| trail | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | triples | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| tube_sort | puzzle/word | ✓ | ✓ | ✓ | part | ✓ |
+| tube_sort | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | two_truths | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | waffle | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
-| waterworks | puzzle/word | ✓ | ✓ | ✓ | ✗ | ✓ |
+| waterworks | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | what_comes_next | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | word_of_the_day | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | word_search | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
@@ -139,6 +139,26 @@ numbers). **Stays with the caller**: what La Promo's Python does that is not the
 | groups (Study Groups) | step, `hint` (`topic`, `word`, `herring`), `hints`, `issues` | the day: `{puzzle_id, groups: [{name, level, words, tiles, fact, kind}], tiles, red_herrings, theme, theme2, wanted_theme}` (without `tiles` the engine shuffles the words by the seed) | `mistakes_allowed`, `one_away`, `repeat_free`, `level_colours`, `show_facts` | which puzzle plays on which day (tags, themes by track, pins, the edition), when hints unlock (`hints_after_s`), points | `groups_play`: 30 games, 353 moves, 60 hints, `hints` at every step, 40 days checked by `issues` |
 | guess_major | step, `hint` (`day`, `famous`, `job`, `letter`), `hints`, `issues` | the day: `{mystery, majors: [{slug, name, faculty, years, math, main_place, other_places, creativity, people}], rule, theme, ready, fits, picked}` | `tries`, `clue_*` (which boxes show and how close is orange), `disc_subjects`, `disc_jobs`, `hints` (the keys on, for `issues`) | which major plays on which day, from which try hints unlock (`try` says which), points (`result.rows` has each row's greens and oranges) | `guess_major_play`: 20 games, 136 moves, 18 hints, `hints` at every step, 40 days checked by `issues` |
 | word_of_the_day (Mystery Word) | step, `hint` (`topic`, `emoji`, `riddle`, `place_letter`, `clear_keyboard`, in order), `hints`, `issues` | the day `{word, length, max_tries, topic, emoji, riddle, ready, picked}` plus `valid` (the dictionary of that length) and `extra` (the bank's words), both kept in the puzzle | `keep_green`, `show_yellow` | which word plays on which day, from which try hints unlock, points | `word_of_the_day_play`: 40 games, 279 moves, 61 hints, `hints` at every step (in order), 40 days checked by `issues`, the dictionaries |
+| tube_sort | step (a level's pours, `solve`) | – | – (La Promo's content as it is) | points (a level's share less the seconds past `fast_s`), the clock; `view` and `result` carry each level's `ms`, never points; Mossgrid's `tube_sort.solve {tubes, budget}` stays | `tube_sort_play`: 18 days, 132 moves, the solver (pours and positions) on every level |
+| light_up | submit, `timing` (250 ms a cell), `issues`, `solve` | – | – | points, `par_s`; `check` also gives Mossgrid's marks (`lit`, `clashes`, `over`) | `light_up_play`: 25 boards (one a plain fallback), 600 answers, 24 solves |
+| trail | submit, `hint` (`next_step`, `show_turn`, `check_line`), `hints`, `timing` (150 ms a cell), `issues`, `solve` | – (`settings`: a weekday's row `{size, nums, walls, fast_s}`) | – | which row plays on which day, points, hint cost, `hints_after_s` and `hints_max`; a puzzle that isn't unique doesn't `make` | `trail_play`: 21 puzzles, 360 lines, 440 hints asked (60 given), the solver |
+| safe_sweep | step (`open`, `chord`), `issues` | – | `time_limit_s`, `lives`, `chording` | points, `par_s`, the screen's switches | `safe_sweep_play`: 20 games, 316 moves (floods, chords, lives, the clock) |
+| mini_golf | step (a shot: its roll is `pause_ms`), `solve` (the ace, from the hole alone) | – | – (La Promo's content as it is) | points ladder, the clock; the view and `result` say `outcome`, never `score`; Mossgrid's `mini_golf.make {seed, many}` stays (`settings` tells the contract's) | `mini_golf_play`: 14 holes, 86 shots, the ace found for each |
+| cage_maths | submit, `hint` (`fill_cell`, again and again), `hints`, `timing` (400 ms a cell), `issues`, `solve` | – | – | points, hint cost, `hints_max`; `check` reads the hint-filled cells from `state` | `cage_maths_play`: 20 grids, 900 answers (45 on each, with hints locked), 120 hints asked (92 given), the solver |
+| code_breaker | step (`guess`), `hints` (no hints: it says the `try`) | – | `time_limit_s` | points; the screen's `look` (`reveal` has the code only) | `code_breaker_play`: 20 codes, 175 guesses, the try |
+| make_24 | step (`answer`, `skip`, `next`), `hint` (`first_step`, `last_number`, `show_answer`), `hints`, `issues`, `solve` | – (`settings.target` and `promo_year`: the day's target; `ramp` the difficulties by place) | `ops`, `fractions`, `skips_max` | the target by weekday, points and the quick bonus (`result.done` has each puzzle's `ms`), hint cost; `reveal` is null, as La Promo's; a wrong answer's refusal carries `error.state` | `make_24_play`: 20 days, 530 steps (104 hints), every set solved, 20 days checked by `issues` |
+| pipe_pairs | step (a board's paths) | – | – | points | `pipe_pairs_play`: 18 days, 109 moves |
+| sprint_2048 | step (`dir`, `undo`, `stop`) | – | `time_limit_s` | points, `par_s`; the new tiles are **Python's own draws** (`src/pyrandom.rs`), so `make` is La Promo's day for the same seed | `sprint_2048_play`: 16 games, 337 moves, 16 days made from a seed and compared whole |
+| waterworks | submit with a tap log (`taps`, `since_ms`), `hint` (`turn_tile`, again and again), `hints`, `timing` (150 ms a tile), `solve` | – (`settings`: a weekday's row `{size, fast_s}`) | – | which row plays on which day, points, hint cost; the board is the log's: `answers` are not read | `waterworks_play`: 18 boards, 528 logs (284 no proof: `no_log` or `clock`), 90 hints asked (23 given) |
+| beirut_traffic (`unjam.rs`) | submit (the log in `answers`, `state` `{log, carried}`), `timing` (600 ms a move), `issues`, `solve` | – | `undo`, `show_optimal`, `difficulty` | points, `par_s`; Mossgrid's `unjam.*` stay | `beirut_traffic_play`: 14 boards, 560 logs (undo, reset, carried moves), the fewest slides on every board |
+| pixel_art (`nonogram.rs`) | step (a stroke, `give_up`), `timing` (150 ms a filled square), `solve` (line logic) | `{icons: {"5": [{name, rows}], …}, palette, avoid}` for `source: "icons"` | `show_mistakes`, `lives`, `auto_cross` | points, par, `penalty_s` | `pixel_art_play`: 18 pictures, 226 strokes |
+| crowns (`seeds.rs`) | submit with a tap log, `hint` (`plant_cedar`, `check_cedars`, `show_colour`), `hints`, `timing` (250 ms a cell), `issues`, `solve` | – (`settings`: a weekday's row `{size, shape, given, fast_s}`, `auto_mark`, `clash_cost`, `clash_max`) | `clash_cap` | which row and auto-mark plays on which day, points, the auto-mark's cost, hint cost; Mossgrid's `seeds.*` stay | `crowns_play`: 16 maps, 720 answers (570 no proof: `no_log`, `clock` or `board`), 128 hints asked (27 given) |
+| sun_moon (`half_half.rs`) | submit with a tap log, `hint` (`fill_cell`, `show_mistake`, `next_step`), `hints`, `timing` (250 ms a free cell), `issues`, `solve` | `{theme}`: the day's theme (La Promo's Sun & Moon when left out) | `break_cap` | which row and theme plays on which day, points, hint cost; `issues` takes `content: {default_theme_id, theme}`; Mossgrid's `half_half.*` stay | `sun_moon_play`: 14 puzzles, 630 answers (450 no proof), 98 hints asked (23 given), 28 issue cases |
+| brick_jam | step (`to`, `out`), `timing` (400 ms a move), `issues`, `solve` | – | `time_limit_s`, `bricks_asked`, `extra_moves` | points, `par_s`; the engine's own builder (it has no `gates` count: one or two a colour) | `brick_jam_play`: 16 boards (ice, stacks, arrows, frozen gates), 627 moves |
+| arrow_escape | step (`tap`), `timing` (300 ms an arrow), `issues`, `solve` | – | `time_limit_s` | points, `par_s`; **La Promo's rules** (see the notes) | `arrow_escape_play`: 20 boards, 564 taps, the clearing order of every board |
+| light_toggle | step (`tap`, `undo`, `restart`), `issues`, `solve` | – | `time_limit_s` | points, `par` clock numbers; **La Promo's rules** | `light_toggle_play`: 20 boards, 448 moves, the fewest taps of every board |
+| mirrors | step (`turn`), `timing` (400 ms a mirror on the path), `issues` | – | `time_limit_s` | points, `par_s`; **La Promo's rules** | `mirrors_play`: 20 boards, 214 taps |
+| shape_fit | step (`place`, `lift`), `timing` (1.5 s a piece) | – | `time_limit_s` | points, `par_s`; **La Promo's rules** | `shape_fit_play`: 20 shapes, 319 moves |
 
 Not ported, on purpose: anything that needs a database, a date or the days around it, and points. Liftoff folds accents the way
 NFKD does for Latin letters (Latin-1, Extended-A/B/Additional, ligatures, full-width forms); other compatibility characters
@@ -173,3 +193,17 @@ Notes on the seventeen quiz and content games:
 - **`timing`** is `fast_play` only (no `min_time_ms` floor in these games): Quick-Fire's right answers under 500 ms, Spot the Difference's three finds under 150 ms after the last.
 - **Not offered:** `addressed` (a photo's or a sound's address is the caller's; the views carry `path`, `host` and `url` as the content has them), `day_summary`, `public_settings`, `day_rules`, `preview`.
 - **The JavaScript build** (`build-js.sh`, wasm2js) needed two things for these games, both in the repo now: a pre-step that lowers the bulk memory operations (`wasm-opt --llvm-memory-copy-fill-lowering`), because wasm2js of binaryen 132 stops on an assertion when its optimizer turns a `memory.copy` of a few constant bytes (here a `String` made from the 8-byte literal `"question"`) into an unaligned load and store (fixed in binaryen's main, #9406, not yet on npm); and serde_json's `float_roundtrip`, because without it a number of 16 digits or more is read one step off in about 1 in 20 cases in wasm2js (taps, coordinates and `zero_at` are such numbers; Python reads them to the nearest double). The wasm has no `i64.trunc*` or `f64.nearest`: floats become whole numbers with `as i32` or by reading their bits (`quiz::tenths`, Ballpark's share), the rest of the rounding is exact integer arithmetic (`i128`).
+
+Notes on the twenty games that were in the engine only in Mossgrid's shape (batch 5a):
+- **Names.** The contract's calls are under La Promo's keys: `beirut_traffic` (rules in `unjam.rs`), `pixel_art` (`nonogram.rs`), `crowns` (`seeds.rs`), `sun_moon` (`half_half.rs`); the other sixteen use the key Mossgrid uses. Mossgrid's calls are untouched: where one has a contract name too (`tube_sort.solve`, `light_up.check`, `mini_golf.make`, `make_24.solve`/`check`, `waterworks.check`/`hint`, `cage_maths.check`, `light_toggle.solve`, `mirrors.solve`, `shape_fit.check`), the contract's form is the one that carries `puzzle` (`make`: `settings`). `tests/mossgrid_snapshot.rs` replays 5,488 recorded Mossgrid calls (all 32 games: `level` 1 to 50, `daily` for 30 days, `stars` and each game's own moves, on boards from those levels) and wants every answer byte for byte; the same suite ran before and after.
+- **Content and settings.** The puzzle is La Promo's `generate` content with the same keys and shapes (`vehicles` `[across, length, line]`, `givens` with nulls and `signs` `[a, b, "=" | "x"]`, `arrows` a direction a cell…), plus the numbers the rules need (the table's "Puzzle adds"). A weekday's row (Trail, Waterworks, Cedars, Half & Half, Make 24's target) is the `settings` the caller picks: which row plays on which day stays with the caller. `make` draws with the engine's own random numbers, like every game before; **2048 Sprint is the exception** (its tiles are drawn while it is played: `src/pyrandom.rs` is SHA-256 and Python's Mersenne Twister, and `make` gives the very day Python makes). A puzzle La Promo refuses to keep (Trail's with more than one solution, a Mirrors board that never came, a shape that never came) is an `error` from `make`.
+- **Tap logs.** Waterworks, Cedars and Half & Half read `check {answers, taps, since_ms, state}` as La Promo's `take_moves` and `check_moves` do (`CONTRACT.md`); the answer carries `bad_log`, the clashes or breaks and the `state` to keep. Beirut Traffic's log is its answer (a list of strings), its `state` `{log, carried}`. For the other submit games the state is `{answers}` and `result` reads it as `check` does; Cage Maths, Cedars and Half & Half also read the hints given from `state` (a hint-filled cell is locked and counts neither right nor wrong).
+- **Points never.** Dropped with the points: `points`, `total`, `quick` (Make 24; `result.done` has the times), `score` (Mini Golf's; 2048's `score` is the merge points, a fact, and stays), `look` (Code Breaker's reveal). The hooks' words are La Promo's: `timing` is `min_time_ms` (no game here has a `fast_play`), `issues` the `content_issues` (the ones that need a bank or other days are not read: Half & Half's theme comes beside the puzzle, as the table says), `hints` the hint list (Code Breaker has none: its `hints` is the `try` alone), and no game here has `waits` or `copy`.
+- **Not offered.** `solve` where La Promo has no solver and the engine none to match (Safe Sweep, Code Breaker, Pipe Pairs, 2048 Sprint, Mirrors, Shape Fit); `reveal` is `null` where La Promo's is (Make 24); the screen settings (`show_clashes`, `pencil`, `tap_order`, `look`, `flag_button`…), the points' numbers and the clock of the whole game where no rule reads it.
+- **Brick Jam's** rules were already shared (`brick_jam_cases.json`): the contract wraps them in La Promo's content (a gate's `side` 0 up, 1 right, 2 down, 3 left, `span`, `opens`; an ice block's `melts`; a brick's `under` and `axis`). Only the builder is the engine's own: it takes `colours`, `arrows`, `frozen_gates`, `ice_blocks`, `stacks` and `extra_moves`, not `gates` (it gives each colour one or two).
+- **The four built twice** (Arrow Escape, Light Toggle, Mirrors, Shape Fit): the contract follows **La Promo's Python exactly**; Mossgrid's calls keep their own behaviour (`arrow_escape::contract`, `light_toggle::contract`, `mirrors::contract`, `shape_fit::contract` beside the Mossgrid code). Where they differ, for the user to decide whether Mossgrid moves to La Promo's rules:
+  - *Arrow Escape.* La Promo: a square `size`; `arrows` a direction a cell (0 up, 1 right, 2 down, 3 left, -1 none); `fill` of the cells, rounded half up from the decimal as written; arrows turned towards others until at most `max_free_start` can be tapped (`fallback` when no try got there); a tap on a cell with no arrow is refused, a blocked arrow is a `mistake` (La Promo's points take 50 off each); `order` clears the board. Mossgrid: `rows × cols`; arrows `{cell, dir: "up" | "down" | "left" | "right"}`; arrows pointing at the nearer edge are avoided instead of thinned, with no cap on those free at the start; `tap` of an empty cell is an error and blocked taps aren't counted; its par is 1.2 × the arrows.
+  - *Light Toggle.* La Promo: sizes 3 to 7; `lights` 0/1; a board lit by `taps` distinct taps (at most the cells less one) in 60 tries, a par of 3 or more (the highest kept as `fallback`); the fewest taps when several tie are the lowest set (`(count, bits)` smallest); `{type: "undo"}` and `{type: "restart"}` and a `trail` of the last 50 taps, every tap counted. Mossgrid: sizes up to 11, `bool` lights, 200 deals, the first of the fewest in mixing order (the same count, maybe other cells), no undo or restart in the engine (the app keeps them).
+  - *Mirrors.* La Promo: the laser a cell and `dir` 0 to 3 (up, right, down, left), a tilt 0 "/" or 1 "\"; the beam's way is laid from a laser on a random edge cell (not a corner) turning on `turns` mirrors, and may cross itself but never on a mirror; the targets sit after the first bend (one on the last straight); the start has at least `max(2, (turns + 1) / 2)` path mirrors turned wrong and lights no target; walls and decoys off the path; no par (La Promo's points come from the time). Mossgrid: `laser {cell, dir: "up" | …}`, a path may cross itself only the other way, boards with a `par` (the fewest turns from the start, found by following the beam) and a solver (`beam`, `solve`); the engine here has no solver for La Promo's board (the `solution` is in the puzzle).
+  - *Shape Fit.* La Promo: `shape` is a 0/1 mask of the `rows × cols` box; the pieces are grown one beside another in a square of side `max(4, ceil(sqrt(6 × pieces)))` and the shape may have no hole; a placing is `{place, turns, at}` where `at` is the corner of the turned piece's box, a piece that leaves the shape or lies on another is refused (`no_fit`), `{lift}` takes one back, and the game is won when every piece is down; the `solution` holds each piece's `turns` back to the cut and its `at`. Mossgrid: `shape` is the sorted list of its cells; a `Spot {turns, cell}`; `place` answers null for a piece that doesn't fit; a solve is `check`'s exact fill of the shape.
+  - *Scoring facts* differ with the rules: La Promo's results carry `mistakes` (Arrow Escape), `taps` and `par` (Light Toggle), `taps` and `lit` (Mirrors) and `covered` of the `area` (Shape Fit); Mossgrid's calls carry none of them.

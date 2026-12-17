@@ -21,7 +21,13 @@ wrong argument, a puzzle that doesn't hold together) is `{"error": "…"}`.
 | `<game>.hint {puzzle, state, key, …}` | Where a game has hints: `{state, hint}` with the hint recorded in the state, or `{error}`. What a hint costs, when it unlocks and how many are allowed stay the caller's. | `give_hint` |
 
 A game offers the calls its La Promo version has (a call a game doesn't offer is "no function").
-Mossgrid's conveniences stay beside them: `level`, `daily`, `stars`. A game may add a call of its own
+Mossgrid's conveniences stay beside them: `level`, `daily`, `stars`. **The call names are La Promo's game keys**
+(`pixel_art.make`, `crowns.move`, `sun_moon.view`, `beirut_traffic.check`); the four games Mossgrid names otherwise
+(`nonogram`, `seeds`, `half_half`, `unjam`) keep their own names for Mossgrid's calls. Where a game keeps Mossgrid's own
+call under a name the contract uses too (`mini_golf.make {seed, many}`, `light_up.check {size, cells, bulbs}`,
+`tube_sort.solve {tubes, budget}`, `waterworks.hint {…}`, `make_24.check {answer, numbers…}`…), the contract's form is told
+apart by what it carries: `make` has `settings`, the others have `puzzle`; Mossgrid's answers never change
+(`tests/mossgrid_snapshot.rs` holds their snapshot). A game may add a call of its own
 where its La Promo version needs one the table doesn't name (`liftoff.ask`, the question for the
 AI judge; `link_chain.problems`, why a chain can't play): `STATUS.md` says which. The hooks every game may
 have beside play (`timing`, `hints`, `waits`, `copy`, `issues`) are under "Beyond play" below.
@@ -42,7 +48,8 @@ have beside play (`timing`, `hints`, `waits`, `copy`, `issues`) are under "Beyon
 - **The caller's own keys.** The state is the engine's; a caller that keeps points or hints beside
   it merges the answer's `state` over its own keys. A state or puzzle that doesn't fit (a number
   out of range, a list of the wrong length) is a malformed call.
-- **Refusals** carry La Promo's codes (`game_finished`, `invalid_move`, `too_early`, …).
+- **Refusals** carry La Promo's codes (`game_finished`, `invalid_move`, `too_early`, …). A refusal after which La Promo
+  still keeps a state (Make 24 counts a wrong answer) carries it as `error.state`: the caller keeps it.
 - **Points never.** The answer and the facts carry what points are computed from (the times of
   answers, rights and wrongs, streaks), not points. Where La Promo ends a game by its points (Flip
   Arrows at 1,000), the engine's `finished` doesn't know: the caller ends it.
@@ -52,7 +59,9 @@ have beside play (`timing`, `hints`, `waits`, `copy`, `issues`) are under "Beyon
   Python.
 - **Randomness is the seed's.** The same seed and settings make the same puzzle. The engine has its
   own random numbers: a board from a seed differs from La Promo's, the rules on the same board
-  don't.
+  don't. (One game draws as Python draws: 2048 Sprint's new tiles, made while it is played from the
+  day's seed, so a recorded game replays tile for tile and `make` gives the very day Python makes:
+  `src/pyrandom.rs`.)
 
 ## Beyond play
 La Promo's `DailyGame` has hooks beyond playing a game, which La Promo's server and app and Mossgrid read
@@ -68,11 +77,17 @@ them (refuse, flag, charge, show) stays the caller's.
 | `<game>.copy {puzzle, seed}` | One player's own copy of the day's puzzle: its items in an order of their own, every index that points into them moved with it (the same seed, the same copy). The copy plays like the day. (Quick-Fire's copy also draws a player's own questions when the day is `own`, and keeps each question's `orig` and `perm` to write a pick back in the day's order.) | `play_copy` |
 | `<game>.issues {puzzle, …}` | What is wrong with a day's puzzle now: a list of `{code, level, message, field}`, `level` `bad` (build the day again), `warn` or `info`. A game that compares the day with something that changes (a bank) takes it beside the puzzle (`content`): its row in `STATUS.md` says what. | `content_issues` |
 
-`check {puzzle, answers, taps?}` of a submit game with a tap log (a logic puzzle's `{t_ms, cell, value}`
-taps, sent with its saves and submit) reads it as La Promo's `take_moves` and `check_moves` do: `taps` is
-that log (and `since_ms` the time since the start on the server's clock); the answer carries what the
-score reads from it (the clashes, and `bad_log` when the log is missing or doesn't account for the
-answers). None of the speed and memory games has one.
+`check {puzzle, answers, taps?, since_ms?, state?}` of a submit game with a tap log (a logic puzzle's `{t_ms, cell, value}`
+taps, sent with its saves and submit: Waterworks, Cedars `crowns`, Half & Half `sun_moon`) reads it as La Promo's `take_moves` and
+`check_moves` do: `taps` is that log (a list, or left out: no log, `bad_log: "no_log"`), `since_ms` the time since the start on the
+server's clock (left out: the clock isn't known and no tap is past it) and `state` the hints given and the logs read before
+(`{hints: [{key, hint, at_ms}], clashes, …}`, as the answer's `state` gave it last time); the answer carries what the score reads
+from it (the clashes or breaks, `auto_used`, and `bad_log`: `no_log`, `clock` (a time past `since_ms` or going back) or `board`
+(the log leaves out a cell the answers fill in): a log that is no proof is charged at the most, never refused) and the `state`
+after the log, for `result` and the next save. Waterworks' board is the log's: its `answers` are not read. Beirut Traffic has no tap
+log: its answers are a log of slides (a list of strings), and the `state` `{log, carried}` keeps the moves of a log that was
+started over. A hint call records the clock it came at (`elapsed_ms`) with the hint (`at_ms`): a cell it fills or plants counts
+in a log from then. None of the speed and memory games has a tap log.
 
 Not in the engine, on purpose: points and the CRM's tools for them (`preview`, `fit_points`, `best`, the
 settings' `issues`), what a game shows of itself (`day_summary`, `public_settings`, `day_rules`), a

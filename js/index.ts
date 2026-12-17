@@ -3006,3 +3006,516 @@ export const wordOfTheDay = {
   /** `content: {words, used}`: the bank now and the words other days play within the year (their day as text). */
   ...issuesCall<MysteryWordPuzzle>('word_of_the_day'),
 }
+
+// ---------------------------------------------------------------- La Promo's own games (CONTRACT.md), by La Promo's key
+// Each has the contract's calls under La Promo's key (`crowns` is Mossgrid's `seeds`, `pixel_art` its `nonogram`, `sun_moon` its
+// `half_half`, `beirut_traffic` its `unjam`); Mossgrid's own calls stay in the objects above. Where a settings object is left
+// out a game takes La Promo's defaults. `Rec` answers are La Promo's own views, answers and facts, as STATUS.md lists them.
+
+/** A logic puzzle's tap log: `{t_ms, cell, value}` (Waterworks: `{t_ms, cell}`). */
+export interface Tap {
+  t_ms: number
+  cell: number
+  value?: number
+}
+
+function submitCalls<Puzzle, State>(game: string) {
+  return {
+    start: (puzzle: Puzzle) => call<State>(`${game}.start`, { puzzle }),
+    view: (puzzle: Puzzle, state: State) => call<Rec>(`${game}.view`, { puzzle, state }),
+    /** The answers handed in, marked (`valid`, `solved`, the facts the score reads). With a tap log (`taps`, `since_ms` the time since the start on the server's clock; `state`: the hints and the logs read before) it is read as La Promo's `take_moves` and `check_moves` read it, and the answer carries the `state` after it. */
+    check: (puzzle: Puzzle, answers: unknown, extra: { taps?: Tap[]; since_ms?: number; state?: State } = {}) =>
+      call<Rec & { solved: boolean; state?: State }>(`${game}.check`, { puzzle, answers, ...extra }),
+    result: (puzzle: Puzzle, state: State) => call<Rec>(`${game}.result`, { puzzle, state }),
+    reveal: (puzzle: Puzzle, state: State) => call<Rec | null>(`${game}.reveal`, { puzzle, state }),
+  }
+}
+
+function solveCall<Puzzle>(game: string) {
+  return { solve: (puzzle: Puzzle) => call<Rec>(`${game}.solve`, { puzzle }) }
+}
+
+export interface TubeSortPuzzle {
+  levels: { colors: number; fast_s: number; tubes: number[][]; solution: [number, number][] }[]
+}
+export interface TubeSortState {
+  level: number
+  since_ms: number
+  done: { level: number; ms: number }[]
+  finished: boolean
+}
+
+export interface LightUpPuzzle {
+  size: number
+  cells: number[]
+  solution: number[]
+  fallback: boolean
+}
+export interface AnswersState {
+  answers: unknown
+  hints?: { key: string; hint: Rec; at_ms?: number }[]
+  [key: string]: unknown
+}
+
+export interface TrailPuzzle {
+  size: number
+  numbers: number[]
+  walls: [number, number][]
+  fast_s: number
+  solution: number[]
+  unique: boolean
+}
+
+export interface SafeSweepPuzzle {
+  rows: number
+  cols: number
+  asked: number
+  mines: number[]
+  start: number
+  time_limit_s: number
+  lives: number
+  chording: boolean
+}
+export interface SafeSweepState {
+  opened: number[]
+  booms: number[]
+  finished: boolean
+  won: boolean
+  won_ms?: number
+}
+
+export interface MiniGolfPuzzle {
+  hole: Rec
+  par: number
+  max_shots: number
+  ace: { angle: number; power: number }
+}
+export interface MiniGolfState {
+  ball: { x: number; y: number }
+  shots: Rec[]
+  sunk: boolean
+  finished: boolean
+}
+
+export interface CageMathsPuzzle {
+  size: number
+  cages: { cells: number[]; op: string; target: number }[]
+  solution: number[]
+  unique: boolean
+}
+
+export interface CodeBreakerPuzzle {
+  secret: number[]
+  length: number
+  symbols: number
+  repeats: boolean
+  max_guesses: number
+  time_limit_s: number
+}
+export interface CodeBreakerState {
+  guesses: number[][]
+  clues: [number, number][]
+  finished: boolean
+  won: boolean
+  won_ms?: number
+}
+
+export interface Make24Puzzle {
+  target: number
+  promo_year: number | null
+  puzzles: { numbers: number[]; difficulty: string; ways: number; answer: string; last: number | null }[]
+  ops: string[]
+  fractions: boolean
+  skips_max: number
+}
+export interface Make24State {
+  position: number
+  shown_ms: number
+  done: { position: number; outcome: 'solved' | 'skipped' | 'shown'; ms: number }[]
+  skips: number
+  wrong: number
+  finished: boolean
+  hints: { key: string; hint: Rec }[]
+}
+
+export interface PipePairsPuzzle {
+  boards: { size: number; fast_s: number; dots: [number, number][]; solution: number[][] }[]
+}
+export interface PipePairsState {
+  board: number
+  since_ms: number
+  done: { board: number; ms: number }[]
+  finished: boolean
+}
+
+export interface Sprint2048Puzzle {
+  /** As text: a 64-bit number loses digits in a browser. */
+  seed: string
+  size: number
+  moves: number
+  target: number
+  undos: number
+  four_pct: number
+  board: number[]
+  par: { score: number; bot: number; max: number }
+  time_limit_s: number
+}
+export interface Sprint2048State {
+  board: number[]
+  spawns: number
+  score: number
+  used: number
+  undos_left: number
+  history: Rec[]
+  finished: boolean
+  end: 'moves' | 'stuck' | 'time' | 'stopped' | null
+}
+
+export interface WaterworksPuzzle {
+  size: number
+  fast_s: number
+  tiles: number[]
+  built: number[]
+  route: number[]
+}
+export interface WaterworksState {
+  turns: number[]
+  bad_log?: 'no_log' | 'clock'
+  hints: { key: string; hint: Rec }[]
+}
+
+export interface BeirutTrafficPuzzle {
+  size: number
+  exit_row: number
+  /** `[across (1) or down (0), length, row or column]`. */
+  vehicles: [number, number, number][]
+  start: number[]
+  walls: number[]
+  optimal: number
+  /** The way out as a log, in strings of 100 characters. */
+  solution: string[]
+  fallback: boolean
+  undo: boolean
+  show_optimal: boolean
+  difficulty: string
+}
+
+export interface PixelArtPuzzle {
+  size: number
+  rows: number[][]
+  cols: number[][]
+  name: string | null
+  picture: number[][]
+  colours: (string | null)[][] | null
+  show_mistakes: boolean
+  lives: number
+  auto_cross: boolean
+}
+export interface PixelArtState {
+  cells: number[][]
+  mistakes: number
+  finished: boolean
+  solved?: boolean
+  ended_ms?: number
+}
+
+export interface CrownsPuzzle {
+  size: number
+  regions: number[]
+  given: number[]
+  shape: string
+  fast_s: number
+  auto_mark: 'off' | 'on' | 'choice'
+  solution: number[]
+  unique: boolean
+  clash_cap: number
+}
+export interface CrownsState extends AnswersState {
+  clashes: number
+  auto_used: boolean
+  bad_log?: 'no_log' | 'clock' | 'board'
+}
+
+export interface SunMoonPuzzle {
+  size: number
+  givens: (0 | 1 | null)[]
+  signs: [number, number, '=' | 'x'][]
+  fast_s: number
+  solution: number[]
+  extra_given: number
+  signs_short: number
+  theme: Rec
+  break_cap: number
+}
+export interface SunMoonState extends AnswersState {
+  board?: (0 | 1 | null)[]
+  breaks: number
+  bad_log?: 'no_log' | 'clock' | 'board'
+}
+
+export interface BrickJamPuzzle {
+  rows: number
+  cols: number
+  gates: { side: number; at: number; span: number; color: number; opens: number }[]
+  ice: { row: number; col: number; h: number; w: number; melts: number }[]
+  bricks: { row: number; col: number; h: number; w: number; color: number; under: number; axis: number }[]
+  layers: number
+  solution: [number, number, number][]
+  moves: number
+  fallback: boolean
+  time_limit_s: number
+}
+export interface BrickJamState {
+  at: number[]
+  layers: number[]
+  moves: number
+  solved: boolean
+  finished: boolean
+}
+
+export interface ArrowEscapePuzzle {
+  size: number
+  /** Each cell: 0 up, 1 right, 2 down, 3 left, -1 none. */
+  arrows: number[]
+  count: number
+  free: number
+  most: number
+  order: number[]
+  fallback: boolean
+  time_limit_s: number
+}
+export interface ArrowEscapeState {
+  arrows: number[]
+  mistakes: number
+  solved: boolean
+  finished: boolean
+}
+
+export interface LightTogglePuzzle {
+  size: number
+  lights: number[]
+  par: number
+  solution: number[]
+  fallback: boolean
+  time_limit_s: number
+}
+export interface LightToggleState {
+  lights: number[]
+  taps: number
+  trail: number[]
+  solved: boolean
+  finished: boolean
+}
+
+export interface MirrorsPuzzle {
+  size: number
+  laser: number
+  /** 0 up, 1 right, 2 down, 3 left. */
+  dir: number
+  walls: number[]
+  targets: number[]
+  mirrors: number[]
+  /** A tilt for each mirror: 0 "/", 1 "\". */
+  start: number[]
+  solution: number[]
+  path: number[]
+  turns: number
+  time_limit_s: number
+}
+export interface MirrorsState {
+  tilts: number[]
+  taps: number
+  solved: boolean
+  finished: boolean
+}
+
+export interface ShapeFitPuzzle {
+  rows: number
+  cols: number
+  shape: number[]
+  pieces: [number, number][][]
+  solution: { turns: number; at: number }[]
+  time_limit_s: number
+}
+export interface ShapeFitState {
+  placed: ({ turns: number; at: number } | null)[]
+  solved: boolean
+  finished: boolean
+}
+
+export const lapromo = {
+  tubeSort: {
+    make: (seed: number, settings: { levels?: { colors: number; fast_s: number }[] } = {}) =>
+      call<TubeSortPuzzle>('tube_sort.make', { seed, settings }),
+    /** `{level, pours: [[from, to], …]}`: the level on screen sorted by these pours. */
+    ...quizCalls<TubeSortPuzzle, TubeSortState, { level: number; pours: [number, number][] }>('tube_sort'),
+    /** Each level solved from its tubes by the solver. */
+    ...solveCall<TubeSortPuzzle>('tube_sort'),
+  },
+  lightUp: {
+    make: (seed: number, settings: { size?: number; density_pct?: number; numbered_pct?: number; symmetric?: boolean } = {}) =>
+      call<LightUpPuzzle>('light_up.make', { seed, settings }),
+    /** `answers`: the cells holding a bulb. */
+    ...submitCalls<LightUpPuzzle, AnswersState>('light_up'),
+    ...solveCall<LightUpPuzzle>('light_up'),
+    ...timingCall<LightUpPuzzle, AnswersState>('light_up'),
+    ...issuesCall<LightUpPuzzle>('light_up'),
+  },
+  trail: {
+    /** `settings`: a weekday's row `{size, nums, walls, fast_s}`. */
+    make: (seed: number, settings: { size?: number; nums?: number; walls?: number; fast_s?: number } = {}) =>
+      call<TrailPuzzle>('trail.make', { seed, settings }),
+    /** `answers`: the line, a cell after another. */
+    ...submitCalls<TrailPuzzle, AnswersState>('trail'),
+    /** `next_step`, `show_turn`, `check_line`, asked with `{answer: the line so far}`. */
+    ...hintCalls<TrailPuzzle, AnswersState>('trail'),
+    ...solveCall<TrailPuzzle>('trail'),
+    ...timingCall<TrailPuzzle, AnswersState>('trail'),
+    ...issuesCall<TrailPuzzle>('trail'),
+  },
+  safeSweep: {
+    make: (seed: number, settings: { rows?: number; cols?: number; mines?: number; lives?: number; chording?: boolean; time_limit_s?: number } = {}) =>
+      call<SafeSweepPuzzle>('safe_sweep.make', { seed, settings }),
+    /** `{open: cell}` or `{chord: cell, flags: [cells]}`. */
+    ...quizCalls<SafeSweepPuzzle, SafeSweepState, { open: number } | { chord: number; flags: number[] }>('safe_sweep'),
+    ...issuesCall<SafeSweepPuzzle>('safe_sweep'),
+  },
+  miniGolf: {
+    /** A `settings` object is what tells this call from Mossgrid's `mini_golf.make {seed, many}`. */
+    make: (seed: number, settings: { par?: number; max_shots?: number; obstacles?: 'few' | 'many' } = {}) =>
+      call<MiniGolfPuzzle>('mini_golf.make', { seed, settings }),
+    /** A shot `{angle: degrees, power: 0 to 1}`; the ball's rolling time is `pause_ms`. */
+    ...quizCalls<MiniGolfPuzzle, MiniGolfState, { angle: number; power: number }>('mini_golf'),
+    ...solveCall<MiniGolfPuzzle>('mini_golf'),
+  },
+  cageMaths: {
+    make: (seed: number, settings: { size?: number; ops?: 'add' | 'addsub' | 'all'; max_cage?: number } = {}) =>
+      call<CageMathsPuzzle>('cage_maths.make', { seed, settings }),
+    /** `answers`: the grid, a number a cell (0 empty); the hint-filled cells come in `state`. */
+    ...submitCalls<CageMathsPuzzle, AnswersState>('cage_maths'),
+    /** `fill_cell`, asked with `{answer, cell?}`, again and again. */
+    ...hintCalls<CageMathsPuzzle, AnswersState>('cage_maths'),
+    ...solveCall<CageMathsPuzzle>('cage_maths'),
+    ...timingCall<CageMathsPuzzle, AnswersState>('cage_maths'),
+    ...issuesCall<CageMathsPuzzle>('cage_maths'),
+  },
+  codeBreaker: {
+    make: (seed: number, settings: { length?: number; symbols?: number; repeats?: boolean; max_guesses?: number; time_limit_s?: number } = {}) =>
+      call<CodeBreakerPuzzle>('code_breaker.make', { seed, settings }),
+    /** `{guess: [symbol, …]}`. */
+    ...quizCalls<CodeBreakerPuzzle, CodeBreakerState, { guess: number[] }>('code_breaker'),
+    /** No hints: `try` says the try being played. */
+    hints: (puzzle: CodeBreakerPuzzle, state: CodeBreakerState) => call<HintsNow>('code_breaker.hints', { puzzle, state }),
+  },
+  make24: {
+    make: (seed: number, settings: Rec = {}) => call<Make24Puzzle>('make_24.make', { seed, settings }),
+    /** `{type: 'answer', expression}`, `{type: 'skip'}` or `{type: 'next'}` (after "Show answer"). A refused answer still counts: its `error.state` is the state to keep. */
+    ...quizCalls<Make24Puzzle, Make24State, { type: 'answer'; expression: string } | { type: 'skip' | 'next' }>('make_24'),
+    /** `first_step`, `last_number`, `show_answer`. */
+    ...hintCalls<Make24Puzzle, Make24State>('make_24'),
+    ...solveCall<Make24Puzzle>('make_24'),
+    /** `content: {set_size, ramp}`: what the day asked for. */
+    ...issuesCall<Make24Puzzle>('make_24'),
+  },
+  pipePairs: {
+    make: (seed: number, settings: { boards?: { size: number; fast_s: number }[] } = {}) =>
+      call<PipePairsPuzzle>('pipe_pairs.make', { seed, settings }),
+    /** `{board, paths: [[cell, …], …]}`: a pipe a pair, in the pairs' order. */
+    ...quizCalls<PipePairsPuzzle, PipePairsState, { board: number; paths: number[][] }>('pipe_pairs'),
+  },
+  sprint2048: {
+    /** The same seed makes the very game La Promo's Python makes (the new tiles are drawn as Python draws them). */
+    make: (seed: number, settings: Rec = {}) => call<Sprint2048Puzzle>('sprint_2048.make', { seed, settings }),
+    /** `{dir}`, `{type: 'undo'}` or `{type: 'stop'}`. */
+    ...quizCalls<Sprint2048Puzzle, Sprint2048State, { dir: 'up' | 'down' | 'left' | 'right' } | { type: 'undo' | 'stop' }>('sprint_2048'),
+  },
+  waterworks: {
+    /** `settings`: a weekday's row `{size, fast_s}`. */
+    make: (seed: number, settings: { size?: number; fast_s?: number } = {}) =>
+      call<WaterworksPuzzle>('waterworks.make', { seed, settings }),
+    /** The board is the tap log's (`taps`, each `{t_ms, cell}`): `answers` are not read. */
+    ...submitCalls<WaterworksPuzzle, WaterworksState>('waterworks'),
+    /** `turn_tile`, asked with `{answer: each tile's turns}`, again and again. */
+    ...hintCalls<WaterworksPuzzle, WaterworksState>('waterworks'),
+    ...solveCall<WaterworksPuzzle>('waterworks'),
+    ...timingCall<WaterworksPuzzle, WaterworksState>('waterworks'),
+  },
+  beirutTraffic: {
+    make: (seed: number, settings: Rec = {}) => call<BeirutTrafficPuzzle>('beirut_traffic.make', { seed, settings }),
+    /** `answers`: the log (a list of strings: a vehicle's letter and where to; `-` undo, `*` reset); `state: {log, carried}` are the logs read before. */
+    ...submitCalls<BeirutTrafficPuzzle, { log: string; carried: number }>('beirut_traffic'),
+    ...solveCall<BeirutTrafficPuzzle>('beirut_traffic'),
+    ...timingCall<BeirutTrafficPuzzle, { log: string; carried: number }>('beirut_traffic'),
+    ...issuesCall<BeirutTrafficPuzzle>('beirut_traffic'),
+  },
+  pixelArt: {
+    /** `content` (for `source: 'icons'`): `{icons: {"5": [{name, rows}], …}, palette, avoid}`. */
+    make: (seed: number, settings: Rec = {}, content?: Rec) => call<PixelArtPuzzle>('pixel_art.make', { seed, settings, content }),
+    /** `{from, to, cells: [[row, col], …]}` (0 empty, 1 filled, 2 ✕) or `{type: 'give_up'}`. */
+    ...quizCalls<PixelArtPuzzle, PixelArtState, { from: number; to: number; cells: [number, number][] } | { type: 'give_up' }>('pixel_art'),
+    ...solveCall<PixelArtPuzzle>('pixel_art'),
+    ...timingCall<PixelArtPuzzle, PixelArtState>('pixel_art'),
+  },
+  crowns: {
+    /** `settings`: a weekday's row `{size, shape, given, fast_s}`, `auto_mark` and the clash costs. */
+    make: (seed: number, settings: Rec = {}) => call<CrownsPuzzle>('crowns.make', { seed, settings }),
+    /** `answers`: the cedars; `taps`: `{t_ms, cell, value}` (0 empty, 1 ✕, 2 cedar; the cell after the board's last is the auto-mark switch). */
+    ...submitCalls<CrownsPuzzle, CrownsState>('crowns'),
+    /** `plant_cedar`, `check_cedars`, `show_colour`, asked with `{answer: the cedars}`. */
+    ...hintCalls<CrownsPuzzle, CrownsState>('crowns'),
+    ...solveCall<CrownsPuzzle>('crowns'),
+    ...timingCall<CrownsPuzzle, CrownsState>('crowns'),
+    ...issuesCall<CrownsPuzzle>('crowns'),
+  },
+  sunMoon: {
+    /** `settings`: a weekday's row `{size, given, eq, x, fast_s}` and the break costs; `content: {theme}` is the day's theme. */
+    make: (seed: number, settings: Rec = {}, content?: { theme: Rec }) => call<SunMoonPuzzle>('sun_moon.make', { seed, settings, content }),
+    /** `answers`: the board (0, 1 or null a cell); `taps`: `{t_ms, cell, value}` (-1 empties a cell). */
+    ...submitCalls<SunMoonPuzzle, SunMoonState>('sun_moon'),
+    /** `fill_cell`, `show_mistake`, `next_step`, asked with `{answer: the board}`. */
+    ...hintCalls<SunMoonPuzzle, SunMoonState>('sun_moon'),
+    ...solveCall<SunMoonPuzzle>('sun_moon'),
+    ...timingCall<SunMoonPuzzle, SunMoonState>('sun_moon'),
+    /** `content: {default_theme_id, theme}`: the default theme's key and the theme the day would take now. */
+    ...issuesCall<SunMoonPuzzle>('sun_moon'),
+  },
+  brickJam: {
+    make: (seed: number, settings: Rec = {}) => call<BrickJamPuzzle>('brick_jam.make', { seed, settings }),
+    /** `{brick, to: place}` or `{brick, out: place}`. */
+    ...quizCalls<BrickJamPuzzle, BrickJamState, { brick: number; to: number } | { brick: number; out: number }>('brick_jam'),
+    ...solveCall<BrickJamPuzzle>('brick_jam'),
+    ...timingCall<BrickJamPuzzle, BrickJamState>('brick_jam'),
+    ...issuesCall<BrickJamPuzzle>('brick_jam'),
+  },
+  arrowEscape: {
+    make: (seed: number, settings: { size?: number; fill?: number; max_free_start?: number; time_limit_s?: number } = {}) =>
+      call<ArrowEscapePuzzle>('arrow_escape.make', { seed, settings }),
+    /** `{tap: cell}`. */
+    ...quizCalls<ArrowEscapePuzzle, ArrowEscapeState, { tap: number }>('arrow_escape'),
+    ...solveCall<ArrowEscapePuzzle>('arrow_escape'),
+    ...timingCall<ArrowEscapePuzzle, ArrowEscapeState>('arrow_escape'),
+    ...issuesCall<ArrowEscapePuzzle>('arrow_escape'),
+  },
+  lightToggle: {
+    make: (seed: number, settings: { size?: number; taps?: number; time_limit_s?: number } = {}) =>
+      call<LightTogglePuzzle>('light_toggle.make', { seed, settings }),
+    /** `{tap: cell}`, `{type: 'undo'}` or `{type: 'restart'}`. */
+    ...quizCalls<LightTogglePuzzle, LightToggleState, { tap: number } | { type: 'undo' | 'restart' }>('light_toggle'),
+    ...solveCall<LightTogglePuzzle>('light_toggle'),
+    ...issuesCall<LightTogglePuzzle>('light_toggle'),
+  },
+  mirrors: {
+    make: (seed: number, settings: Rec = {}) => call<MirrorsPuzzle>('mirrors.make', { seed, settings }),
+    /** `{turn: cell}`: turns the mirror on that cell. */
+    ...quizCalls<MirrorsPuzzle, MirrorsState, { turn: number }>('mirrors'),
+    ...timingCall<MirrorsPuzzle, MirrorsState>('mirrors'),
+    ...issuesCall<MirrorsPuzzle>('mirrors'),
+  },
+  shapeFit: {
+    make: (seed: number, settings: { pieces?: number; time_limit_s?: number } = {}) =>
+      call<ShapeFitPuzzle>('shape_fit.make', { seed, settings }),
+    /** `{place: piece, turns, at}` or `{lift: piece}`; a piece that doesn't fit is refused (`no_fit`). */
+    ...quizCalls<ShapeFitPuzzle, ShapeFitState, { place: number; turns: number; at: number } | { lift: number }>('shape_fit'),
+    ...timingCall<ShapeFitPuzzle, ShapeFitState>('shape_fit'),
+  },
+}

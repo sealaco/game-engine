@@ -6,8 +6,11 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
 - **The engine's size on the web.** The JavaScript build (`js/engine.js`, made by wasm2js so phones'
   Hermes can run it) grows fast with every game: 22.9 MB (2.1 MB gzipped) after the word games,
   31.7 MB (2.9 MB gzipped) after the speed games, 37.5 MB (3.5 MB gzipped) after the quiz and content
-  games, 17 Dec 2026. The same engine as WebAssembly was about 4.3 MB (0.88 MB gzipped) after the speed
-  games and is 6.0 MB (1.2 MB gzipped) now (+1.7 MB for the seventeen quiz and content games).
+  games, 50.9 MB (4.3 MB gzipped) after the twenty La Promo games that were in Mossgrid's shape
+  (17 Dec 2026; `build-js.sh` took 24 minutes on the shared server). The same engine as WebAssembly was
+  about 4.3 MB (0.88 MB gzipped) after the speed games, 6.0 MB (1.2 MB gzipped) after the quiz and
+  content games and is 7.3 MB (1.4 MB gzipped) now (+1.3 MB for the twenty: Brick Jam's search, Half &
+  Half's logic and the two new random generators weigh most).
   La Promo's students play in the web app, and
   browsers run WebAssembly: load the `.wasm` there and keep the JavaScript build for native apps
   only (Mossgrid). Also look at loading a game's part only when it is played.
@@ -19,7 +22,12 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
 - **The same seed makes a different board than La Promo's Python.** Switch a game over at night,
   under maintenance, so no game in progress changes board.
 - **Light Toggle, Mirrors, Shape Fit, Arrow Escape** were built separately in La Promo and
-  Mossgrid: La Promo's rules are the reference, as for Brick Jam (to confirm with the user).
+  Mossgrid. The contract's calls follow La Promo's Python exactly (batch 5a: `arrow_escape::contract`,
+  `light_toggle::contract`, `mirrors::contract`, `shape_fit::contract`); Mossgrid's calls keep their
+  own rules, which differ in boards, tie-breaks, shapes' encoding and what a result counts
+  (`STATUS.md`, "The four built twice"). To decide with the user: Mossgrid moves to La Promo's rules
+  (then its levels change, which `tests/mossgrid_snapshot.rs` would catch: record it again on
+  purpose) or stays as it is. Brick Jam's rules already agree.
 
 ## Not in the contract yet
 - **Live 1v1 duels** (La Promo's games-lab `apps/api/app/games/duels/`: Buzzer Trivia, Connect
