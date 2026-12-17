@@ -1,440 +1,16 @@
-//! Mirrors: a laser on an edge cell shoots into the board. Each mirror is "/" or "\" and a tap
-//! turns it to the other. The beam runs straight, turns 90° off every mirror it meets and stops at
-//! a wall or the board's edge; pass it through every target. Boards are laid from a beam path
-//! through the targets (its turns become the mirrors), so a way always exists; the par is the
-//! fewest turns from the start, found by following the beam.
+//! Mirrors, by La Promo's rules (CONTRACT.md; Mossgrid plays them too): a laser on an edge cell shoots into
+//! the board. Each mirror is "/" or "\" and a tap turns it to the other. The beam runs straight, turns 90°
+//! off every mirror it meets and stops at a wall or the board's edge; pass it through every target. A board
+//! is laid from a beam path (its turns become the mirrors, the targets sit after the first bend), then the
+//! mirrors are tilted at random, so a way always exists.
+//!
+//! La Promo's puzzle holds one way (`solution`) and no par; Mossgrid's own calls follow the contract's: a
+//! level's size, targets and mirrors from a ramp, a seed from the level, and the par, the fewest taps from
+//! the start (`fewest_turns`, a search along the beam: the way in `solution` may take more).
 
-use crate::arrow_escape::Dir;
-use crate::rng::Rng;
-use serde::{Deserialize, Serialize};
-
-/// A mirror's slant: 0 "/", 1 "\".
-pub type Slant = u8;
-
-const SEARCH_STEPS: usize = 2_000_000; // beam steps one solve may take
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Laser {
-    pub cell: usize,
-    pub dir: Dir,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Board {
-    pub size: usize,
-    pub laser: Laser,
-    pub targets: Vec<usize>,
-    pub walls: Vec<usize>,
-    /// The mirrors' cells, in order.
-    pub mirrors: Vec<usize>,
-}
-
-/// A level: the board, each mirror's slant at the start, and its slants after the fewest turns.
-#[derive(Debug, PartialEq)]
-pub struct Level {
-    pub board: Board,
-    pub start: Vec<Slant>,
-    pub solution: Vec<Slant>,
-}
-
-fn step(n: usize, cell: usize, dir: Dir) -> Option<usize> {
-    let (r, c) = (cell / n, cell % n);
-    match dir {
-        Dir::Up => (r > 0).then(|| cell - n),
-        Dir::Down => (r + 1 < n).then(|| cell + n),
-        Dir::Left => (c > 0).then(|| cell - 1),
-        Dir::Right => (c + 1 < n).then(|| cell + 1),
-    }
-}
-
-/// The way a beam going `dir` leaves a mirror of `slant`.
-pub fn reflect(dir: Dir, slant: Slant) -> Dir {
-    match (dir, slant) {
-        (Dir::Right, 0) | (Dir::Left, 1) => Dir::Up,
-        (Dir::Left, 0) | (Dir::Right, 1) => Dir::Down,
-        (Dir::Up, 0) | (Dir::Down, 1) => Dir::Right,
-        _ => Dir::Left,
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Spot {
-    Open,
-    /// A wall or the laser: the beam stops before it.
-    Stop,
-    Mirror(usize),
-}
-
-fn spots(b: &Board) -> Vec<Spot> {
-    let mut s = vec![Spot::Open; b.size * b.size];
-    b.mirrors
-        .iter()
-        .enumerate()
-        .for_each(|(i, &k)| s[k] = Spot::Mirror(i));
-    b.walls
-        .iter()
-        .chain([&b.laser.cell])
-        .for_each(|&k| s[k] = Spot::Stop);
-    s
-}
-
-/// Where the beam goes with the mirrors at `slants`.
-#[derive(Debug, Serialize)]
-pub struct Beam {
-    /// The cells it crosses, from the laser's.
-    pub path: Vec<usize>,
-    /// Its way at the end, as it leaves the board or meets a wall.
-    pub out: Dir,
-    /// The targets it passes.
-    pub hit: Vec<usize>,
-    pub solved: bool,
-}
-
-/// The beam from the laser. A beam's way back is unique, so it can't loop; the cap is a guard.
-pub fn beam(b: &Board, slants: &[Slant]) -> Beam {
-    let spots = spots(b);
-    let (mut cell, mut dir) = (b.laser.cell, b.laser.dir);
-    let mut path = vec![cell];
-    for _ in 0..4 * b.size * b.size {
-        let Some(next) = step(b.size, cell, dir) else {
-            break;
-        };
-        match spots[next] {
-            Spot::Stop => break,
-            Spot::Mirror(i) => dir = reflect(dir, slants[i]),
-            Spot::Open => {}
-        }
-        cell = next;
-        path.push(cell);
-    }
-    let hit: Vec<usize> = b
-        .targets
-        .iter()
-        .copied()
-        .filter(|t| path.contains(t))
-        .collect();
-    Beam {
-        solved: hit.len() == b.targets.len(),
-        path,
-        out: dir,
-        hit,
-    }
-}
-
-/// Follows the beam; at each mirror met for the first time it tries the mirror as it is, then
-/// turned, and drops any branch already turning as many as the best found.
-struct Search<'a> {
-    b: &'a Board,
-    spots: Vec<Spot>,
-    /// Each cell's target bit.
-    bits: Vec<u32>,
-    start: &'a [Slant],
-    set: Vec<Option<Slant>>,
-    best: Option<(usize, Vec<Slant>)>,
-    steps: usize,
-}
-
-impl Search<'_> {
-    fn go(&mut self, mut cell: usize, mut dir: Dir, mut hit: u32, turned: usize) {
-        let all = (1u32 << self.b.targets.len()) - 1;
-        loop {
-            if self.best.as_ref().is_some_and(|(t, _)| turned >= *t) || self.steps > SEARCH_STEPS {
-                return;
-            }
-            if hit == all {
-                let slants = (0..self.start.len())
-                    .map(|i| self.set[i].unwrap_or(self.start[i]))
-                    .collect();
-                self.best = Some((turned, slants));
-                return;
-            }
-            self.steps += 1;
-            let Some(next) = step(self.b.size, cell, dir) else {
-                return;
-            };
-            match self.spots[next] {
-                Spot::Stop => return,
-                Spot::Open => {}
-                Spot::Mirror(i) => match self.set[i] {
-                    Some(s) => dir = reflect(dir, s),
-                    None => {
-                        let now = self.start[i];
-                        for (s, cost) in [(now, 0), (1 - now, 1)] {
-                            self.set[i] = Some(s);
-                            self.go(next, reflect(dir, s), hit | self.bits[next], turned + cost);
-                        }
-                        self.set[i] = None;
-                        return;
-                    }
-                },
-            }
-            cell = next;
-            hit |= self.bits[cell];
-        }
-    }
-}
-
-/// The slants after the fewest turns from `slants` that pass the beam through every target, or
-/// None when none do (or the search runs out of steps first).
-pub fn solve(b: &Board, slants: &[Slant]) -> Option<Vec<Slant>> {
-    let mut bits = vec![0u32; b.size * b.size];
-    b.targets
-        .iter()
-        .enumerate()
-        .for_each(|(i, &k)| bits[k] |= 1 << i);
-    let hit = bits[b.laser.cell];
-    let mut search = Search {
-        b,
-        spots: spots(b),
-        start: slants,
-        set: vec![None; slants.len()],
-        best: None,
-        steps: 0,
-        bits,
-    };
-    search.go(b.laser.cell, b.laser.dir, hit, 0);
-    search.best.map(|(_, s)| s)
-}
-
-/// How many mirrors differ between two sets of slants.
-pub fn turns_between(a: &[Slant], b: &[Slant]) -> usize {
-    a.iter().zip(b).filter(|(x, y)| x != y).count()
-}
-
-// ---------------------------------------------------------------- making boards
-
-/// What a cell holds while a path is laid: crossed across, down, both ways, or taken (the laser
-/// or a mirror).
-#[derive(Clone, Copy, PartialEq)]
-enum Laid {
-    Empty,
-    Across,
-    Down,
-    Both,
-    Taken,
-}
-
-fn axis(dir: Dir) -> Laid {
-    match dir {
-        Dir::Left | Dir::Right => Laid::Across,
-        _ => Laid::Down,
-    }
-}
-
-/// Whether a beam going `dir` may cross a cell: empty, or crossed only the other way.
-fn crossable(laid: Laid, dir: Dir) -> bool {
-    laid == Laid::Empty || (matches!(laid, Laid::Across | Laid::Down) && laid != axis(dir))
-}
-
-/// A beam path from a laser on a random edge cell (not a corner), with `turns` mirrors on fresh
-/// cells, each run at least two cells where it can: the laser, the mirrors (cell, slant), the
-/// open cells of each run (the last run ending where the path ends), and every cell's state.
-/// None when the walk boxes itself in.
-#[allow(clippy::type_complexity)]
-fn lay_path(
-    rng: &mut Rng,
-    n: usize,
-    turns: usize,
-) -> Option<(Laser, Vec<(usize, Slant)>, Vec<Vec<usize>>, Vec<Laid>)> {
-    let along = 1 + rng.below(n - 2);
-    let laser = match rng.below(4) {
-        0 => Laser {
-            cell: along,
-            dir: Dir::Down,
-        },
-        1 => Laser {
-            cell: (n - 1) * n + along,
-            dir: Dir::Up,
-        },
-        2 => Laser {
-            cell: along * n,
-            dir: Dir::Right,
-        },
-        _ => Laser {
-            cell: along * n + n - 1,
-            dir: Dir::Left,
-        },
-    };
-    let mut laid = vec![Laid::Empty; n * n];
-    laid[laser.cell] = Laid::Taken;
-    let (mut cell, mut dir) = (laser.cell, laser.dir);
-    let (mut mirrors, mut runs) = (vec![], vec![]);
-    for turn in 0..=turns {
-        let mut ahead = vec![];
-        let mut k = cell;
-        while let Some(next) = step(n, k, dir).filter(|&x| crossable(laid[x], dir)) {
-            ahead.push(next);
-            k = next;
-        }
-        let stops: Vec<usize> = (0..ahead.len())
-            .filter(|&i| laid[ahead[i]] == Laid::Empty)
-            .collect();
-        let far: Vec<usize> = stops.iter().copied().filter(|&i| i >= 1).collect();
-        let pool = if far.is_empty() { stops } else { far };
-        if pool.is_empty() {
-            return None;
-        }
-        let i = pool[rng.below(pool.len())];
-        for &k in &ahead[..i] {
-            laid[k] = if laid[k] == Laid::Empty {
-                axis(dir)
-            } else {
-                Laid::Both
-            };
-        }
-        let stop = ahead[i];
-        if turn == turns {
-            laid[stop] = axis(dir);
-            runs.push(ahead[..=i].to_vec());
-            break;
-        }
-        runs.push(ahead[..i].to_vec());
-        let mut ways = match dir {
-            Dir::Up | Dir::Down => [Dir::Left, Dir::Right],
-            _ => [Dir::Up, Dir::Down],
-        };
-        rng.shuffle(&mut ways);
-        let way = ways
-            .into_iter()
-            .find(|&w| step(n, stop, w).is_some_and(|x| crossable(laid[x], w)))?;
-        laid[stop] = Laid::Taken;
-        mirrors.push((stop, if reflect(dir, 0) == way { 0 } else { 1 }));
-        (cell, dir) = (stop, way);
-    }
-    Some((laser, mirrors, runs, laid))
-}
-
-/// A board of side `n` with `targets` targets on a beam path of `turns` mirrors, plus `decoys`
-/// mirrors and `walls` walls off the path, every mirror then slanted at random. Boards already
-/// solved, needing fewer than `min_par` turns, or whose best beam meets fewer than 3 mirrors are
-/// laid again (the bar drops to one turn after many tries, so a board always comes).
-pub fn make_level(
-    rng: &mut Rng,
-    n: usize,
-    targets: usize,
-    turns: usize,
-    decoys: usize,
-    walls: usize,
-    min_par: usize,
-) -> Level {
-    for attempt in 0.. {
-        let need = if attempt < 2_000 { min_par.max(1) } else { 1 };
-        let Some((laser, path, runs, laid)) = lay_path(rng, n, turns) else {
-            continue;
-        };
-        // The last target ends the path; the others sit on the runs between mirrors, one a run,
-        // never in the laser's own line.
-        let end = *runs[turns].last().unwrap();
-        let mut middle: Vec<&Vec<usize>> = runs[1..turns]
-            .iter()
-            .filter(|run| run.iter().any(|k| !runs[0].contains(k)))
-            .collect();
-        if middle.len() + 1 < targets {
-            continue;
-        }
-        rng.shuffle(&mut middle);
-        let mut aims = vec![end];
-        for run in middle.into_iter().take(targets - 1) {
-            let open: Vec<usize> = run
-                .iter()
-                .copied()
-                .filter(|k| !runs[0].contains(k) && !aims.contains(k))
-                .collect();
-            if let Some(&k) = open.get(rng.below(open.len().max(1))) {
-                aims.push(k);
-            }
-        }
-        if aims.len() < targets {
-            continue;
-        }
-        let mut free: Vec<usize> = (0..n * n).filter(|&k| laid[k] == Laid::Empty).collect();
-        if free.len() < decoys + walls {
-            continue;
-        }
-        rng.shuffle(&mut free);
-        let mut all: Vec<usize> = path.iter().map(|&(k, _)| k).collect();
-        all.extend(&free[..decoys]);
-        all.sort();
-        let mut board = Board {
-            size: n,
-            laser,
-            targets: aims,
-            walls: free[decoys..decoys + walls].to_vec(),
-            mirrors: all,
-        };
-        board.targets.sort();
-        board.walls.sort();
-        for _ in 0..8 {
-            let start: Vec<Slant> = (0..board.mirrors.len())
-                .map(|_| rng.below(2) as Slant)
-                .collect();
-            let Some(solution) = solve(&board, &start) else {
-                continue;
-            };
-            let met = beam(&board, &solution)
-                .path
-                .iter()
-                .filter(|k| board.mirrors.binary_search(k).is_ok())
-                .count();
-            if turns_between(&start, &solution) >= need && met >= 3.min(turns) {
-                return Level {
-                    board,
-                    start,
-                    solution,
-                };
-            }
-        }
-    }
-    unreachable!()
-}
-
-// ---------------------------------------------------------------- levels
-
-/// A level's (side, targets, mirrors on the path, decoy mirrors, walls, fewest turns), from 1:
-/// 6 × 6 with one target up to 8 × 8 with three.
-fn level_row(level: u32) -> (usize, usize, usize, usize, usize, usize) {
-    let (size, t, _) = crate::ramp(level, &[(15, 6, 0), (32, 7, 0), (50, 8, 0)]);
-    let at = |lo: usize, hi: usize| lo + ((hi - lo) as f64 * t).round() as usize;
-    let (targets, turns, decoys, walls) = match size {
-        6 => (1, at(3, 5), at(1, 3), at(1, 2)),
-        7 => (2, at(4, 6), at(2, 4), at(2, 3)),
-        _ => (3, at(5, 8), at(3, 5), at(2, 4)),
-    };
-    (
-        size,
-        targets,
-        turns,
-        decoys,
-        walls,
-        turns.div_ceil(2).max(2),
-    )
-}
-
-fn make(rng: &mut Rng, like: u32) -> Level {
-    let (n, targets, turns, decoys, walls, min_par) = level_row(like);
-    make_level(rng, n, targets, turns, decoys, walls, min_par)
-}
-
-pub fn level(level: u32) -> Level {
-    make(&mut Rng::for_level("mirrors", level), level)
-}
-
-/// The daily board (days since 1970) as big as level `like`'s.
-pub fn daily(day: u32, like: u32) -> Level {
-    make(&mut Rng::for_level("mirrors.daily", day), like)
-}
-
-/// Stars for a board solved in `taps` turns: as Tube Sort's (3 at par or better, 2 within half
-/// again).
-pub fn stars(par: usize, taps: usize) -> u8 {
-    crate::tube_sort::stars(par, taps)
-}
-
-// ---------------------------------------------------------------- the contract's calls
-// (La Promo's Mirrors. It was built apart from Mossgrid's: the laser is a cell and a direction
-// number (0 up, 1 right, 2 down, 3 left), a mirror's tilt is 0 "/" or 1 "\", the board is laid by
-// La Promo's way-finding and its tap turns a mirror by its cell; the engine's own board and rules
-// above are Mossgrid's and stay as they are.)
+use crate::game::{arg, made};
+use crate::rng::level_seed;
+use serde_json::{Value, json};
 
 pub mod contract {
     use crate::game::{Game, Moved, Step, floor, issue, playing, refuse, serve, whole};
@@ -467,14 +43,15 @@ pub mod contract {
             .then(|| r as usize * n + c as usize)
     }
 
-    /// The cells the beam passes, in order, from the laser until a wall, the laser or the edge.
-    fn trace(
+    /// The cells the beam passes, in order, from the laser until a wall, the laser or the edge, and the
+    /// way it goes at the end.
+    fn trace_out(
         n: usize,
         laser: usize,
         mut d: usize,
         walls: &BTreeSet<usize>,
         tilts: &BTreeMap<usize, u8>,
-    ) -> Vec<usize> {
+    ) -> (Vec<usize>, usize) {
         let mut at = laser;
         let mut out = vec![];
         for _ in 0..4 * n * n + 4 {
@@ -489,7 +66,137 @@ pub mod contract {
                 d = bounce(d, t);
             }
         }
-        out
+        (out, d)
+    }
+
+    /// The cells the beam passes, in order, from the laser until a wall, the laser or the edge.
+    fn trace(
+        n: usize,
+        laser: usize,
+        d: usize,
+        walls: &BTreeSet<usize>,
+        tilts: &BTreeMap<usize, u8>,
+    ) -> Vec<usize> {
+        trace_out(n, laser, d, walls, tilts).0
+    }
+
+    /// Beam steps one search for the fewest turns may take.
+    const SEARCH_STEPS: usize = 2_000_000;
+
+    /// What a cell is to the beam.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Spot {
+        Open,
+        /// A wall or the laser: the beam stops before it.
+        Stop,
+        Mirror(usize),
+    }
+
+    /// Follows the beam; at each mirror met for the first time it tries the mirror as it is, then turned,
+    /// and drops any branch already turning as many as the best found.
+    struct Search<'a> {
+        n: usize,
+        spots: Vec<Spot>,
+        /// Each cell's target bit.
+        bits: Vec<u32>,
+        all: u32,
+        start: &'a [u8],
+        set: Vec<Option<u8>>,
+        best: Option<usize>,
+        steps: usize,
+    }
+
+    impl Search<'_> {
+        fn go(&mut self, mut cell: usize, mut dir: usize, mut hit: u32, turned: usize) {
+            loop {
+                if self.best.is_some_and(|t| turned >= t) || self.steps > SEARCH_STEPS {
+                    return;
+                }
+                if hit == self.all {
+                    self.best = Some(turned);
+                    return;
+                }
+                self.steps += 1;
+                let Some(next) = step(self.n, cell, dir) else {
+                    return;
+                };
+                match self.spots[next] {
+                    Spot::Stop => return,
+                    Spot::Open => {}
+                    Spot::Mirror(i) => match self.set[i] {
+                        Some(t) => dir = bounce(dir, t),
+                        None => {
+                            let now = self.start[i];
+                            for (t, cost) in [(now, 0), (1 - now, 1)] {
+                                self.set[i] = Some(t);
+                                self.go(next, bounce(dir, t), hit | self.bits[next], turned + cost);
+                            }
+                            self.set[i] = None;
+                            return;
+                        }
+                    },
+                }
+                cell = next;
+                hit |= self.bits[cell];
+            }
+        }
+    }
+
+    /// The fewest mirrors to turn from `start` for the beam to pass every target (the fewest taps: a tap
+    /// turns one mirror), or None when the search runs out of steps first.
+    pub fn fewest_turns(d: &Day, start: &[u8]) -> Option<usize> {
+        let mut spots = vec![Spot::Open; d.size * d.size];
+        d.mirrors
+            .iter()
+            .enumerate()
+            .for_each(|(i, &k)| spots[k] = Spot::Mirror(i));
+        d.walls
+            .iter()
+            .chain([&d.laser])
+            .for_each(|&k| spots[k] = Spot::Stop);
+        let mut bits = vec![0u32; d.size * d.size];
+        let mut aimed: Vec<usize> = d.targets.clone();
+        aimed.sort();
+        aimed.dedup();
+        aimed
+            .iter()
+            .enumerate()
+            .for_each(|(i, &k)| bits[k] |= 1 << i);
+        let mut search = Search {
+            n: d.size,
+            spots,
+            all: (1u32 << aimed.len()) - 1,
+            start,
+            set: vec![None; start.len()],
+            best: None,
+            steps: 0,
+            bits,
+        };
+        let at_laser = search.bits[d.laser];
+        search.go(d.laser, d.dir, at_laser, 0);
+        search.best
+    }
+
+    /// The beam with the mirrors at `tilts`, as the screen draws it: the cells it crosses from the laser's,
+    /// its way at the end (0 up, 1 right, 2 down, 3 left: off the board or into a wall) and the targets it
+    /// passes.
+    fn beam(d: &Day, tilts: &[u8]) -> Value {
+        let walls: BTreeSet<usize> = d.walls.iter().copied().collect();
+        let map: BTreeMap<usize, u8> = d
+            .mirrors
+            .iter()
+            .copied()
+            .zip(tilts.iter().copied())
+            .collect();
+        let (crossed, out) = trace_out(d.size, d.laser, d.dir, &walls, &map);
+        let path: Vec<usize> = std::iter::once(d.laser).chain(crossed).collect();
+        let hit: Vec<usize> = d
+            .targets
+            .iter()
+            .copied()
+            .filter(|t| path.contains(t))
+            .collect();
+        json!({"path": path, "out": out, "hit": hit})
     }
 
     /// The cells ahead of `k` going `d` until a stop (false) or the edge (true).
@@ -923,12 +630,80 @@ pub mod contract {
         }
     }
 
-    /// Every `mirrors.*` call of the contract (Mossgrid's `beam`, `solve`, `level`, `daily` and
-    /// `stars` are not its names or take no puzzle).
+    /// Every `mirrors.*` call of the contract.
     pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
-        if name == "solve" && args.get("puzzle").is_none() {
-            return None;
-        }
         serve::<Mirrors>(name, args)
     }
+
+    /// `beam {puzzle, tilts}`: the beam for any tilts of the puzzle's mirrors (Mossgrid draws it).
+    pub fn beam_call(args: &Value) -> Result<Value, String> {
+        let d: Day = crate::game::arg(args, "puzzle")?;
+        let tilts: Vec<u8> = crate::game::arg(args, "tilts")?;
+        let state = State {
+            tilts,
+            taps: 0,
+            solved: false,
+            finished: false,
+            solved_ms: None,
+        };
+        if !Mirrors::fits(&d, Some(&state)) {
+            return Err("bad `tilts`: a tilt (0 or 1) for each mirror".into());
+        }
+        Ok(beam(&d, &state.tilts))
+    }
+}
+
+// ---------------------------------------------------------------- Mossgrid's levels
+
+/// A level's board, from 1: 5 × 5 with one target and two mirrors on the beam's way, up to 9 × 9 with three
+/// targets and eight (La Promo's easy is 6 × 6 with one target and three turns, its hard 8 × 8 with three
+/// targets and six).
+fn level_row(level: u32) -> contract::Settings {
+    let t = (level.clamp(1, crate::LEVELS) - 1) as f64 / (crate::LEVELS - 1) as f64;
+    let at = |lo: f64, hi: f64| (lo + (hi - lo) * t).round() as usize;
+    contract::Settings {
+        // a clock the game never reaches: Mossgrid's screens keep their own and send no time
+        time_limit_s: 900,
+        size: at(5.0, 9.0),
+        targets: 1 + usize::from(t >= 0.33) + usize::from(t >= 0.66),
+        turns: at(2.0, 8.0),
+        decoys: at(1.0, 8.0),
+        walls: at(1.0, 5.0),
+    }
+}
+
+/// The puzzle of a level, and its par: the fewest taps from the start (a way is known at `solution`).
+fn board(settings: contract::Settings, seed: u64) -> Result<Value, String> {
+    let d = made::<contract::Mirrors>(seed, &settings)?;
+    let known = d
+        .start
+        .iter()
+        .zip(&d.solution)
+        .filter(|(a, b)| a != b)
+        .count();
+    let par = contract::fewest_turns(&d, &d.start).map_or(known, |found| found.min(known));
+    Ok(json!({"puzzle": d, "par": par}))
+}
+
+/// Stars for a board solved in `taps`: as Tube Sort's (3 at par or better, 2 within half again).
+pub fn stars(par: usize, taps: usize) -> u8 {
+    crate::tube_sort::stars(par, taps)
+}
+
+/// Every `mirrors.*` call: Mossgrid's `level`, `daily`, `beam` and `stars`, and the contract's.
+pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    Some(match name {
+        "level" => {
+            crate::level_arg(args).and_then(|n| board(level_row(n), level_seed("mirrors", n)))
+        }
+        "daily" => crate::like_arg(args).and_then(|like| {
+            board(
+                level_row(like),
+                level_seed("mirrors.daily", arg(args, "day")?),
+            )
+        }),
+        "beam" => contract::beam_call(args),
+        "stars" => arg(args, "par").and_then(|par| Ok(json!(stars(par, arg(args, "taps")?)))),
+        _ => return contract::call(name, args),
+    })
 }

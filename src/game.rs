@@ -421,6 +421,23 @@ fn hint<G: Game>(args: &Value) -> Option<Result<Value, String>> {
     }))
 }
 
+/// Seeds a Mossgrid level or day tries before it gives up (La Promo's `make` leaves a seed empty now and
+/// then: a Mirrors board that never came, a Light Toggle that lit nothing).
+const SEEDS_TRIED: u64 = 20;
+
+/// The puzzle of a Mossgrid level (or of a day, as hard as a level): `G::make` from `seed`, and from the
+/// seeds after it while a seed makes none.
+pub fn made<G: Game>(seed: u64, settings: &G::Settings) -> Result<G::Puzzle, String> {
+    let mut last = String::new();
+    for next in 0..SEEDS_TRIED {
+        match G::make(seed.wrapping_add(next), settings, &Value::Null) {
+            Ok(puzzle) => return Ok(puzzle),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
 /// One of `issues`' entries: `{code, level, message, field}` (`field` null).
 pub fn issue(code: &str, level: &str, message: &str) -> Value {
     json!({"code": code, "level": level, "message": message, "field": null})

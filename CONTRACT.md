@@ -32,6 +32,9 @@ where its La Promo version needs one the table doesn't name (`liftoff.ask`, the 
 AI judge; `link_chain.problems`, why a chain can't play): `STATUS.md` says which. The hooks every game may
 have beside play (`timing`, `hints`, `waits`, `copy`, `issues`) are under "Beyond play" below.
 
+### Builds
+Cargo features pick what a build holds (`Cargo.toml`, `README.md`): `mossgrid` is Mossgrid's own calls, `promo` the contract's calls for every game; the default is both. Arrow Escape, Light Toggle, Mirrors and Shape Fit are in every build, because Mossgrid plays them by the contract's rules: its `level {level}` and `daily {day, like}` for them return `{puzzle, …}`, the contract's puzzle made from the level's seed and settings (`STATUS.md`, "The four built twice, now once"), and it plays on with `start`, `move` and `result`. A call a build doesn't hold is "no function".
+
 ### Step games and submit games
 - **Step** (La Promo `Mode.steps`): the state grows through `move`; `result` reads it.
 - **Submit** (La Promo `Mode.submit`: the app plays alone and sends its answers at the end): the

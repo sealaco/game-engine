@@ -8,7 +8,7 @@
 //! Boards are built backwards from the empty board (bricks come in through the gates, then move
 //! about), so a way out always exists; a search over moves finds the fewest.
 
-use crate::arrow_escape::Dir;
+use crate::dir::Dir;
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -1594,7 +1594,7 @@ pub mod contract {
         Axis, Board, Brick, Gate, Ice, LEVEL_BUDGET, Move, Spec, layers as layers_of, make_board,
         slide, solve as search, valid,
     };
-    use crate::arrow_escape::Dir;
+    use crate::dir::Dir;
     use crate::game::{Game, Moved, Step, floor, issue, playing, refuse, serve, whole};
     use crate::rng::Rng;
     use serde::{Deserialize, Serialize};

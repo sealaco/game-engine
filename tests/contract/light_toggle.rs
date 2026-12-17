@@ -96,11 +96,9 @@ fn undo_and_restart_do_not_take_a_tap_off_the_count() {
 }
 
 #[test]
-fn mossgrids_own_solve_is_still_there() {
+fn mossgrids_levels_are_the_contracts_puzzles() {
     let level = ok("light_toggle.level", json!({"level": 3}));
-    let solved = ok(
-        "light_toggle.solve",
-        json!({"size": level["size"], "lights": level["lights"]}),
-    );
-    assert!(solved.is_array());
+    let puzzle = &level["puzzle"];
+    let solved = ok("light_toggle.solve", json!({"puzzle": puzzle}));
+    assert_eq!(solved["solution"], puzzle["solution"]);
 }

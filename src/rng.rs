@@ -3,6 +3,16 @@
 
 pub struct Rng(u64);
 
+/// The seed of one level of one game (or one day's, `game.daily`): what `Rng::for_level` starts from, and
+/// what the games that take a `seed` (La Promo's `make`) are given for Mossgrid's levels.
+pub fn level_seed(game: &str, level: u32) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a over the game's key
+    for b in game.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    h ^ (level as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+}
+
 impl Rng {
     pub fn new(seed: u64) -> Self {
         Rng(seed)
@@ -10,11 +20,7 @@ impl Rng {
 
     /// A seed for one level of one game, the same everywhere.
     pub fn for_level(game: &str, level: u32) -> Self {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a over the game's key
-        for b in game.bytes() {
-            h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
-        }
-        Rng(h ^ (level as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        Rng(level_seed(game, level))
     }
 
     pub fn next_u64(&mut self) -> u64 {

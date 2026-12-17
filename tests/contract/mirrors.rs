@@ -74,12 +74,14 @@ fn boards_made_from_a_seed_are_solved_by_their_solution() {
 }
 
 #[test]
-fn mossgrids_own_beam_is_still_there() {
+fn mossgrids_levels_are_the_contracts_puzzles() {
     let level = ok("mirrors.level", json!({"level": 3}));
+    let puzzle = &level["puzzle"];
     let beam = ok(
         "mirrors.beam",
-        json!({"size": level["size"], "laser": level["laser"], "targets": level["targets"],
-               "walls": level["walls"], "mirrors": level["mirrors"], "slants": level["start"]}),
+        json!({"puzzle": puzzle, "tilts": puzzle["solution"]}),
     );
-    assert!(beam.is_object());
+    assert_eq!(beam["hit"], puzzle["targets"]);
+    let state = ok("mirrors.start", json!({"puzzle": puzzle}));
+    assert_eq!(state["tilts"], puzzle["start"]);
 }

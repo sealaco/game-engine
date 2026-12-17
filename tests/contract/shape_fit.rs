@@ -84,11 +84,16 @@ fn shapes_made_from_a_seed_are_filled_by_their_cut() {
 }
 
 #[test]
-fn mossgrids_own_place_and_turned_are_still_there() {
+fn mossgrids_levels_are_the_contracts_puzzles() {
     let level = ok("shape_fit.level", json!({"level": 3}));
+    let puzzle = &level["puzzle"];
     let turned = ok(
         "shape_fit.turned",
-        json!({"piece": level["pieces"][0], "turns": 1}),
+        json!({"piece": puzzle["pieces"][0], "turns": 1}),
     );
     assert!(turned.is_array());
+    // the contract takes it as it is: a state starts, and its `view` holds the shape's mask
+    let state = ok("shape_fit.start", json!({"puzzle": puzzle}));
+    let view = ok("shape_fit.view", json!({"puzzle": puzzle, "state": state}));
+    assert_eq!(view["shape"], puzzle["shape"]);
 }

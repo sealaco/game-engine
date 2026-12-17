@@ -1,10 +1,12 @@
 #!/bin/sh
 # Makes a release: scripts/release.sh 0.2.0
-# Checks the tree is clean, sets the version (Cargo.toml + package.json), tests, builds the JS,
-# packs game-engine-<version>.tgz, commits "Release v<version>", tags it, pushes main and the tag,
+# Checks the tree is clean, sets the version (Cargo.toml + package.json), tests, builds the JS (the
+# Mossgrid build: `build-js.sh mossgrid`; the full one, for La Promo, is built by hand), packs
+# game-engine-<version>.tgz, commits "Release v<version>", tags it, pushes main and the tag,
 # and makes the GitHub release with the tgz attached (Mossgrid installs it with its
 # scripts/update-engine.sh). Needs gh with a token that can write to sealaco/game-engine:
 # GH_TOKEN, or the file in SEALA_TOKEN_FILE (default: /home/dev/workspaces/charbel_d/seala_token).
+# RELEASE_TRAILER (optional) is added to the release commit's message (a Co-Authored-By line).
 set -e
 cd "$(dirname "$0")/.."
 
@@ -31,7 +33,7 @@ sed -i '0,/^version = ".*"/s//version = "'"$V"'"/' Cargo.toml
 npm pkg set version="$V" >/dev/null
 
 cargo test --release
-./build-js.sh
+./build-js.sh mossgrid
 rm -f game-engine-*.tgz
 npm pack --silent >/dev/null
 for f in js/engine.js js/engine.d.ts js/index.ts; do
@@ -39,7 +41,7 @@ for f in js/engine.js js/engine.d.ts js/index.ts; do
 done
 
 git add Cargo.toml Cargo.lock package.json
-git diff --cached --quiet || git commit -q -m "Release v$V"
+git diff --cached --quiet || git commit -q -m "Release v$V"${RELEASE_TRAILER:+ -m "$RELEASE_TRAILER"}
 git tag "v$V"
 git push origin main "v$V"
 

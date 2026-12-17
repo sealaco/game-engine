@@ -4,6 +4,11 @@
 //! with `tests/fixtures/mossgrid_snapshot.json`: the request, the answer's length and its FNV-1a
 //! hash. The snapshot was recorded before any contract call was added for La Promo's games.
 //!
+//! Re-recorded once on purpose, on 17 Dec 2026 (engine 0.4.0), for the four games Mossgrid moved to La
+//! Promo's rules (Arrow Escape, Light Toggle, Mirrors, Shape Fit): their calls are now `level`, `daily`,
+//! `stars` (and `turned`, `beam`) and the contract's `start`, `move`, `result`. The other 28 games' calls
+//! are the very requests and answers they were (checked against the old snapshot by request).
+//!
 //! Re-record only on purpose: `MOSSGRID_RECORD=1 cargo test --release --test mossgrid_snapshot`
 //! (a change that makes this test fail is a change of Mossgrid's answers: don't).
 
@@ -451,23 +456,45 @@ fn nut_sort(r: &mut Rec) {
 fn arrow_escape(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("arrow_escape.level", json!({"level": level}));
-        let (rows, cols, arrows) = (lv["rows"].clone(), lv["cols"].clone(), lv["arrows"].clone());
-        let n = arrows.as_array().unwrap().len();
-        for k in [0, 1, 2, n / 2, n - 1] {
-            r.ask(
-                "arrow_escape.tap",
-                json!({"rows": rows, "cols": cols, "arrows": arrows, "cell": arrows[k]["cell"]}),
+        let puzzle = lv["puzzle"].clone();
+        let state = r.ask("arrow_escape.start", json!({"puzzle": puzzle}));
+        let order = puzzle["order"].as_array().unwrap();
+        // the first arrow to leave, a blocked tap (an arrow that waits), then the rest of the order
+        let waiting = puzzle["arrows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .find(|(k, a)| **a != json!(-1) && !order[..1].contains(&json!(k)));
+        let mut now = state;
+        if let Some((k, _)) = waiting {
+            let moved = r.ask(
+                "arrow_escape.move",
+                json!({"puzzle": puzzle, "state": now, "move": {"tap": k}}),
             );
+            now = moved["state"].clone();
+        }
+        for cell in order {
+            let moved = r.ask(
+                "arrow_escape.move",
+                json!({"puzzle": puzzle, "state": now, "move": {"tap": cell}}),
+            );
+            now = moved["state"].clone();
         }
         r.ask(
-            "arrow_escape.tap",
-            json!({"rows": rows, "cols": cols, "arrows": arrows, "cell": 9999}),
+            "arrow_escape.move",
+            json!({"puzzle": puzzle, "state": now, "move": {"tap": 0}}),
         );
-        let par = lv["par_s"].as_u64().unwrap();
-        for ms in [1000, par * 1000, par * 3000, par * 9000] {
-            r.ask("arrow_escape.stars", json!({"par_s": par, "ms": ms}));
+        r.ask(
+            "arrow_escape.result",
+            json!({"puzzle": puzzle, "state": now}),
+        );
+        r.ask("arrow_escape.view", json!({"puzzle": puzzle, "state": now}));
+        for mistakes in 0..5 {
+            r.ask("arrow_escape.stars", json!({"mistakes": mistakes}));
         }
     }
+    r.ask("arrow_escape.stars", json!({}));
 }
 
 fn block_fill(r: &mut Rec) {
@@ -786,24 +813,41 @@ fn mini_golf(r: &mut Rec) {
 fn light_toggle(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("light_toggle.level", json!({"level": level}));
-        let (size, lights) = (lv["size"].clone(), lv["lights"].clone());
-        r.ask(
-            "light_toggle.solve",
-            json!({"size": size, "lights": lights}),
-        );
-        let mut now = lights.clone();
-        for cell in lv["solution"].as_array().unwrap() {
-            let tapped = r.ask(
-                "light_toggle.tap",
-                json!({"size": size, "lights": now, "cell": cell}),
+        let puzzle = lv["puzzle"].clone();
+        let mut now = r.ask("light_toggle.start", json!({"puzzle": puzzle}));
+        let solution = puzzle["solution"].as_array().unwrap();
+        // a wrong tap, taken back, the board started over, then the way out
+        for mv in [
+            json!({"tap": solution[0]}),
+            json!({"type": "undo"}),
+            json!({"type": "restart"}),
+        ] {
+            let moved = r.ask(
+                "light_toggle.move",
+                json!({"puzzle": puzzle, "state": now, "move": mv}),
             );
-            now = tapped["lights"].clone();
+            now = moved["state"].clone();
         }
         r.ask(
-            "light_toggle.tap",
-            json!({"size": size, "lights": lights, "cell": 9999}),
+            "light_toggle.move",
+            json!({"puzzle": puzzle, "state": now, "move": {"type": "undo"}}),
         );
-        let par = lv["par"].as_u64().unwrap();
+        for cell in solution {
+            let moved = r.ask(
+                "light_toggle.move",
+                json!({"puzzle": puzzle, "state": now, "move": {"tap": cell}}),
+            );
+            now = moved["state"].clone();
+        }
+        r.ask(
+            "light_toggle.result",
+            json!({"puzzle": puzzle, "state": now}),
+        );
+        r.ask(
+            "light_toggle.move",
+            json!({"puzzle": puzzle, "state": now, "move": {"tap": 0}}),
+        );
+        let par = puzzle["par"].as_u64().unwrap();
         for taps in [par, par + 2, par * 2, par * 3] {
             r.ask("light_toggle.stars", json!({"par": par, "taps": taps}));
         }
@@ -813,12 +857,31 @@ fn light_toggle(r: &mut Rec) {
 fn mirrors(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("mirrors.level", json!({"level": level}));
-        let mk = |slants: &Value| json!({"size": lv["size"], "laser": lv["laser"], "targets": lv["targets"], "walls": lv["walls"], "mirrors": lv["mirrors"], "slants": slants});
-        for slants in [&lv["start"], &lv["solution"]] {
-            r.ask("mirrors.beam", mk(slants));
-            r.ask("mirrors.solve", mk(slants));
+        let puzzle = lv["puzzle"].clone();
+        for tilts in [&puzzle["start"], &puzzle["solution"]] {
+            r.ask("mirrors.beam", json!({"puzzle": puzzle, "tilts": tilts}));
         }
-        r.ask("mirrors.beam", mk(&json!([2])));
+        r.ask("mirrors.beam", json!({"puzzle": puzzle, "tilts": [2]}));
+        let mut now = r.ask("mirrors.start", json!({"puzzle": puzzle}));
+        // the mirrors that differ from the way in `solution`, turned one by one
+        let (start, solution) = (
+            puzzle["start"].as_array().unwrap(),
+            puzzle["solution"].as_array().unwrap(),
+        );
+        for (i, cell) in puzzle["mirrors"].as_array().unwrap().iter().enumerate() {
+            if start[i] != solution[i] {
+                let moved = r.ask(
+                    "mirrors.move",
+                    json!({"puzzle": puzzle, "state": now, "move": {"turn": cell}}),
+                );
+                now = moved["state"].clone();
+            }
+        }
+        r.ask("mirrors.result", json!({"puzzle": puzzle, "state": now}));
+        r.ask(
+            "mirrors.move",
+            json!({"puzzle": puzzle, "state": now, "move": {"turn": 0}}),
+        );
         let par = lv["par"].as_u64().unwrap();
         for taps in [par, par + 2, par * 2, par * 3] {
             r.ask("mirrors.stars", json!({"par": par, "taps": taps}));
@@ -829,25 +892,40 @@ fn mirrors(r: &mut Rec) {
 fn shape_fit(r: &mut Rec) {
     for level in SAMPLE {
         let lv = r.ask("shape_fit.level", json!({"level": level}));
-        let pieces = lv["pieces"].as_array().unwrap();
+        let puzzle = lv["puzzle"].clone();
+        let pieces = puzzle["pieces"].as_array().unwrap();
         for turns in 0..5 {
             r.ask(
                 "shape_fit.turned",
                 json!({"piece": pieces[0], "turns": turns}),
             );
         }
-        let none = json!(vec![Value::Null; pieces.len()]);
-        let board = |placed: &Value| json!({"rows": lv["rows"], "cols": lv["cols"], "shape": lv["shape"], "pieces": lv["pieces"], "placed": placed});
-        r.ask("shape_fit.check", board(&none));
-        r.ask("shape_fit.check", board(&lv["solution"]));
-        let mut args = board(&none);
-        for (k, spot) in lv["solution"].as_array().unwrap().iter().enumerate() {
-            args["piece"] = json!(k);
-            args["spot"] = spot.clone();
-            r.ask("shape_fit.place", args.clone());
-            args["spot"] = json!({"cell": 0, "turns": 1});
-            r.ask("shape_fit.place", args.clone());
+        let mut now = r.ask("shape_fit.start", json!({"puzzle": puzzle}));
+        // a piece that doesn't fit, one laid and lifted, then every piece where the cut put it
+        r.ask(
+            "shape_fit.move",
+            json!({"puzzle": puzzle, "state": now, "move": {"place": 0, "turns": 1, "at": 0}}),
+        );
+        for (i, put) in puzzle["solution"].as_array().unwrap().iter().enumerate() {
+            let mv = json!({"place": i, "turns": put["turns"], "at": put["at"]});
+            let moved = r.ask(
+                "shape_fit.move",
+                json!({"puzzle": puzzle, "state": now, "move": mv}),
+            );
+            now = moved["state"].clone();
+            if i == 0 {
+                let lifted = r.ask(
+                    "shape_fit.move",
+                    json!({"puzzle": puzzle, "state": now, "move": {"lift": 0}}),
+                );
+                let again = r.ask(
+                    "shape_fit.move",
+                    json!({"puzzle": puzzle, "state": lifted["state"], "move": mv}),
+                );
+                now = again["state"].clone();
+            }
         }
+        r.ask("shape_fit.result", json!({"puzzle": puzzle, "state": now}));
         let par = lv["par_s"].as_u64().unwrap();
         for ms in [1000, par * 1000, par * 3000, par * 9000] {
             r.ask("shape_fit.stars", json!({"par_s": par, "ms": ms}));

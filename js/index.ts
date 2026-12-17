@@ -1,6 +1,12 @@
 /**
  * The games' rules from the Rust engine (src/), typed for the apps. Every call is synchronous:
  * JSON in, JSON out, through the engine's memory.
+ *
+ * The engine is built twice (`build-js.sh`): the full build has every call below; the Mossgrid build
+ * (`build-js.sh mossgrid`, what the package ships) has Mossgrid's own calls for its games (everything
+ * outside `lapromo`) and `lapromo.arrowEscape`, `lapromo.lightToggle`, `lapromo.mirrors` and
+ * `lapromo.shapeFit`, the four games it plays by La Promo's rules. Any other call there throws
+ * `no function`.
  */
 import * as wasm from './engine.js'
 
@@ -357,26 +363,21 @@ export const nutSort = {
   stars: (par: number, moves: number) => call<Stars>('nut_sort.stars', { par, moves }),
 }
 
-export interface Arrow {
-  cell: number
-  dir: 'up' | 'down' | 'left' | 'right'
-}
+/** A direction as Mossgrid's calls name it. */
+export type Dir = 'up' | 'down' | 'left' | 'right'
 
+/** A level of Arrow Escape: La Promo's puzzle (`lapromo.arrowEscape` plays it), made from the level's seed and settings. */
 export interface ArrowLevel {
-  rows: number
-  cols: number
-  arrows: Arrow[]
-  par_s: number
+  puzzle: ArrowEscapePuzzle
 }
 
 export const arrowEscape = {
+  /** Level 1 to 50: 5 × 5 with half the cells holding an arrow up to 10 × 10 with four in five, fewer arrows free to tap at the start as it goes. */
   level: (level: number) => call<ArrowLevel>('arrow_escape.level', { level }),
   /** The board for a day (days since 1970), as big as level `like`'s. */
   daily: (day: number, like: number) => call<ArrowLevel>('arrow_escape.daily', { day, like }),
-  /** A tap on the arrow on `cell`: it leaves when its way is clear, else it's blocked (a mistake). Cleared when no arrows are left. */
-  tap: (b: Pick<ArrowLevel, 'rows' | 'cols'>, arrows: Arrow[], cell: number) =>
-    call<{ arrows: Arrow[]; escaped: boolean }>('arrow_escape.tap', { rows: b.rows, cols: b.cols, arrows, cell }),
-  stars: (par_s: number, ms: number) => call<Stars>('arrow_escape.stars', { par_s, ms }),
+  /** 3 stars for a clear with no blocked tap (`result.mistakes`), a star off for each, one at the least. */
+  stars: (mistakes: number) => call<Stars>('arrow_escape.stars', { mistakes }),
 }
 
 export interface BlockState {
@@ -874,96 +875,61 @@ export const miniGolf = {
   stars: (par: number, shots: number) => call<Stars>('mini_golf.stars', { par, shots }),
 }
 
+/** A level of Light Toggle: La Promo's puzzle (`lapromo.lightToggle` plays it, with its undo and restart), made from the level's seed and settings. */
 export interface ToggleLevel {
-  size: number
-  /** Row by row: true on. */
-  lights: boolean[]
-  /** The fewest taps that turn every light off. */
-  solution: number[]
-  /** Their count: at or under it earns 3 stars. */
-  par: number
+  puzzle: LightTogglePuzzle
 }
 
 export const lightToggle = {
+  /** Level 1 to 50: 3 × 3 lit by 3 taps up to 7 × 7 lit by 13; `puzzle.par` is the fewest taps that clear it. */
   level: (level: number) => call<ToggleLevel>('light_toggle.level', { level }),
   /** The board for a day (days since 1970), as big as level `like`'s. */
   daily: (day: number, like: number) => call<ToggleLevel>('light_toggle.daily', { day, like }),
-  /** A tap on `cell`: it and the lights beside it (not at a corner) flip. Solved once every light is off. */
-  tap: (b: Pick<ToggleLevel, 'size'>, lights: boolean[], cell: number) =>
-    call<{ lights: boolean[]; solved: boolean }>('light_toggle.tap', { size: b.size, lights, cell }),
-  /** The fewest taps that turn every light off, or null when none do. */
-  solve: (b: Pick<ToggleLevel, 'size'>, lights: boolean[]) => call<number[] | null>('light_toggle.solve', { size: b.size, lights }),
+  /** 3 stars for `taps` at the par or fewer, 2 within half again, else 1 (every tap counts, undone or not). */
   stars: (par: number, taps: number) => call<Stars>('light_toggle.stars', { par, taps }),
 }
 
+/** A level of Mirrors: La Promo's puzzle (`lapromo.mirrors` plays it), made from the level's seed and settings, and its par. */
 export interface MirrorLevel {
-  size: number
-  /** The laser's edge cell, and the way it shoots (into the board). */
-  laser: { cell: number; dir: Arrow['dir'] }
-  targets: number[]
-  walls: number[]
-  /** The mirrors' cells, in order. */
-  mirrors: number[]
-  /** Each mirror's slant at the start: 0 "/", 1 "\". */
-  start: number[]
-  /** Each mirror's slant after the fewest turns. */
-  solution: number[]
-  /** The fewest turns: at or under it earns 3 stars. */
+  puzzle: MirrorsPuzzle
+  /** The fewest taps from the start that light every target (the way in `puzzle.solution` may take more). */
   par: number
 }
 
-type MirrorBoard = Pick<MirrorLevel, 'size' | 'laser' | 'targets' | 'walls' | 'mirrors'>
-const mirrorBoard = (b: MirrorBoard) => ({ size: b.size, laser: b.laser, targets: b.targets, walls: b.walls, mirrors: b.mirrors })
-
 export const mirrors = {
+  /** Level 1 to 50: 5 × 5 with one target and two mirrors on the beam's way up to 9 × 9 with three targets and eight. */
   level: (level: number) => call<MirrorLevel>('mirrors.level', { level }),
   /** The board for a day (days since 1970), as big as level `like`'s. */
   daily: (day: number, like: number) => call<MirrorLevel>('mirrors.daily', { day, like }),
   /**
-   * The beam with each mirror at `slants` (a tap turns one: 0 ↔ 1): the cells it crosses from
-   * the laser's, its way at the end (off the board or into a wall), the targets it passes, and
-   * whether it passes them all.
+   * The beam with each mirror at `tilts` (a tap turns one: 0 ↔ 1): the cells it crosses from the laser's, its
+   * way at the end (0 up, 1 right, 2 down, 3 left: off the board or into a wall) and the targets it passes.
    */
-  beam: (b: MirrorBoard, slants: number[]) =>
-    call<{ path: number[]; out: Arrow['dir']; hit: number[]; solved: boolean }>('mirrors.beam', { ...mirrorBoard(b), slants }),
-  /** The slants after the fewest turns from `slants` that solve the board, or null. */
-  solve: (b: MirrorBoard, slants: number[]) => call<number[] | null>('mirrors.solve', { ...mirrorBoard(b), slants }),
+  beam: (puzzle: MirrorsPuzzle, tilts: number[]) =>
+    call<{ path: number[]; out: 0 | 1 | 2 | 3; hit: number[] }>('mirrors.beam', { puzzle, tilts }),
+  /** 3 stars for `taps` at the par or fewer, 2 within half again, else 1. */
   stars: (par: number, taps: number) => call<Stars>('mirrors.stars', { par, taps }),
 }
 
-/** Where a piece lies: its quarter turns clockwise from the tray, and its top-left cell. */
+/** Where a piece lies: its quarter turns clockwise from the tray, and the corner of its turned box. */
 export interface FitSpot {
   turns: number
-  cell: number
+  at: number
 }
 
+/** A level of Shape Fit: La Promo's puzzle (`lapromo.shapeFit` plays it), made from the level's seed and settings, and the seconds that earn 3 stars. */
 export interface FitLevel {
-  rows: number
-  cols: number
-  /** The shape's cells, row by row. */
-  shape: number[]
-  /** The tray: each piece's squares as [row, column] from its top-left corner, as dealt. */
-  pieces: [number, number][][]
-  /** One fill (any exact fill wins). */
-  solution: FitSpot[]
+  puzzle: ShapeFitPuzzle
   par_s: number
 }
 
-type FitBoard = Pick<FitLevel, 'rows' | 'cols' | 'shape' | 'pieces'>
-const fitBoard = (b: FitBoard) => ({ rows: b.rows, cols: b.cols, shape: b.shape, pieces: b.pieces })
-
 export const shapeFit = {
+  /** Level 1 to 50: 3 pieces up to 8. */
   level: (level: number) => call<FitLevel>('shape_fit.level', { level }),
   /** The puzzle for a day (days since 1970), with as many pieces as level `like`. */
   daily: (day: number, like: number) => call<FitLevel>('shape_fit.daily', { day, like }),
   /** A piece turned a quarter clockwise `turns` times (never flipped), its top-left corner at [0, 0]. */
   turned: (piece: [number, number][], turns: number) => call<[number, number][]>('shape_fit.turned', { piece, turns }),
-  /** The pieces after laying piece `piece` at `spot` (moved if it was down), or null when it leaves the shape or overlaps another. */
-  place: (b: FitBoard, placed: (FitSpot | null)[], piece: number, spot: FitSpot) =>
-    call<(FitSpot | null)[] | null>('shape_fit.place', { ...fitBoard(b), placed, piece, spot }),
-  /** The cells the pieces cover, and whether they fill the shape exactly. */
-  check: (b: FitBoard, placed: (FitSpot | null)[]) =>
-    call<{ covered: number[]; solved: boolean }>('shape_fit.check', { ...fitBoard(b), placed }),
   stars: (par_s: number, ms: number) => call<Stars>('shape_fit.stars', { par_s, ms }),
 }
 
@@ -984,7 +950,7 @@ export interface JamBrick {
 
 /** A gate in the frame (the rest is wall): its side, first cell along it and length. */
 export interface JamGate {
-  side: Arrow['dir']
+  side: Dir
   at: number
   len: number
   color: number
@@ -3394,11 +3360,11 @@ export interface ShapeFitPuzzle {
   cols: number
   shape: number[]
   pieces: [number, number][][]
-  solution: { turns: number; at: number }[]
+  solution: FitSpot[]
   time_limit_s: number
 }
 export interface ShapeFitState {
-  placed: ({ turns: number; at: number } | null)[]
+  placed: (FitSpot | null)[]
   solved: boolean
   finished: boolean
 }

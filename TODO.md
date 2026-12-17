@@ -11,8 +11,11 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
   the calls beyond play for fourteen of the first nineteen games (17 Dec 2026, 26 minutes; +0.3 MB). The
   same engine as WebAssembly was about 4.3 MB (0.88 MB gzipped) after the speed games, 6.0 MB (1.2 MB
   gzipped) after the quiz and content games, 7.3 MB (1.4 MB gzipped) after the twenty (+1.3 MB: Brick
-  Jam's search, Half & Half's logic and the two new random generators weigh most) and is 7.3 MB
-  (1.4 MB gzipped; +52 KB) now.
+  Jam's search, Half & Half's logic and the two new random generators weigh most), 7.3 MB (1.4 MB
+  gzipped; +52 KB) after the calls beyond play, and 7.2 MB (1.4 MB gzipped) at v0.4.0. The full JavaScript
+  build at v0.4.0 (17 Dec 2026, after Mossgrid's own Arrow Escape, Light Toggle, Mirrors and Shape Fit left
+  the engine): 53.0 MB (4.3 MB gzipped), 33 minutes on the shared server under load (3.7 of them cargo).
+  (MB are millions of bytes; gzip -6.)
   La Promo's students play in the web app, and
   browsers run WebAssembly: load the `.wasm` there and keep the JavaScript build for native apps
   only (Mossgrid). Also look at loading a game's part only when it is played.
@@ -27,19 +30,22 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
   Python's steps with it makes the very same board. Worth it only for games where a day's board must
   survive the switch.
 - **Light Toggle, Mirrors, Shape Fit, Arrow Escape** were built separately in La Promo and
-  Mossgrid. The contract's calls follow La Promo's Python exactly (batch 5a: `arrow_escape::contract`,
-  `light_toggle::contract`, `mirrors::contract`, `shape_fit::contract`); Mossgrid's calls keep their
-  own rules, which differ in boards, tie-breaks, shapes' encoding and what a result counts
-  (`STATUS.md`, "The four built twice"). To decide with the user: Mossgrid moves to La Promo's rules
-  (then its levels change, which `tests/mossgrid_snapshot.rs` would catch: record it again on
-  purpose) or stays as it is. Brick Jam's rules already agree.
+  Mossgrid; the user decided on 17 Dec 2026 that Mossgrid plays La Promo's rules, and engine 0.4.0 has
+  only those (the contract's calls, `STATUS.md` "The four built twice, now once"). Mossgrid's levels for
+  them are other boards now (a player's finished level numbers stay). Brick Jam's rules already agree.
 
-## ⚠ When Mossgrid moves to a newer engine
-- **Mossgrid's download grows with every La Promo game.** It runs the JavaScript build, which was
-  about 11 MB at v0.3.0 and is 51.2 MB on `main` (17 Dec 2026), most of it La Promo's games and
-  contract calls Mossgrid never makes. Before Mossgrid takes a new release: build only what Mossgrid
-  uses (its 32 games' calls, behind cargo features), or give Mossgrid the engine as native code (a
-  new APK) instead of JavaScript. Time the phone's first start and a level's making either way.
+## When Mossgrid moves to a newer engine
+- **Mossgrid's download** is the JavaScript build, which grew with every La Promo game (about 11 MB at
+  v0.3.0, 51.2 MB on `main` on 17 Dec 2026). Cargo features split it now (`./build-js.sh mossgrid`, v0.4.0):
+  the Mossgrid build is 11.3 MB of JavaScript (1.0 MB gzipped)
+  and 1.7 MB of WebAssembly (0.4 MB gzipped), built in 6 minutes: about what v0.3.0 was (~11 MB) and a
+  fifth of the full build (53.0 MB, 7.2 MB WebAssembly). The cargo features are `mossgrid` (Mossgrid's own
+  calls for its 32 games, the games only it has) and `promo` (the contract's calls for all the games, and
+  the games only La Promo has); four games (Arrow Escape, Light Toggle, Mirrors, Shape Fit) are in both,
+  because Mossgrid plays them by La Promo's rules. The full build stays: `./build-js.sh` (or `full`), for La
+  Promo's app later. Still to do: give Mossgrid the engine as native code (a new APK) instead of JavaScript, and
+  time the phone's first start and a level's making either way (`design/STATUS.md` in Mossgrid has the
+  node timings of v0.4.0's dailies).
 
 ## Not in the contract yet
 - **Checks of a day that need the days around it.** `issues` reads a day against the bank it is sent
