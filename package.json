@@ -1,6 +1,6 @@
 {
   "name": "game-engine",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "The games' rules in Rust, built to JS for the apps (build-js.sh)",
   "main": "js/index.ts",
   "types": "js/index.ts",
