@@ -2,7 +2,8 @@
 
 What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **Server calls**:
 `make`, `start`, `view`, `move`/`check`, `result`, `reveal` as La Promo's server needs them.
-**Matches La Promo**: fixtures recorded from La Promo's Python replayed by a Rust test.
+**Matches La Promo**: fixtures recorded from La Promo's Python replayed by a Rust test. The arcade games (`arcade`)
+are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`.
 
 | Game | Kind | La Promo | Mossgrid | Rules | Server calls | Matches La Promo |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -13,6 +14,7 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | ballpark | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | beirut_traffic (`unjam.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | block_fill | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
+| brick_breaker | arcade | lab | – | ✓ | ✓ | n/a |
 | brick_jam | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | bridges | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | cage_maths | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -39,6 +41,7 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | in_order | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | kakuro | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | keep_track | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
+| knife_throw | arcade | lab | – | ✓ | ✓ | n/a |
 | lebanon_guessr | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | letter_cross | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | liftoff | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
@@ -67,8 +70,9 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | safe_sweep | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | signal | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
-| slitherlink | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | skyscrapers | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
+| slitherlink | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
+| snake | arcade | lab | – | ✓ | ✓ | n/a |
 | sound_guess | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | spot_difference | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | sprint_2048 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -76,6 +80,8 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | sun_moon (`half_half.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | tents | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | this_or_that | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| times_up | arcade | lab | – | ✓ | ✓ | n/a |
+| tower_stack | arcade | lab | – | ✓ | ✓ | n/a |
 | trace | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | trail | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | triples | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -86,6 +92,7 @@ What each game has, against `CONTRACT.md`. **Rules**: the game is in `src/`. **S
 | what_comes_next | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | word_of_the_day | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | word_search | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| zig_zag | arcade | lab | – | ✓ | ✓ | n/a |
 
 ## The games on the contract
 

@@ -23,13 +23,16 @@ pyo3 = { version = "0.30", features = ["abi3-py39"], optional = true }
 # Piece, What Comes Next, Equation, Trace): both apps play them by La Promo's rules, and Mossgrid's `level` and
 # `daily` for them are made from those rules. Safe Sweep's contract calls are in every build too: Mossgrid plays
 # its own boards by them (La Promo's lives).
-default = ["mossgrid", "promo"]
+default = ["mossgrid", "promo", "arcade"]
 # Mossgrid's own calls for its games (`level`, `daily`, `stars` and the moves its screens make: `tube_sort.pour`,
 # `light_up.check`…), and the games only Mossgrid has (Sudoku, Nut Sort, Block Fill, Kakuro, Dominoes,
 # Futoshiki, Skyscrapers, Hitori, Rectangles, Tents, Mosaic, Slitherlink, Nurikabe, Fillomino).
 mossgrid = []
 # The contract's calls (CONTRACT.md: La Promo's rules) for every game, and the games only La Promo has.
 promo = []
+# The arcade games (Tower Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag: src/arcade.rs), played
+# live on the phone and replayed on the server from their input log. `build-js.sh arcade` is a build of them alone.
+arcade = []
 python = ["dep:pyo3"]
 
 [profile.release]

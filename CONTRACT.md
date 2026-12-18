@@ -101,6 +101,14 @@ settings' `issues`), what a game shows of itself (`day_summary`, `public_setting
 photo's address for a student (`addressed`), and picking a day's content from a bank (`lock_content`, the
 days' building). Not covered yet: live 1v1 duels (`apps/api/app/games/duels/` in La Promo's games lab).
 
+## The arcade games
+Tower Stack, Knife Throw, Time's Up, Snake, Brick Breaker and Zig Zag have no La Promo Python original: their rules
+start here. They are played live, so their calls are their own (`src/arcade.rs`): `make {seed, settings}`, `start`,
+`move {puzzle, state, move, elapsed_ms}` (the game run on to the clock, then the input: a whole number, or null for
+none), `check {puzzle, taps, since_ms?}` (La Promo's tap log replayed from the start: the server's score), `result`,
+`reveal`, `view` and `solve` (a computer's play). The state is `{tick, ended, game}`. A fixed tick and whole numbers
+only: the same log ends the same way on a phone and on the server.
+
 ## Never in the engine
 A clock, randomness without the seed, network, files, screens, points formulas, saving.
 

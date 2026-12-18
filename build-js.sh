@@ -7,6 +7,8 @@
 #   ./build-js.sh mossgrid   only what Mossgrid calls (`--no-default-features --features mossgrid`):
 #                            its own calls for its games and La Promo's rules for the ten games it plays
 #                            by them; about a third of the size, and what `scripts/release.sh` packs
+#   ./build-js.sh arcade     the arcade games alone (`--no-default-features --features arcade`), with
+#                            `js/arcade.ts` their typed calls: what La Promo's Games Lab plays them with
 #
 # OUT=path ./build-js.sh …   writes the JS there instead of js/engine.js (to keep both builds)
 set -e
@@ -14,7 +16,8 @@ cd "$(dirname "$0")"
 case "${1:-full}" in
   full) FEATURES="" ;;
   mossgrid) FEATURES="--no-default-features --features mossgrid" ;;
-  *) echo "usage: ./build-js.sh [full|mossgrid]" >&2; exit 1 ;;
+  arcade) FEATURES="--no-default-features --features arcade" ;;
+  *) echo "usage: ./build-js.sh [full|mossgrid|arcade]" >&2; exit 1 ;;
 esac
 OUT="${OUT:-js/engine.js}"
 # shellcheck disable=SC2086

@@ -4,6 +4,8 @@
 
 #[cfg(feature = "promo")]
 pub mod a_day_as;
+#[cfg(feature = "arcade")]
+pub mod arcade;
 #[cfg(feature = "promo")]
 pub mod anagram_rush;
 pub mod arith;
@@ -14,6 +16,8 @@ pub mod bac_sprint;
 pub mod ballpark;
 #[cfg(feature = "mossgrid")]
 pub mod block_fill;
+#[cfg(feature = "arcade")]
+pub mod brick_breaker;
 pub mod brick_jam;
 pub mod bridges;
 pub mod cage_maths;
@@ -62,6 +66,8 @@ pub mod in_order;
 pub mod kakuro;
 #[cfg(feature = "promo")]
 pub mod keep_track;
+#[cfg(feature = "arcade")]
+pub mod knife_throw;
 #[cfg(feature = "promo")]
 pub mod lebanon_guessr;
 #[cfg(feature = "promo")]
@@ -116,6 +122,8 @@ pub mod seeds;
 pub mod shape_fit;
 #[cfg(feature = "promo")]
 pub mod signal;
+#[cfg(feature = "arcade")]
+pub mod snake;
 #[cfg(feature = "mossgrid")]
 pub mod skyscrapers;
 #[cfg(feature = "mossgrid")]
@@ -131,6 +139,10 @@ pub mod sudoku;
 pub mod tents;
 #[cfg(feature = "promo")]
 pub mod this_or_that;
+#[cfg(feature = "arcade")]
+pub mod times_up;
+#[cfg(feature = "arcade")]
+pub mod tower_stack;
 pub mod trace;
 pub mod trail;
 pub mod triples;
@@ -146,6 +158,8 @@ pub mod what_comes_next;
 pub mod word_of_the_day;
 #[cfg(feature = "promo")]
 pub mod word_search;
+#[cfg(feature = "arcade")]
+pub mod zig_zag;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -218,6 +232,7 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "a_day_as" => game::serve::<a_day_as::ADayAs>(call, args),
         #[cfg(feature = "promo")]
         "anagram_rush" => game::serve::<anagram_rush::AnagramRush>(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "arrow_escape" => arrow_escape::call(call, args),
         #[cfg(feature = "promo")]
         "bac_sprint" => game::serve::<bac_sprint::BacSprint>(call, args),
@@ -227,6 +242,9 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "beirut_traffic" => unjam::call(call, args),
         #[cfg(feature = "promo")]
         "brick_jam" => brick_jam::contract::call(call, args),
+        #[cfg(feature = "arcade")]
+        "brick_breaker" => arcade::serve::<brick_breaker::BrickBreaker>(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "bridges" => bridges::call(call, args),
         #[cfg(feature = "promo")]
         "cage_maths" => cage_maths::call(call, args),
@@ -242,6 +260,7 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "daily_quiz" => game::serve::<daily_quiz::QuickFire>(call, args),
         #[cfg(feature = "promo")]
         "emoji_says" => game::serve::<emoji_says::EmojiSays>(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "equation" => equation::call(call, args),
         #[cfg(feature = "promo")]
         "flip_arrows" => game::serve::<flip_arrows::FlipArrows>(call, args),
@@ -265,17 +284,21 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "in_order" => game::serve::<in_order::InOrder>(call, args),
         #[cfg(feature = "promo")]
         "keep_track" => game::serve::<keep_track::KeepTrack>(call, args),
+        #[cfg(feature = "arcade")]
+        "knife_throw" => arcade::serve::<knife_throw::KnifeThrow>(call, args),
         #[cfg(feature = "promo")]
         "lebanon_guessr" => game::serve::<lebanon_guessr::LebanonGuessr>(call, args),
         #[cfg(feature = "promo")]
         "letter_cross" => game::serve::<letter_cross::LetterCross>(call, args),
         #[cfg(feature = "promo")]
         "liftoff" => liftoff::call(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "light_toggle" => light_toggle::call(call, args),
         #[cfg(feature = "promo")]
         "light_up" => light_up::call(call, args),
         #[cfg(feature = "promo")]
         "link_chain" => link_chain::call(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "lone_tile" => lone_tile::call(call, args),
         #[cfg(feature = "promo")]
         "make_24" => make_24::call(call, args),
@@ -283,7 +306,9 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),
         #[cfg(feature = "promo")]
         "mini_golf" => mini_golf::call(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "mirrors" => mirrors::call(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "missing_piece" => missing_piece::call(call, args),
         #[cfg(feature = "promo")]
         "n_back" => game::serve::<n_back::NBack>(call, args),
@@ -301,12 +326,16 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "pin_it" => game::serve::<pin_it::PinIt>(call, args),
         #[cfg(feature = "promo")]
         "pixel_art" => nonogram::call(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "safe_sweep" => safe_sweep::call(call, args),
         #[cfg(feature = "promo")]
         "pipe_pairs" => pipe_pairs::call(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "shape_fit" => shape_fit::call(call, args),
         #[cfg(feature = "promo")]
         "signal" => game::serve::<signal::Signal>(call, args),
+        #[cfg(feature = "arcade")]
+        "snake" => arcade::serve::<snake::Snake>(call, args),
         #[cfg(feature = "promo")]
         "sound_guess" => game::serve::<sound_guess::SoundGuess>(call, args),
         #[cfg(feature = "promo")]
@@ -317,11 +346,17 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "sun_moon" => half_half::call(call, args),
         #[cfg(feature = "promo")]
         "this_or_that" => game::serve::<this_or_that::ThisOrThat>(call, args),
+        #[cfg(feature = "arcade")]
+        "times_up" => arcade::serve::<times_up::TimesUp>(call, args),
+        #[cfg(feature = "arcade")]
+        "tower_stack" => arcade::serve::<tower_stack::TowerStack>(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "trace" => trace::call(call, args),
         #[cfg(feature = "promo")]
         "trail" => trail::call(call, args),
         #[cfg(feature = "promo")]
         "tube_sort" => tube_sort::call(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "triples" => triples::call(call, args),
         #[cfg(feature = "promo")]
         "two_truths" => game::serve::<two_truths::TwoTruths>(call, args),
@@ -329,11 +364,14 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "waterworks" => waterworks::call(call, args),
         #[cfg(feature = "promo")]
         "waffle" => game::serve::<waffle::Waffle>(call, args),
+        #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "what_comes_next" => what_comes_next::call(call, args),
         #[cfg(feature = "promo")]
         "word_of_the_day" => game::serve::<word_of_the_day::MysteryWord>(call, args),
         #[cfg(feature = "promo")]
         "word_search" => game::serve::<word_search::WordSearch>(call, args),
+        #[cfg(feature = "arcade")]
+        "zig_zag" => arcade::serve::<zig_zag::ZigZag>(call, args),
         _ => None,
     }
 }
