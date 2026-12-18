@@ -7,7 +7,8 @@
   "files": [
     "js/engine.js",
     "js/engine.d.ts",
-    "js/index.ts"
+    "js/index.ts",
+    "js/arcade.ts"
   ],
   "repository": "github:sealaco/game-engine",
   "license": "UNLICENSED",
