@@ -1,7 +1,7 @@
 /**
  * The games' rules from the Rust engine (src/), typed for the apps. Every call is synchronous:
- * JSON in, JSON out: through the JS build's memory (`call.ts`), or on a phone through the app's native
- * module, the engine compiled natively (`call.native.ts`).
+ * JSON in, JSON out, through the JS build's memory (`call.ts`), on a phone too: so a new version reaches
+ * phones over the air.
  *
  * The engine is built twice (`build-js.sh`): the full build has every call below; the Mossgrid build
  * (`build-js.sh mossgrid`, what the package ships) has Mossgrid's own calls for its games (everything

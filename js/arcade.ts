@@ -4,7 +4,7 @@
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
- * `arcade-call` (the native engine on a phone, real WebAssembly on the web, which loads first: `engineReady`).
+ * `arcade-call` (the JS build on a phone, real WebAssembly on the web, which loads first: `engineReady`).
  */
 import { callJson } from './arcade-call'
 
