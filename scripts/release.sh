@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes a release: scripts/release.sh 0.2.0
-# Checks the tree is clean, sets the version (Cargo.toml + package.json), tests (the `fast-test` profile), builds the JS (the
+# Checks the tree is clean, sets the version (Cargo.toml, package.json and pyproject.toml: the Python wheel's), tests (the `fast-test` profile), builds the JS (the
 # Mossgrid build: `build-js.sh mossgrid`; the full one, for La Promo, is built by hand), packs
 # game-engine-<version>.tgz, commits "Release v<version>", tags it, pushes main and the tag,
 # and makes the GitHub release with the tgz attached (Mossgrid installs it with its
@@ -31,6 +31,7 @@ PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
 # the version, in both files (cargo test below updates Cargo.lock)
 sed -i '0,/^version = ".*"/s//version = "'"$V"'"/' Cargo.toml
 npm pkg set version="$V" >/dev/null
+sed -i '0,/^version = ".*"/s//version = "'"$V"'"/' pyproject.toml
 
 cargo test --profile fast-test
 ./build-js.sh mossgrid
@@ -40,7 +41,7 @@ for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts js/call.ts js/call
   tar -tzf "$TGZ" | grep -qx "package/$f" || { echo "$TGZ lacks $f" >&2; exit 1; }
 done
 
-git add Cargo.toml Cargo.lock package.json
+git add Cargo.toml Cargo.lock package.json pyproject.toml
 git diff --cached --quiet || git commit -q -m "Release v$V"${RELEASE_TRAILER:+ -m "$RELEASE_TRAILER"}
 git tag "v$V"
 git push origin main "v$V"
