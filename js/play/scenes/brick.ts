@@ -4,28 +4,37 @@ import { type Frame, type SceneMaker, glossy, matte, stage, widen } from './stag
 
 /** The engine's board (1,000,000 × 1,400,000) is 10 × 14 world units, its depth on the floor. */
 const SCALE = 10 / 1_000_000
-const ROWS = [
-  0xff5a5f, 0xffb400, 0x3ddc97, 0x4d96ff, 0xb15cff, 0xff7ab6, 0x00c2d1, 0xff8a3d, 0x9be15d,
-]
 const MOST = 14 * 9
 const HIGH = 0.55
+
+/** Brick Breaker's colours: the sky (top, bottom), the board's floor and rails, each row's bricks, the paddle, the ball. */
+export const brickLook = {
+  sky: ['#2B1D6B', '#120C33'] as [string, string],
+  floor: '#22306B',
+  rails: '#5B6FD6',
+  rows: ['#FF5A5F', '#FFB400', '#3DDC97', '#4D96FF', '#B15CFF', '#FF7AB6', '#00C2D1', '#FF8A3D', '#9BE15D'],
+  paddle: '#FF8A3D',
+  ball: '#FFFFFF',
+}
+export type BrickLook = typeof brickLook
 
 /**
  * Brick Breaker in 3D: the board lies on the floor seen from behind the paddle, the wall of bricks
  * at its far end. The engine's `x` is the world's `x`, its `y` the world's depth (`z`).
  */
-export const brickScene: SceneMaker<Frame<BrickPuzzle, BrickState>> = (canvas) => {
-  const st = stage(canvas, ['#2B1D6B', '#120C33'])
+export const brickScene: SceneMaker<Frame<BrickPuzzle, BrickState>, BrickLook> = (canvas, look) => {
+  const st = stage(canvas, look.sky)
+  const rows = look.rows.length ? look.rows : brickLook.rows
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200)
   camera.position.set(5, 15.5, 20.5)
   camera.lookAt(5, 0, 7.3)
 
   const floor = new THREE.Mesh(
     st.keep(new THREE.BoxGeometry(10.6, 0.4, 14.8)),
-    st.keep(matte(0x22306b)),
+    st.keep(matte(look.floor)),
   )
   floor.position.set(5, -0.45, 7.2)
-  const railMaterial = st.keep(matte(0x5b6fd6))
+  const railMaterial = st.keep(matte(look.rails))
   const side = st.keep(new THREE.BoxGeometry(0.3, 0.8, 14.8))
   const left = new THREE.Mesh(side, railMaterial)
   left.position.set(-0.15, 0, 7.2)
@@ -36,8 +45,8 @@ export const brickScene: SceneMaker<Frame<BrickPuzzle, BrickState>> = (canvas) =
   st.scene.add(floor, left, right, back)
 
   const box = st.keep(new THREE.BoxGeometry(1, 1, 1))
-  const colours = ROWS.map((c) => st.keep(matte(c)))
-  const tough = ROWS.map((c) =>
+  const colours = rows.map((c) => st.keep(matte(c)))
+  const tough = rows.map((c) =>
     st.keep(
       new THREE.MeshStandardMaterial({
         color: new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.45),
@@ -51,12 +60,12 @@ export const brickScene: SceneMaker<Frame<BrickPuzzle, BrickState>> = (canvas) =
     st.scene.add(mesh)
     return mesh
   })
-  const paddle = new THREE.Mesh(new THREE.BufferGeometry(), st.keep(glossy(0xff8a3d)))
+  const paddle = new THREE.Mesh(new THREE.BufferGeometry(), st.keep(glossy(look.paddle)))
   paddle.rotation.z = Math.PI / 2
   let paddleWidth = 0
   const ball = new THREE.Mesh(
     st.keep(new THREE.SphereGeometry(BRICKS.R * SCALE * 1.25, 24, 18)),
-    st.keep(glossy(0xffffff)),
+    st.keep(glossy(look.ball)),
   )
   const shadow = new THREE.Mesh(
     st.keep(new THREE.CircleGeometry(BRICKS.R * SCALE * 1.4, 20)),
@@ -79,7 +88,7 @@ export const brickScene: SceneMaker<Frame<BrickPuzzle, BrickState>> = (canvas) =
         mesh.visible = hits > 0
         if (!hits) return
         const row = Math.floor(i / cols)
-        mesh.material = (hits > 1 ? tough : colours)[row % ROWS.length] ?? colours[0]!
+        mesh.material = (hits > 1 ? tough : colours)[row % rows.length] ?? colours[0]!
         mesh.scale.set(bw * SCALE, HIGH, BRICKS.BRICK_H * SCALE)
         mesh.position.set(
           (BRICKS.SIDE + (i % cols) * (bw + BRICKS.GAP) + bw / 2) * SCALE,

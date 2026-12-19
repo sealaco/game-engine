@@ -10,15 +10,26 @@ const FLASH_MS = 450
 /** Where the camera looks from, around what it looks at. */
 const EYE = new THREE.Vector3(9, 8, 11)
 
-/** Each floor's colour: the hue turns a little with each floor. */
-const hue = (floor: number) => new THREE.Color().setHSL((0.02 + floor * 0.05) % 1, 0.78, 0.56)
+/** Tower Stack's colours: the sky (top, bottom), the base, the clouds, a perfect drop's flash, and the floors'. */
+export const towerLook = {
+  sky: ['#4FC3F7', '#D7F3FF'] as [string, string],
+  base: '#F3E3C3',
+  clouds: '#FFFFFF',
+  flash: '#FFFFFF',
+  /** The first floor's hue (0 to 1) and its turn with each floor, at this saturation and lightness. */
+  floors: { hue: 0.02, turn: 0.05, saturation: 0.78, lightness: 0.56 },
+}
+export type TowerLook = typeof towerLook
 
 /**
  * Tower Stack in 3D: slabs on a tall base against the sky, the camera rising with the tower; a
  * piece cut off falls away, a perfect drop flashes.
  */
-export const towerScene: SceneMaker<Frame<TowerPuzzle, TowerState>> = (canvas) => {
-  const st = stage(canvas, ['#4FC3F7', '#D7F3FF'])
+export const towerScene: SceneMaker<Frame<TowerPuzzle, TowerState>, TowerLook> = (canvas, look) => {
+  const st = stage(canvas, look.sky)
+  const f = look.floors
+  /** Each floor's colour: the hue turns a little with each floor. */
+  const hue = (floor: number) => new THREE.Color().setHSL((f.hue + floor * f.turn) % 1, f.saturation, f.lightness)
   const view = flatCamera(16, 1.3)
   const box = st.keep(new THREE.BoxGeometry(1, 1, 1))
   const materials: THREE.MeshLambertMaterial[] = []
@@ -26,18 +37,18 @@ export const towerScene: SceneMaker<Frame<TowerPuzzle, TowerState>> = (canvas) =
     materials[floor] ??= st.keep(matte(hue(floor)))
     return materials[floor]
   }
-  const plinth = st.keep(matte(0xf3e3c3))
+  const plinth = st.keep(matte(look.base))
   const floors: THREE.Mesh[] = []
   const block = new THREE.Mesh(box, colourOf(1))
   const fallMaterial = st.keep(new THREE.MeshLambertMaterial({ transparent: true }))
   const fall = new THREE.Mesh(box, fallMaterial)
-  const flashMaterial = st.keep(new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true }))
+  const flashMaterial = st.keep(new THREE.LineBasicMaterial({ color: look.flash, transparent: true }))
   const flash = new THREE.LineSegments(st.keep(new THREE.EdgesGeometry(box)), flashMaterial)
   st.scene.add(block, fall, flash)
 
   // Clouds far behind, a few white puffs each, drifting slowly.
   const puff = st.keep(new THREE.SphereGeometry(1, 16, 12))
-  const white = st.keep(matte(0xffffff))
+  const white = st.keep(matte(look.clouds))
   const spots: [number, number, number][] = [
     [-6, 3, 1.4],
     [9, 7, 1],

@@ -9,6 +9,15 @@ const BALL = 0.27
 const EYE = new THREE.Vector3(10, 12, 10)
 const LEAD = 1.6
 
+/** Zig Zag's colours: the sky (top, bottom), the path, the tiles passed, the ball. */
+export const zigLook = {
+  sky: ['#8D6BFF', '#4B2FC4'] as [string, string],
+  path: '#FFD23F',
+  passed: '#FFB21F',
+  ball: '#FF3B5C',
+}
+export type ZigLook = typeof zigLook
+
 /** Each tile's `x` along the path (its `y` is its index less that), from the path's runs. */
 export function tilesOf(runs: readonly number[]): number[] {
   const xs = [0]
@@ -27,12 +36,12 @@ export function tilesOf(runs: readonly number[]): number[] {
  * The engine's `x` runs up to the right of the screen and `y` up to the left: tile (x, y) stands at
  * world (-y, -x). Tiles left behind sink away; off the path, the ball drops.
  */
-export const zigScene: SceneMaker<Frame<ZigPuzzle, ZigState>> = (canvas) => {
-  const st = stage(canvas, ['#8D6BFF', '#4B2FC4'])
+export const zigScene: SceneMaker<Frame<ZigPuzzle, ZigState>, ZigLook> = (canvas, look) => {
+  const st = stage(canvas, look.sky)
   const view = flatCamera(12, 1.35)
   const column = st.keep(new THREE.BoxGeometry(1, 4, 1))
-  const yellow = st.keep(matte(0xffd23f))
-  const passed = st.keep(matte(0xffb21f))
+  const yellow = st.keep(matte(look.path))
+  const passed = st.keep(matte(look.passed))
   const tiles = Array.from({ length: BEHIND + AHEAD }, () => {
     const mesh = new THREE.Mesh(column, yellow)
     st.scene.add(mesh)
@@ -40,7 +49,7 @@ export const zigScene: SceneMaker<Frame<ZigPuzzle, ZigState>> = (canvas) => {
   })
   const ball = new THREE.Mesh(
     st.keep(new THREE.SphereGeometry(BALL, 32, 24)),
-    st.keep(glossy(0xff3b5c)),
+    st.keep(glossy(look.ball)),
   )
   const shadow = new THREE.Mesh(
     st.keep(new THREE.CircleGeometry(BALL * 1.1, 24)),

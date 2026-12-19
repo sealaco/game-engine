@@ -8,7 +8,8 @@ export interface Scene<S> {
   dispose: () => void
 }
 
-export type SceneMaker<S> = (canvas: HTMLCanvasElement) => Scene<S>
+/** A scene made on `canvas` with its colours (`look`: the game's own, with an app's changes). */
+export type SceneMaker<S, L = unknown> = (canvas: HTMLCanvasElement, look: L) => Scene<S>
 
 /** What a scene draws: the engine's puzzle and state, and the game's clock (ms). */
 export interface Frame<P, G> {

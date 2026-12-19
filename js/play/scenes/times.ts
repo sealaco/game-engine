@@ -7,6 +7,23 @@ const FLOOR = -3.2
 const LINE = 5.2
 const OVER = 0.3
 
+/**
+ * Time's Up's colours: the sky (top, bottom), the glass, its stand and rim, the line (a gold ring), and the bar: its
+ * own before a tap, then `good` on time, `warn` off, `bad` a miss.
+ */
+export const timesLook = {
+  sky: ['#FFA26B', '#FF5E86'] as [string, string],
+  glass: '#FFFFFF',
+  stand: '#3A2A5C',
+  rim: '#FFFFFF',
+  line: '#FFC83D',
+  bar: '#3DDCFF',
+  good: '#3DDC97',
+  warn: '#FFB400',
+  bad: '#FF5A5F',
+}
+export type TimesLook = typeof timesLook
+
 /** What a scene of Time's Up shows: the bar's level (1: the line), whether it shows, its colour. */
 export interface TubeFrame extends Frame<TimesUpPuzzle, TimesUpState> {
   level: number
@@ -18,8 +35,8 @@ export interface TubeFrame extends Frame<TimesUpPuzzle, TimesUpState> {
  * Time's Up in 3D: a glass tube on a stand, the liquid rising toward a gold ring (the line); it
  * vanishes part way up, and after a tap shows where it really was.
  */
-export const timesScene: SceneMaker<TubeFrame> = (canvas) => {
-  const st = stage(canvas, ['#FFA26B', '#FF5E86'])
+export const timesScene: SceneMaker<TubeFrame, TimesLook> = (canvas, look) => {
+  const st = stage(canvas, look.sky)
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100)
   camera.position.set(0, 2.2, 16.5)
   camera.lookAt(0, -0.1, 0)
@@ -29,7 +46,7 @@ export const timesScene: SceneMaker<TubeFrame> = (canvas) => {
     st.keep(new THREE.CylinderGeometry(1.05, 1.05, height, 48, 1, true)),
     st.keep(
       new THREE.MeshStandardMaterial({
-        color: 0xffffff,
+        color: look.glass,
         transparent: true,
         opacity: 0.22,
         roughness: 0.05,
@@ -41,22 +58,22 @@ export const timesScene: SceneMaker<TubeFrame> = (canvas) => {
   glass.position.y = FLOOR + height / 2
   const stand = new THREE.Mesh(
     st.keep(new THREE.CylinderGeometry(1.6, 1.8, 0.6, 48)),
-    st.keep(matte(0x3a2a5c)),
+    st.keep(matte(look.stand)),
   )
   stand.position.y = FLOOR - 0.3
   const rim = new THREE.Mesh(
     st.keep(new THREE.TorusGeometry(1.05, 0.06, 12, 48)),
-    st.keep(matte(0xffffff)),
+    st.keep(matte(look.rim)),
   )
   rim.rotation.x = Math.PI / 2
   rim.position.y = FLOOR + height
   const ring = new THREE.Mesh(
     st.keep(new THREE.TorusGeometry(1.16, 0.09, 16, 64)),
-    st.keep(new THREE.MeshStandardMaterial({ color: 0xffc83d, metalness: 0.7, roughness: 0.25 })),
+    st.keep(new THREE.MeshStandardMaterial({ color: look.line, metalness: 0.7, roughness: 0.25 })),
   )
   ring.rotation.x = Math.PI / 2
   ring.position.y = FLOOR + LINE
-  const liquidMaterial = st.keep(glossy(0x3ddcff))
+  const liquidMaterial = st.keep(glossy(look.bar))
   const liquid = new THREE.Mesh(
     st.keep(new THREE.CylinderGeometry(0.95, 0.95, 1, 48)),
     liquidMaterial,

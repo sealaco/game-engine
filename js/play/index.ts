@@ -1,13 +1,20 @@
 /**
  * The arcade games played on a web page: the engine's rules (real WebAssembly on the web), the game's clock, the
  * touches and the 3D scene, all on the page, so nothing leaves it per frame. An app shows a game in a web view
- * (Mossgrid: an Expo DOM component) or on its own page, and hears back only what it shows around the board
- * (`onFrame`, on the page), each tap or swipe (a haptic) and the end. Needs three.js.
+ * (Mossgrid: an Expo DOM component) or on its own page (La Promo's Games Lab), and hears back only what it shows
+ * around the board (`onFrame`, on the page), each input (the log a server replays), each tap or swipe (a haptic) and
+ * the end. Needs three.js.
+ *
+ * An app makes a game its own with its colours (`look`: only the ones it changes) or a whole scene of its own
+ * (`scene`: drawn from the same frames; start from a copy of the game's file in `scenes/`). The rules, the touches
+ * and the clock are the same everywhere: they are what the server replays.
  */
 import {
+  type Arcade,
   BRICKS,
   READY_MS,
   type Run,
+  type Tap,
   type TimesUpPuzzle,
   type TimesUpState,
   brickBreaker,
@@ -18,31 +25,57 @@ import {
   towerStack,
   zigZag,
 } from '../arcade'
-import { brickScene } from './scenes/brick'
-import { knifeScene } from './scenes/knife'
-import { snakeScene } from './scenes/snake'
-import type { Scene } from './scenes/stage'
-import { timesScene } from './scenes/times'
-import { towerScene } from './scenes/tower'
-import { zigScene } from './scenes/zig'
+import { brickLook, brickScene } from './scenes/brick'
+import { knifeLook, knifeScene } from './scenes/knife'
+import { snakeLook, snakeScene } from './scenes/snake'
+import type { Scene, SceneMaker } from './scenes/stage'
+import { timesLook, timesScene } from './scenes/times'
+import { towerLook, towerScene } from './scenes/tower'
+import { zigLook, zigScene } from './scenes/zig'
 
-/** Each game: its rules, its scene and what a touch does (a tap, a swipe that turns, a drag that moves). */
+export { brickLook, brickScene, knifeLook, knifeScene, snakeLook, snakeScene, timesLook, timesScene }
+export { towerLook, towerScene, zigLook, zigScene }
+export type { BrickLook } from './scenes/brick'
+export type { KnifeLook } from './scenes/knife'
+export type { SnakeLook } from './scenes/snake'
+export { type Frame, type Scene, type SceneMaker, flatCamera, glossy, matte, stage, unit, widen } from './scenes/stage'
+export type { TimesLook, TubeFrame } from './scenes/times'
+export type { TowerLook } from './scenes/tower'
+export type { ZigLook } from './scenes/zig'
+
+/** Each game: its rules, its scene and colours, and what a touch does (a tap, a swipe that turns, a drag that moves). */
 const GAMES = {
-  tower_stack: { rules: towerStack, scene: towerScene, touch: 'tap' },
-  knife_throw: { rules: knifeThrow, scene: knifeScene, touch: 'tap' },
-  times_up: { rules: timesUp, scene: timesScene, touch: 'tap' },
-  snake: { rules: snake, scene: snakeScene, touch: 'swipe' },
-  brick_breaker: { rules: brickBreaker, scene: brickScene, touch: 'drag' },
-  zig_zag: { rules: zigZag, scene: zigScene, touch: 'tap' },
+  tower_stack: { rules: towerStack, scene: towerScene, look: towerLook, touch: 'tap' },
+  knife_throw: { rules: knifeThrow, scene: knifeScene, look: knifeLook, touch: 'tap' },
+  times_up: { rules: timesUp, scene: timesScene, look: timesLook, touch: 'tap' },
+  snake: { rules: snake, scene: snakeScene, look: snakeLook, touch: 'swipe' },
+  brick_breaker: { rules: brickBreaker, scene: brickScene, look: brickLook, touch: 'drag' },
+  zig_zag: { rules: zigZag, scene: zigScene, look: zigLook, touch: 'tap' },
 } as const
 
 export type ArcadeKey = keyof typeof GAMES
+/** A game's colours. */
+export type LookOf<K extends ArcadeKey> = (typeof GAMES)[K]['look']
+/** A game's state in the engine. */
+export type StateOf<K extends ArcadeKey> = (typeof GAMES)[K]['rules'] extends Arcade<any, infer G, any> ? G : never
+
+/** The keys a game takes (`press`): Space and Enter tap; the arrows turn the snake and move the paddle. */
+export const KEYS: Record<ArcadeKey, readonly string[]> = {
+  tower_stack: [' ', 'Enter'],
+  knife_throw: [' ', 'Enter'],
+  times_up: [' ', 'Enter'],
+  snake: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
+  brick_breaker: ['ArrowLeft', 'ArrowRight'],
+  zig_zag: [' ', 'Enter'],
+}
 
 /** A swipe this long (CSS pixels) turns the snake. */
 const SWIPE = 18
 /** The paddle's place goes to the engine at most this often while dragging (the log's size). */
 const SEND_MS = 40
-/** A frame the page slept through (the app in the background) moves the clock this much at most. */
+/** An arrow key moves the paddle this many of the engine's steps. */
+const KEY_STEPS = 12
+/** A frame the page slept through (the app in the background) moves the player's own clock this much at most. */
 const MOST_FRAME_MS = 1000
 /** Time's Up: a tap this close to the line is on time, unless the app says otherwise (`near`). */
 const SPOT_ON_MS = 30
@@ -52,8 +85,8 @@ export interface Tube {
   round: number
   level: number
   showing: boolean
-  /** The last tap's offset (ms, early below 0), null for a miss; none before a tap. */
-  off?: number | null
+  /** The last tap's offset (ms, early below 0), null for a miss; undefined before a tap. */
+  off: number | null | undefined
 }
 
 /** Time's Up's tube at `ms` on the game's clock. */
@@ -75,45 +108,63 @@ export function tubeOf(puzzle: TimesUpPuzzle, s: TimesUpState, ms: number): Tube
 }
 
 /** One frame played: the engine's state at `ms` on the game's clock, and Time's Up's tube. */
-export interface Played {
-  run: Run<any>
+export interface Played<G = any> {
+  run: Run<G>
   ms: number
   tube: Tube | null
 }
 
-export interface PlayOptions {
-  game: ArcadeKey
+export interface PlayOptions<K extends ArcadeKey = ArcadeKey> {
+  game: K
   /** The engine's puzzle (its `make`). */
   puzzle: unknown
-  /** Time's Up's bar: `accent` before a tap, then `good` on time (within `near` ms), `warn` off, `bad` a miss. */
-  colours: { accent: string; good: string; warn: string; bad: string }
+  /** The colours the app changes; the rest are the game's own. */
+  look?: Partial<LookOf<K>>
+  /** The app's own scene for the game, drawn from the same frames (the game's own when none). */
+  scene?: SceneMaker<any, LookOf<K>>
+  /** Time's Up: a tap this close (ms) to the line shows `good`, a farther one `warn`. */
   near?: number
-  /** The clock held from the start (the rules open). */
+  /**
+   * The game's clock (ms since its start), the app's; it is read from the first frame. None: the player's own, which
+   * starts with the first frame and stands still while `pause`d.
+   */
+  clock?: () => number
+  /** The player's own clock held from the start (the rules open). */
   paused?: boolean
+  /** Inputs made before (a reload): replayed first, so the game goes on where it was. */
+  taps?: readonly Tap[]
+  /** Each new input as it goes to the engine: the log a server replays. */
+  onInput?: (tap: Tap) => void
   /** Each frame, on the page. */
-  onFrame?: (played: Played) => void
+  onFrame?: (played: Played<StateOf<K>>) => void
   /** A tap or a swipe that counted (the paddle's drag isn't one). */
   onTap?: () => void
   /** The game over: its last frame. */
-  onEnd?: (played: Played) => void
+  onEnd?: (played: Played<StateOf<K>>) => void
   /** Something broke (the game stops). */
   onError?: (error: unknown) => void
 }
 
 export interface Player {
-  /** The clock held (the rules open over the game), or going again. */
+  /** A key the app gives the game (one of its `KEYS`; it decides when keys are the game's). */
+  press: (key: string) => void
+  /** The player's own clock held (the rules open over the game), or going again. */
   pause: (on: boolean) => void
   /** Done: the loop, the touches, the scene and the engine's game let go. */
   stop: () => void
 }
 
 /**
- * Plays `game` on `canvas`, which takes its touches: the clock starts once the engine has loaded, and each frame
- * moves the game on to it in the engine (only the clock and an input go in) and draws it.
+ * Plays `game` on `canvas`, which takes its touches: once the engine has loaded, the inputs made before are replayed,
+ * and each frame moves the game on to the clock in the engine (only the clock and an input go in) and draws it.
  */
-export function play(canvas: HTMLCanvasElement, options: PlayOptions): Player {
-  const { game, puzzle, colours, near = SPOT_ON_MS } = options
-  const { rules, scene: makeScene, touch } = GAMES[game]
+export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: PlayOptions<K>): Player {
+  const { game, puzzle, near = SPOT_ON_MS } = options
+  const own = GAMES[game]
+  const rules = own.rules as Arcade<unknown, any, unknown>
+  const touch = own.touch as 'tap' | 'swipe' | 'drag'
+  const look = { ...own.look, ...options.look } as LookOf<K>
+  const makeScene = (options.scene ?? own.scene) as SceneMaker<any, LookOf<K>>
   let live: ReturnType<typeof rules.open> | null = null
   let scene: Scene<any> | null = null
   let run: Run<any> | null = null
@@ -128,22 +179,28 @@ export function play(canvas: HTMLCanvasElement, options: PlayOptions): Player {
     options.onError?.(error)
   }
 
-  /** The clock moved on to now, unless held. */
+  /** The clock moved on to now: the app's, or the player's own unless held. It never goes back. */
   const advance = () => {
+    if (options.clock) {
+      ms = Math.max(ms, options.clock())
+      return
+    }
     const now = performance.now()
     const dt = Math.min(now - last, MOST_FRAME_MS)
     last = now
     if (!paused) ms += dt
   }
 
+  const bar = look as unknown as { bar: string; good: string; warn: string; bad: string }
   const colourOf = (off: number | null | undefined) =>
-    off === undefined ? colours.accent : off === null ? colours.bad : Math.abs(off) <= near ? colours.good : colours.warn
+    off === undefined ? bar.bar : off === null ? bar.bad : Math.abs(off) <= near ? bar.good : bar.warn
 
   /** The game moved on to the clock with the input `move`, drawn and told; at its end, `onEnd`. */
   const step = (move: number | null) => {
     if (!live || done) return
     try {
       const at = Math.round(ms)
+      if (move !== null) options.onInput?.({ t_ms: at, cell: 0, value: move })
       const out = live.step(move, at)
       run = out.state
       const tube = game === 'times_up' ? tubeOf(puzzle as TimesUpPuzzle, out.state.game as TimesUpState, at) : null
@@ -182,6 +239,7 @@ export function play(canvas: HTMLCanvasElement, options: PlayOptions): Player {
   let grab = { x: 0, paddle: 0 }
   let held = false
   let sent = { value: -1, at: 0 }
+  const paddleNow = () => (run?.game as { paddle?: number } | undefined)?.paddle ?? BRICKS.W / 2
   const paddleTo = (middle: number, force: boolean) => {
     const value = Math.max(0, Math.min(250, Math.round(middle / BRICKS.STEP)))
     const now = performance.now()
@@ -195,7 +253,7 @@ export function play(canvas: HTMLCanvasElement, options: PlayOptions): Player {
     held = true
     canvas.setPointerCapture?.(e.pointerId)
     from = { x: e.clientX, y: e.clientY }
-    grab = { x: e.clientX, paddle: (run?.game as { paddle?: number } | undefined)?.paddle ?? BRICKS.W / 2 }
+    grab = { x: e.clientX, paddle: paddleNow() }
     if (touch === 'tap') input(0, true)
   }
   const move = (e: PointerEvent) => {
@@ -242,18 +300,30 @@ export function play(canvas: HTMLCanvasElement, options: PlayOptions): Player {
   engineReady
     .then(() => {
       if (stopped) return
-      scene = makeScene(canvas) as Scene<any>
+      scene = makeScene(canvas, look)
       fit()
       sized.observe(canvas)
-      live = rules.open(puzzle as never)
+      live = rules.open(puzzle)
       run = live.first
+      for (const tap of options.taps ?? []) {
+        if (tap.cell !== 0) continue
+        ms = Math.max(ms, tap.t_ms)
+        if (live.step(tap.value, tap.t_ms).finished) break
+      }
       last = performance.now()
+      advance()
       step(null)
       if (!done) frame = requestAnimationFrame(loop)
     })
     .catch(fail)
 
   return {
+    press(key) {
+      if (!KEYS[game].includes(key)) return
+      if (touch === 'tap') return input(0, true)
+      if (touch === 'swipe') return input(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(key), true)
+      paddleTo(paddleNow() + (key === 'ArrowLeft' ? -1 : 1) * KEY_STEPS * BRICKS.STEP, true)
+    },
     pause(on) {
       if (live) advance()
       paused = on

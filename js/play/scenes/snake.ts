@@ -11,15 +11,31 @@ const STEPS = [
   [0, -1],
 ] as const
 
+/** Snake's colours: the sky (top, bottom), the lawn's two checks, its dirt and hedge, the snake, its eyes, the apple. */
+export const snakeLook = {
+  sky: ['#7FD3FF', '#C9F0FF'] as [string, string],
+  lawn: ['#AADF56', '#9BD34A'] as [string, string],
+  dirt: '#7A5A33',
+  hedge: '#2F7D32',
+  body: '#4E7CF6',
+  head: '#3A63E0',
+  eyes: '#FFFFFF',
+  pupils: '#1B1B2B',
+  apple: '#E8333A',
+  stem: '#5B3A1E',
+  leaf: '#3FAE3A',
+}
+export type SnakeLook = typeof snakeLook
+
 /** A checked lawn of `n` × `n` cells. */
-function lawn(n: number): THREE.CanvasTexture {
+function lawn(n: number, [light, dark]: [string, string]): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = n * 8
   const ctx = canvas.getContext('2d')
   if (ctx) {
     for (let r = 0; r < n; r++)
       for (let c = 0; c < n; c++) {
-        ctx.fillStyle = (r + c) % 2 ? '#9BD34A' : '#AADF56'
+        ctx.fillStyle = (r + c) % 2 ? dark : light
         ctx.fillRect(c * 8, r * 8, 8, 8)
       }
   }
@@ -34,14 +50,14 @@ function lawn(n: number): THREE.CanvasTexture {
  * Snake in 3D: a checked lawn in a hedge, the snake's rounded blocks gliding from cell to cell
  * between two of the engine's steps, its head with eyes, a red apple bobbing.
  */
-export const snakeScene: SceneMaker<Frame<SnakePuzzle, SnakeState>> = (canvas) => {
-  const st = stage(canvas, ['#7FD3FF', '#C9F0FF'])
+export const snakeScene: SceneMaker<Frame<SnakePuzzle, SnakeState>, SnakeLook> = (canvas, look) => {
+  const st = stage(canvas, look.sky)
   const view = flatCamera(10, 1)
   const part = st.keep(new RoundedBoxGeometry(0.86, 0.62, 0.86, 3, 0.2))
-  const body = st.keep(matte(0x4e7cf6))
-  const head = st.keep(matte(0x3a63e0))
-  const eyeWhite = st.keep(matte(0xffffff))
-  const pupil = st.keep(matte(0x1b1b2b))
+  const body = st.keep(matte(look.body))
+  const head = st.keep(matte(look.head))
+  const eyeWhite = st.keep(matte(look.eyes))
+  const pupil = st.keep(matte(look.pupils))
   const eye = st.keep(new THREE.SphereGeometry(0.12, 12, 10))
   const dot = st.keep(new THREE.SphereGeometry(0.06, 10, 8))
   const parts: THREE.Mesh[] = []
@@ -56,16 +72,16 @@ export const snakeScene: SceneMaker<Frame<SnakePuzzle, SnakeState>> = (canvas) =
   const apple = new THREE.Group()
   const fruit = new THREE.Mesh(
     st.keep(new THREE.SphereGeometry(0.36, 24, 18)),
-    st.keep(glossy(0xe8333a)),
+    st.keep(glossy(look.apple)),
   )
   const stem = new THREE.Mesh(
     st.keep(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 6)),
-    st.keep(matte(0x5b3a1e)),
+    st.keep(matte(look.stem)),
   )
   stem.position.y = 0.4
   const leaf = new THREE.Mesh(
     st.keep(new THREE.SphereGeometry(0.12, 10, 8)),
-    st.keep(matte(0x3fae3a)),
+    st.keep(matte(look.leaf)),
   )
   leaf.scale.set(1.4, 0.4, 0.7)
   leaf.position.set(0.14, 0.45, 0)
@@ -92,8 +108,8 @@ export const snakeScene: SceneMaker<Frame<SnakePuzzle, SnakeState>> = (canvas) =
       if (size !== puzzle.size) {
         size = puzzle.size
         if (ground) st.scene.remove(ground)
-        const top = st.keep(new THREE.MeshLambertMaterial({ map: st.keep(lawn(size)) }))
-        const dirt = st.keep(matte(0x7a5a33))
+        const top = st.keep(new THREE.MeshLambertMaterial({ map: st.keep(lawn(size, look.lawn)) }))
+        const dirt = st.keep(matte(look.dirt))
         ground = new THREE.Mesh(st.keep(new THREE.BoxGeometry(size, 0.4, size)), [
           dirt,
           dirt,
@@ -106,7 +122,7 @@ export const snakeScene: SceneMaker<Frame<SnakePuzzle, SnakeState>> = (canvas) =
         // a hedge round the lawn, a little lower
         const hedge = new THREE.Mesh(
           st.keep(new THREE.BoxGeometry(size + 1, 0.7, size + 1)),
-          st.keep(matte(0x2f7d32)),
+          st.keep(matte(look.hedge)),
         )
         hedge.position.y = -0.25
         ground.add(hedge)

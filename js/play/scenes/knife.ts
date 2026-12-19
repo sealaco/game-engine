@@ -10,22 +10,38 @@ const BITE = 0.28
 const REST_Y = -3.1
 const MOST = 40
 
+/** Knife Throw's colours: the sky (top, bottom), the log (its face, rings, heart and bark), the knives' steel and
+ * guard, and their handles: thrown this game, stuck in the log from its start, the next. */
+export const knifeLook = {
+  sky: ['#4D9BFF', '#1C46A8'] as [string, string],
+  wood: '#E9B97F',
+  rings: '#C98E55',
+  heart: '#B87A42',
+  bark: '#8B5A2B',
+  steel: '#DFE6EF',
+  guard: '#2B2B35',
+  thrown: '#D2452E',
+  stuck: '#8A8F9C',
+  next: '#FFB21F',
+}
+export type KnifeLook = typeof knifeLook
+
 /** The log's face: light wood with rings. */
-function woodFace(): THREE.CanvasTexture {
+function woodFace(look: KnifeLook): THREE.CanvasTexture {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 256
   const ctx = canvas.getContext('2d')
   if (ctx) {
-    ctx.fillStyle = '#E9B97F'
+    ctx.fillStyle = look.wood
     ctx.fillRect(0, 0, 256, 256)
-    ctx.strokeStyle = '#C98E55'
+    ctx.strokeStyle = look.rings
     for (let r = 14; r < 128; r += 15) {
       ctx.lineWidth = 3 + (r % 3)
       ctx.beginPath()
       ctx.arc(128 + (r % 5) - 2, 128, r, 0, Math.PI * 2)
       ctx.stroke()
     }
-    ctx.fillStyle = '#B87A42'
+    ctx.fillStyle = look.heart
     ctx.beginPath()
     ctx.arc(128, 128, 6, 0, Math.PI * 2)
     ctx.fill()
@@ -39,8 +55,8 @@ function woodFace(): THREE.CanvasTexture {
  * Knife Throw in 3D: a wooden log spins, knives stand out of it; the next knife waits below and
  * flies up on a tap. A knife is built tip at its origin, pointing down, its handle up.
  */
-export const knifeScene: SceneMaker<Frame<KnifePuzzle, KnifeState>> = (canvas) => {
-  const st = stage(canvas, ['#4D9BFF', '#1C46A8'])
+export const knifeScene: SceneMaker<Frame<KnifePuzzle, KnifeState>, KnifeLook> = (canvas, look) => {
+  const st = stage(canvas, look.sky)
   const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100)
   camera.position.set(0, 0.3, 20)
   camera.lookAt(0, 0.3, 0)
@@ -50,15 +66,15 @@ export const knifeScene: SceneMaker<Frame<KnifePuzzle, KnifeState>> = (canvas) =
     return st.keep(m)
   }
   const steel = fade(
-    new THREE.MeshStandardMaterial({ color: 0xdfe6ef, metalness: 0.85, roughness: 0.25 }),
+    new THREE.MeshStandardMaterial({ color: look.steel, metalness: 0.85, roughness: 0.25 }),
   )
   const guard = fade(
-    new THREE.MeshStandardMaterial({ color: 0x2b2b35, metalness: 0.4, roughness: 0.5 }),
+    new THREE.MeshStandardMaterial({ color: look.guard, metalness: 0.4, roughness: 0.5 }),
   )
   const handles = {
-    mine: fade(new THREE.MeshLambertMaterial({ color: 0xd2452e })),
-    old: fade(new THREE.MeshLambertMaterial({ color: 0x8a8f9c })),
-    next: fade(new THREE.MeshLambertMaterial({ color: 0xffb21f })),
+    mine: fade(new THREE.MeshLambertMaterial({ color: look.thrown })),
+    old: fade(new THREE.MeshLambertMaterial({ color: look.stuck })),
+    next: fade(new THREE.MeshLambertMaterial({ color: look.next })),
   }
   const blade = st.keep(new THREE.BoxGeometry(0.18, 1.05, 0.05))
   const tip = st.keep(new THREE.ConeGeometry(0.09, 0.3, 4))
@@ -81,8 +97,8 @@ export const knifeScene: SceneMaker<Frame<KnifePuzzle, KnifeState>> = (canvas) =
 
   const log = new THREE.Group()
   log.position.y = LOG_Y
-  const bark = fade(new THREE.MeshLambertMaterial({ color: 0x8b5a2b }))
-  const face = fade(new THREE.MeshLambertMaterial({ map: st.keep(woodFace()) }))
+  const bark = fade(new THREE.MeshLambertMaterial({ color: look.bark }))
+  const face = fade(new THREE.MeshLambertMaterial({ map: st.keep(woodFace(look)) }))
   const trunk = new THREE.Mesh(st.keep(new THREE.CylinderGeometry(R, R, 1, 64)), [bark, face, face])
   trunk.rotation.x = Math.PI / 2
   log.add(trunk)
