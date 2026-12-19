@@ -75,3 +75,39 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
   the app wants them without La Promo's server.
 - **Live 1v1 duels** (La Promo's games-lab `apps/api/app/games/duels/`: Buzzer Trivia, Connect
   Four, Tarneeb, Tug of War) and Mossgrid's same-Wi-Fi race: two players, one state.
+
+## Next arcade games (after Play Us)
+
+Play Us (the "Playus" group-challenge app) has about 30 one-minute games. Six are built (`src/arcade.rs`: Tower
+Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag) and eight are close to games La Promo already has
+(Quick Maths, Telephone, Swipe Fast, Speedgolf and Hole Rush, Memory, Grid Recall, Reaction Grid, Trace). These are
+left, to pick from. There is no official list: the names come from an unofficial fan practice site
+(github.com/byalexjaime2-debug/Play-us, no licence: names only, never its code), the App Store page and reviews.
+A \* marks a game whose rules that site guessed from its name: check Play Us itself before building it.
+
+- **Timing**
+  - **Rope Jump:** tap to jump a turning rope, faster and faster.
+  - **Park It\*:** a car rolls in; brake so it stops inside the spot.
+  - **Dice Roll\*:** stop a rolling die on the target face.
+  - **Rhythm:** tap on the beat.
+- **Arcade**
+  - **Jumpy\*:** jump from platform to platform.
+  - **Keep Up:** keep the ball in the air with taps.
+  - **Ballracer\*:** steer a ball down a track.
+  - **Anchors\*:** swing from anchor to anchor, letting go to fly to the next.
+  - **Ramp Roll:** roll on, dodge the holes and jump the ramp (new in Play Us).
+  - **Magnet Mess:** dodge the magnets for 30 seconds (new in Play Us).
+- **Skill**
+  - **Sword Balance:** keep a sword balanced on a fingertip.
+  - **Tilt Lab\*:** tilt the phone to roll a ball to the goal (needs the phone's motion sensor).
+- **Reflex**
+  - **Piano:** tap only the black tiles as they come down.
+  - **Ninja Chop:** slice the fruit, never a bomb.
+  - **Arrow Wall\*:** tap the arrows that point the asked way.
+- **Brain**
+  - **Pí:** type as many digits of π as you can.
+- **Named but unknown** (seen only by name in TikTok videos): React!, Kenney's Race, SpeedGolf 2.
+
+Each new one is a game in `src/arcade.rs`'s pattern (a 5 ms tick, whole numbers, `check` replaying the input log,
+`solve` a computer player), its 3D scene in `js/play/scenes/` and its `look`, then La Promo's game package and
+Mossgrid's level (README: "The arcade games").
