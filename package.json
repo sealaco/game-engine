@@ -1,7 +1,7 @@
 {
   "name": "game-engine",
   "version": "0.6.6",
-  "description": "The games' rules in Rust for the apps: JS calls (the JS build on phones, WebAssembly on the web) and the arcade games on a web page (js/play)",
+  "description": "The games' rules in Rust for the apps: JS calls (the JS build on phones, WebAssembly on the web) and the arcade games' player on a web page (js/play: rules, clock, touches; each app draws)",
   "main": "js/index.ts",
   "types": "js/index.ts",
   "files": [
@@ -15,14 +15,6 @@
     "js/call.ts",
     "js/play/"
   ],
-  "peerDependencies": {
-    "three": ">=0.180.0"
-  },
-  "peerDependenciesMeta": {
-    "three": {
-      "optional": true
-    }
-  },
   "repository": "github:sealaco/game-engine",
   "license": "UNLICENSED",
   "private": true

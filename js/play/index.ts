@@ -1,13 +1,9 @@
 /**
- * The arcade games played on a web page: the engine's rules (real WebAssembly on the web), the game's clock, the
- * touches and the 3D scene, all on the page, so nothing leaves it per frame. An app shows a game in a web view
- * (Mossgrid: an Expo DOM component) or on its own page (La Promo's Games Lab), and hears back only what it shows
- * around the board (`onFrame`, on the page), each input (the log a server replays), each tap or swipe (a haptic) and
- * the end. Needs three.js.
- *
- * An app makes a game its own with its colours (`look`: only the ones it changes) or a whole scene of its own
- * (`scene`: drawn from the same frames; start from a copy of the game's file in `scenes/`). The rules, the touches
- * and the clock are the same everywhere: they are what the server replays.
+ * The arcade games played on a web page: the engine's rules (real WebAssembly on the web), the game's clock and the
+ * touches, all on the page, so nothing leaves it per frame. The app draws the game (`scene`, its own: each app its
+ * look) from each frame, and hears back only what it shows around the board (`onFrame`), each input (the log a
+ * server replays), each tap or swipe (a haptic) and the end. The rules, the touches and the clock are the same
+ * everywhere: they are what the server replays.
  */
 import {
   type Arcade,
@@ -25,37 +21,17 @@ import {
   towerStack,
   zigZag,
 } from '../arcade'
-import { brickLook, brickScene } from './scenes/brick'
-import { knifeLook, knifeScene } from './scenes/knife'
-import { snakeLook, snakeScene } from './scenes/snake'
-import type { Scene, SceneMaker } from './scenes/stage'
-import { timesLook, timesScene } from './scenes/times'
-import { towerLook, towerScene } from './scenes/tower'
-import { zigLook, zigScene } from './scenes/zig'
-
-export { brickLook, brickScene, knifeLook, knifeScene, snakeLook, snakeScene, timesLook, timesScene }
-export { towerLook, towerScene, zigLook, zigScene }
-export type { BrickLook } from './scenes/brick'
-export type { KnifeLook } from './scenes/knife'
-export type { SnakeLook } from './scenes/snake'
-export { type Frame, type Scene, type SceneMaker, flatCamera, glossy, matte, stage, unit, widen } from './scenes/stage'
-export type { TimesLook, TubeFrame } from './scenes/times'
-export type { TowerLook } from './scenes/tower'
-export type { ZigLook } from './scenes/zig'
-
-/** Each game: its rules, its scene and colours, and what a touch does (a tap, a swipe that turns, a drag that moves). */
+/** Each game: its rules and what a touch does (a tap, a swipe that turns, a drag that moves). */
 const GAMES = {
-  tower_stack: { rules: towerStack, scene: towerScene, look: towerLook, touch: 'tap' },
-  knife_throw: { rules: knifeThrow, scene: knifeScene, look: knifeLook, touch: 'tap' },
-  times_up: { rules: timesUp, scene: timesScene, look: timesLook, touch: 'tap' },
-  snake: { rules: snake, scene: snakeScene, look: snakeLook, touch: 'swipe' },
-  brick_breaker: { rules: brickBreaker, scene: brickScene, look: brickLook, touch: 'drag' },
-  zig_zag: { rules: zigZag, scene: zigScene, look: zigLook, touch: 'tap' },
+  tower_stack: { rules: towerStack, touch: 'tap' },
+  knife_throw: { rules: knifeThrow, touch: 'tap' },
+  times_up: { rules: timesUp, touch: 'tap' },
+  snake: { rules: snake, touch: 'swipe' },
+  brick_breaker: { rules: brickBreaker, touch: 'drag' },
+  zig_zag: { rules: zigZag, touch: 'tap' },
 } as const
 
 export type ArcadeKey = keyof typeof GAMES
-/** A game's colours. */
-export type LookOf<K extends ArcadeKey> = (typeof GAMES)[K]['look']
 /** A game's state in the engine. */
 export type StateOf<K extends ArcadeKey> = (typeof GAMES)[K]['rules'] extends Arcade<any, infer G, any> ? G : never
 
@@ -77,9 +53,6 @@ const SEND_MS = 40
 const KEY_STEPS = 12
 /** A frame the page slept through (the app in the background) moves the player's own clock this much at most. */
 const MOST_FRAME_MS = 1000
-/** Time's Up: a tap this close to the line is on time, unless the app says otherwise (`near`). */
-const SPOT_ON_MS = 30
-
 /** Time's Up's round shown (1 first), the bar's level (1 at the line), whether it shows, and the last tap's offset. */
 export interface Tube {
   round: number
@@ -114,16 +87,30 @@ export interface Played<G = any> {
   tube: Tube | null
 }
 
+/** What the app's scene draws each frame: the puzzle and the frame played. */
+export interface Frame<G = any> extends Played<G> {
+  puzzle: unknown
+}
+
+/**
+ * A game drawn on the canvas, the app's own: sized with it, drawn each frame, let go at the end. Brick Breaker's drag
+ * reads the canvas's width as the field's (`BRICKS.W`): its scene draws the field that wide.
+ */
+export interface Scene<G = any> {
+  resize: (width: number, height: number) => void
+  draw: (frame: Frame<G>) => void
+  dispose: () => void
+}
+
+/** Makes a game's scene on the canvas. */
+export type SceneMaker<G = any> = (canvas: HTMLCanvasElement) => Scene<G>
+
 export interface PlayOptions<K extends ArcadeKey = ArcadeKey> {
   game: K
   /** The engine's puzzle (its `make`). */
   puzzle: unknown
-  /** The colours the app changes; the rest are the game's own. */
-  look?: Partial<LookOf<K>>
-  /** The app's own scene for the game, drawn from the same frames (the game's own when none). */
-  scene?: SceneMaker<any, LookOf<K>>
-  /** Time's Up: a tap this close (ms) to the line shows `good`, a farther one `warn`. */
-  near?: number
+  /** The app's scene for the game: how it looks. */
+  scene: SceneMaker<StateOf<K>>
   /**
    * The game's clock (ms since its start), the app's; it is read from the first frame. None: the player's own, which
    * starts with the first frame and stands still while `pause`d.
@@ -159,12 +146,10 @@ export interface Player {
  * and each frame moves the game on to the clock in the engine (only the clock and an input go in) and draws it.
  */
 export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: PlayOptions<K>): Player {
-  const { game, puzzle, near = SPOT_ON_MS } = options
+  const { game, puzzle } = options
   const own = GAMES[game]
   const rules = own.rules as Arcade<unknown, any, unknown>
   const touch = own.touch as 'tap' | 'swipe' | 'drag'
-  const look = { ...own.look, ...options.look } as LookOf<K>
-  const makeScene = (options.scene ?? own.scene) as SceneMaker<any, LookOf<K>>
   let live: ReturnType<typeof rules.open> | null = null
   let scene: Scene<any> | null = null
   let run: Run<any> | null = null
@@ -191,10 +176,6 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     if (!paused) ms += dt
   }
 
-  const bar = look as unknown as { bar: string; good: string; warn: string; bad: string }
-  const colourOf = (off: number | null | undefined) =>
-    off === undefined ? bar.bar : off === null ? bar.bad : Math.abs(off) <= near ? bar.good : bar.warn
-
   /** The game moved on to the clock with the input `move`, drawn and told; at its end, `onEnd`. */
   const step = (move: number | null) => {
     if (!live || done) return
@@ -205,11 +186,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       run = out.state
       const tube = game === 'times_up' ? tubeOf(puzzle as TimesUpPuzzle, out.state.game as TimesUpState, at) : null
       const played = { run: out.state, ms: at, tube }
-      scene?.draw(
-        tube
-          ? { puzzle, run: out.state, ms: at, level: tube.level, shown: tube.showing, colour: colourOf(tube.off) }
-          : { puzzle, run: out.state, ms: at },
-      )
+      scene?.draw({ ...played, puzzle })
       options.onFrame?.(played)
       if (!out.finished) return
       done = true
@@ -300,7 +277,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   engineReady
     .then(() => {
       if (stopped) return
-      scene = makeScene(canvas, look)
+      scene = options.scene(canvas)
       fit()
       sized.observe(canvas)
       live = rules.open(puzzle)

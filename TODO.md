@@ -109,5 +109,5 @@ A \* marks a game whose rules that site guessed from its name: check Play Us its
 - **Named but unknown** (seen only by name in TikTok videos): React!, Kenney's Race, SpeedGolf 2.
 
 Each new one is a game in `src/arcade.rs`'s pattern (a 5 ms tick, whole numbers, `check` replaying the input log,
-`solve` a computer player), its 3D scene in `js/play/scenes/` and its `look`, then La Promo's game package and
+`solve` a computer player), then each app's scene (its own drawing), La Promo's game package and
 Mossgrid's level (README: "The arcade games").

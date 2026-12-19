@@ -67,7 +67,7 @@ else
 fi
 rm -f game-engine-*.tgz
 npm pack --silent >/dev/null
-for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts js/arcade-call.ts js/arcade-call.web.ts js/arcade-wasm.ts js/call.ts js/play/index.ts js/play/scenes/stage.ts; do
+for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts js/arcade-call.ts js/arcade-call.web.ts js/arcade-wasm.ts js/call.ts js/play/index.ts; do
   tar -tzf "$TGZ" | grep -qx "package/$f" || { echo "$TGZ lacks $f" >&2; exit 1; }
 done
 
