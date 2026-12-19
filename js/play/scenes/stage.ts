@@ -66,8 +66,11 @@ export function stage(canvas: HTMLCanvasElement, sky: [string, string]) {
   }
 }
 
-/** An orthographic camera showing `tall` world units top to bottom, whatever the board's shape. */
-export function flatCamera(tall: number) {
+/**
+ * An orthographic camera showing `tall` world units top to bottom on a board of `shape` (its height for a width of 1),
+ * or a wider one; a taller board (a phone's screen) keeps the width and shows more above and below.
+ */
+export function flatCamera(tall: number, shape: number) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400)
   const view = {
     camera,
@@ -79,14 +82,26 @@ export function flatCamera(tall: number) {
     },
     /** The view made again after `tall` changed. */
     fit() {
-      camera.top = view.tall / 2
-      camera.bottom = -view.tall / 2
-      camera.left = (-view.tall * view.aspect) / 2
-      camera.right = (view.tall * view.aspect) / 2
+      const tall = Math.max(view.tall, view.tall / (shape * view.aspect))
+      camera.top = tall / 2
+      camera.bottom = -tall / 2
+      camera.left = (-tall * view.aspect) / 2
+      camera.right = (tall * view.aspect) / 2
       camera.updateProjectionMatrix()
     },
   }
   return view
+}
+
+/**
+ * A perspective camera sized to a `width` × `height` board: its vertical view `fov` (degrees) on a board of `shape`
+ * (its height for a width of 1) or a wider one; a taller board keeps the width and shows more above and below.
+ */
+export function widen(camera: THREE.PerspectiveCamera, fov: number, shape: number, width: number, height: number) {
+  camera.aspect = width / Math.max(1, height)
+  const tall = 1 / camera.aspect
+  camera.fov = tall > shape ? (360 / Math.PI) * Math.atan(Math.tan((fov * Math.PI) / 360) * (tall / shape)) : fov
+  camera.updateProjectionMatrix()
 }
 
 /** A lambert (matte) material of `colour`. */

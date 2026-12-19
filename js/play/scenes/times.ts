@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { TimesUpPuzzle, TimesUpState } from '../../arcade'
-import { type Frame, type SceneMaker, glossy, matte, stage } from './stage'
+import { type Frame, type SceneMaker, glossy, matte, stage, widen } from './stage'
 
 /** The tube: its bottom, where the line is above it, and how far it reaches past the line. */
 const FLOOR = -3.2
@@ -66,8 +66,7 @@ export const timesScene: SceneMaker<TubeFrame> = (canvas) => {
   return {
     resize: (width, h) => {
       st.renderer.setSize(width, h, false)
-      camera.aspect = width / Math.max(1, h)
-      camera.updateProjectionMatrix()
+      widen(camera, 30, 1.1, width, h)
     },
     draw: ({ level, shown, colour }) => {
       const tall = Math.min(height, LINE * Math.max(0, level))

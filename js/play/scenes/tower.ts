@@ -19,7 +19,7 @@ const hue = (floor: number) => new THREE.Color().setHSL((0.02 + floor * 0.05) % 
  */
 export const towerScene: SceneMaker<Frame<TowerPuzzle, TowerState>> = (canvas) => {
   const st = stage(canvas, ['#4FC3F7', '#D7F3FF'])
-  const view = flatCamera(16)
+  const view = flatCamera(16, 1.3)
   const box = st.keep(new THREE.BoxGeometry(1, 1, 1))
   const materials: THREE.MeshLambertMaterial[] = []
   const colourOf = (floor: number) => {

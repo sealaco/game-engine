@@ -29,7 +29,7 @@ export function tilesOf(runs: readonly number[]): number[] {
  */
 export const zigScene: SceneMaker<Frame<ZigPuzzle, ZigState>> = (canvas) => {
   const st = stage(canvas, ['#8D6BFF', '#4B2FC4'])
-  const view = flatCamera(12)
+  const view = flatCamera(12, 1.35)
   const column = st.keep(new THREE.BoxGeometry(1, 4, 1))
   const yellow = st.keep(matte(0xffd23f))
   const passed = st.keep(matte(0xffb21f))

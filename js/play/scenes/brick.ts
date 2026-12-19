@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { BRICKS, type BrickPuzzle, type BrickState } from '../../arcade'
-import { type Frame, type SceneMaker, glossy, matte, stage } from './stage'
+import { type Frame, type SceneMaker, glossy, matte, stage, widen } from './stage'
 
 /** The engine's board (1,000,000 × 1,400,000) is 10 × 14 world units, its depth on the floor. */
 const SCALE = 10 / 1_000_000
@@ -68,8 +68,7 @@ export const brickScene: SceneMaker<Frame<BrickPuzzle, BrickState>> = (canvas) =
   return {
     resize: (width, height) => {
       st.renderer.setSize(width, height, false)
-      camera.aspect = width / Math.max(1, height)
-      camera.updateProjectionMatrix()
+      widen(camera, 42, 1.4, width, height)
     },
     draw: ({ puzzle, run }) => {
       const s = run.game

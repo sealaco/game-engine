@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { TICK_MS, type KnifePuzzle, type KnifeState } from '../../arcade'
-import { type Frame, type SceneMaker, stage, unit } from './stage'
+import { type Frame, type SceneMaker, stage, unit, widen } from './stage'
 
 const LOG_Y = 2.2
 const R = 1.7
@@ -105,8 +105,7 @@ export const knifeScene: SceneMaker<Frame<KnifePuzzle, KnifeState>> = (canvas) =
   return {
     resize: (width, height) => {
       st.renderer.setSize(width, height, false)
-      camera.aspect = width / Math.max(1, height)
-      camera.updateProjectionMatrix()
+      widen(camera, 32, 1.25, width, height)
     },
     draw: ({ puzzle, run, ms }) => {
       const s = run.game

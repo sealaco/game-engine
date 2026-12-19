@@ -36,7 +36,7 @@ function lawn(n: number): THREE.CanvasTexture {
  */
 export const snakeScene: SceneMaker<Frame<SnakePuzzle, SnakeState>> = (canvas) => {
   const st = stage(canvas, ['#7FD3FF', '#C9F0FF'])
-  const view = flatCamera(10)
+  const view = flatCamera(10, 1)
   const part = st.keep(new RoundedBoxGeometry(0.86, 0.62, 0.86, 3, 0.2))
   const body = st.keep(matte(0x4e7cf6))
   const head = st.keep(matte(0x3a63e0))
