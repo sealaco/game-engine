@@ -83,7 +83,7 @@ Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag) and eight are clos
 (Quick Maths, Telephone, Swipe Fast, Speedgolf and Hole Rush, Memory, Grid Recall, Reaction Grid, Trace). These are
 left, to pick from. There is no official list: the names come from an unofficial fan practice site
 (github.com/byalexjaime2-debug/Play-us, no licence: names only, never its code), the App Store page and reviews.
-A \* marks a game whose rules that site guessed from its name: check Play Us itself before building it.
+A \* marks a game whose rules that site guessed from its name: check Play Us itself before building it. A still sketch of each, on the app's own background: `design/next-arcade-games.html`.
 
 - **Timing**
   - **Rope Jump:** tap to jump a turning rope, faster and faster.

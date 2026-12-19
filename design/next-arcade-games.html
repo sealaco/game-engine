@@ -1,0 +1,334 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Next arcade games: first look</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0B0C1A;color:#E8EAF6;font-family:Nunito,system-ui,sans-serif}
+header{max-width:1180px;margin:0 auto;padding:32px 20px 8px}
+h1{font-family:Fredoka,system-ui,sans-serif;font-weight:700;font-size:30px;margin:0 0 8px}
+header p{color:#9AA8C7;margin:4px 0;max-width:760px;line-height:1.5}
+.grid{max-width:1180px;margin:0 auto;padding:16px 20px 48px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:28px}
+.card{display:flex;flex-direction:column;gap:12px}
+.phone{width:100%;height:auto;display:block;filter:drop-shadow(0 10px 24px rgba(0,0,0,.45))}
+.phone text{font-family:Fredoka,system-ui,sans-serif}
+h2{font-family:Fredoka,system-ui,sans-serif;font-size:20px;margin:0}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.tags span{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px}
+.kind{color:#14152E} .touch{background:#1E2046;color:#C9CCE6} .badge{background:#3A2A12;color:#FFC86B}
+.how{margin:0;color:#C9CCE6;line-height:1.45;font-size:15px}
+</style></head><body>
+<header><h1>Next arcade games: first look</h1>
+<p>The 16 Play Us games we haven't built, one still picture each, drawn on the app's own background with the game's colour and the count big at the top. Sketches to picture them, not final art.</p>
+<p>"Rules guessed": only known by name so far; check how Play Us plays it before building.</p></header>
+<main class="grid"><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Rope Jump">
+<defs><radialGradient id="glow-rope" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#FF8A3D" stop-opacity=".28"/><stop offset="1" stop-color="#FF8A3D" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-rope"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-rope)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-rope)"/>
+
+<rect x="0" y="405" width="240" height="75" fill="#1E2046"/>
+<rect x="20" y="300" width="12" height="108" rx="5" fill="#FFB37A"/><rect x="208" y="300" width="12" height="108" rx="5" fill="#FFB37A"/>
+<path d="M32 312 Q120 440 208 312" fill="none" stroke="#FF8A3D" stroke-width="5" stroke-linecap="round"/>
+<path d="M32 312 Q120 230 208 312" fill="none" stroke="#FF8A3D" stroke-width="2" stroke-dasharray="4 7" opacity=".35"/>
+<ellipse cx="120" cy="406" rx="20" ry="5" fill="#000" opacity=".35"/>
+<circle cx="120" cy="262" r="14" fill="#FFE3CC"/><circle cx="115" cy="260" r="2" fill="#14152E"/><circle cx="125" cy="260" r="2" fill="#14152E"/>
+<rect x="107" y="277" width="26" height="40" rx="11" fill="#FF8A3D"/>
+<path d="M112 315 l-8 16 M128 315 l8 16" stroke="#FFE3CC" stroke-width="6" stroke-linecap="round"/>
+<path d="M108 285 l-14 -14 M132 285 l14 -14" stroke="#FFE3CC" stroke-width="6" stroke-linecap="round"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Rope Jump</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#FF8A3D"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">14</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">JUMPS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Rope Jump</h2>
+<p class="tags"><span class="kind" style="background:#FF8A3D">Timing</span><span class="touch">Tap</span></p>
+<p class="how">Tap to jump the turning rope. It turns faster and faster.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Park It">
+<defs><radialGradient id="glow-park" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#2EC4B6" stop-opacity=".28"/><stop offset="1" stop-color="#2EC4B6" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-park"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-park)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-park)"/>
+
+<rect x="0" y="250" width="240" height="120" fill="#24264A"/>
+<path d="M0 310 H240" stroke="#3A3D70" stroke-width="3" stroke-dasharray="14 12"/>
+<rect x="0" y="370" width="240" height="14" fill="#2E3160"/><rect x="0" y="236" width="240" height="14" fill="#2E3160"/>
+<rect x="146" y="316" width="68" height="50" rx="6" fill="none" stroke="#2EC4B6" stroke-width="3.5" stroke-dasharray="9 6"/>
+<rect x="166" y="190" width="30" height="30" rx="7" fill="#4D96FF"/><text x="181" y="212" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">P</text>
+<rect x="181" y="220" width="3" height="16" fill="#8A8FB8"/>
+<rect x="219" y="322" width="40" height="38" rx="9" fill="#8A8FB8"/>
+<g><rect x="52" y="320" width="66" height="36" rx="10" fill="#2EC4B6"/><rect x="66" y="325" width="34" height="26" rx="6" fill="#BFF3EE" opacity=".85"/>
+<circle cx="66" cy="358" r="6" fill="#14152E"/><circle cx="104" cy="358" r="6" fill="#14152E"/></g>
+<path d="M14 328 H40 M6 338 H36 M16 348 H40" stroke="#2EC4B6" stroke-width="3" stroke-linecap="round" opacity=".5"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Park It</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#2EC4B6"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">3</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">PARKED</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Park It</h2>
+<p class="tags"><span class="kind" style="background:#2EC4B6">Timing</span><span class="touch">Tap</span><span class="badge">rules guessed</span></p>
+<p class="how">A car rolls along the street; tap to brake so it stops inside the spot.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Dice Roll">
+<defs><radialGradient id="glow-dice" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#FF5A5F" stop-opacity=".28"/><stop offset="1" stop-color="#FF5A5F" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-dice"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-dice)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-dice)"/>
+
+<rect x="92" y="150" width="56" height="56" rx="12" fill="#1E2046" stroke="#FF5A5F" stroke-width="3"/><circle cx="109" cy="167" r="4.62" fill="#FF5A5F"/><circle cx="131" cy="167" r="4.62" fill="#FF5A5F"/><circle cx="120" cy="178" r="4.62" fill="#FF5A5F"/><circle cx="109" cy="189" r="4.62" fill="#FF5A5F"/><circle cx="131" cy="189" r="4.62" fill="#FF5A5F"/>
+<ellipse cx="120" cy="420" rx="62" ry="12" fill="#000" opacity=".35"/>
+<polygon points="120,250 186,284 120,318 54,284" fill="#FFFFFF"/>
+<polygon points="54,284 120,318 120,400 54,366" fill="#E6E8F5"/>
+<polygon points="186,284 120,318 120,400 186,366" fill="#C9CCE6"/>
+<ellipse cx="87.0" cy="284.0" rx="6" ry="5" fill="#FF5A5F"/><ellipse cx="120.0" cy="267.0" rx="6" ry="5" fill="#FF5A5F"/><ellipse cx="120.0" cy="284.0" rx="6" ry="5" fill="#FF5A5F"/><ellipse cx="120.0" cy="301.0" rx="6" ry="5" fill="#FF5A5F"/><ellipse cx="153.0" cy="284.0" rx="6" ry="5" fill="#FF5A5F"/><ellipse cx="70.5" cy="313.0" rx="6" ry="5" fill="#14152E"/><ellipse cx="87.0" cy="342.0" rx="6" ry="5" fill="#14152E"/><ellipse cx="103.5" cy="371.0" rx="6" ry="5" fill="#14152E"/><ellipse cx="137.8" cy="331.0" rx="6" ry="5" fill="#14152E"/><ellipse cx="168.2" cy="315.3" rx="6" ry="5" fill="#14152E"/><ellipse cx="137.8" cy="368.7" rx="6" ry="5" fill="#14152E"/><ellipse cx="168.2" cy="353.0" rx="6" ry="5" fill="#14152E"/>
+<path d="M36 262 Q30 230 60 214 M204 262 Q212 232 184 214 M44 380 Q36 404 58 418" fill="none" stroke="#FF5A5F" stroke-width="3" stroke-linecap="round" opacity=".6"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Dice Roll</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#FF5A5F"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">4</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">HITS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Dice Roll</h2>
+<p class="tags"><span class="kind" style="background:#FF5A5F">Timing</span><span class="touch">Tap</span><span class="badge">rules guessed</span></p>
+<p class="how">The die spins through its faces; tap to stop it on the target face.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Rhythm">
+<defs><radialGradient id="glow-rhythm" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#B15CFF" stop-opacity=".28"/><stop offset="1" stop-color="#B15CFF" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-rhythm"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-rhythm)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-rhythm)"/>
+
+<rect x="84" y="140" width="72" height="330" rx="36" fill="#1E2046"/>
+<circle cx="120" cy="190" r="13" fill="#B15CFF" opacity=".35"/><circle cx="120" cy="262" r="15" fill="#B15CFF" opacity=".6"/><circle cx="120" cy="338" r="17" fill="#B15CFF"/>
+<circle cx="120" cy="420" r="26" fill="none" stroke="#fff" stroke-width="4"/>
+<circle cx="120" cy="420" r="38" fill="none" stroke="#B15CFF" stroke-width="2" opacity=".6"/><circle cx="120" cy="420" r="50" fill="none" stroke="#B15CFF" stroke-width="2" opacity=".3"/>
+<path d="M40 200 v-34 l18 -5 v30" fill="none" stroke="#B15CFF" stroke-width="3"/><circle cx="35" cy="200" r="6" fill="#B15CFF"/><circle cx="53" cy="195" r="6" fill="#B15CFF"/>
+<path d="M188 300 v-30" stroke="#B15CFF" stroke-width="3"/><circle cx="183" cy="300" r="6" fill="#B15CFF"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Rhythm</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#B15CFF"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">28</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">ON BEAT</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Rhythm</h2>
+<p class="tags"><span class="kind" style="background:#B15CFF">Timing</span><span class="touch">Tap</span></p>
+<p class="how">Notes slide down to the ring; tap the moment each one reaches it.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Jumpy">
+<defs><radialGradient id="glow-jumpy" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#3DDC97" stop-opacity=".28"/><stop offset="1" stop-color="#3DDC97" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-jumpy"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-jumpy)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-jumpy)"/>
+
+<rect x="24" y="430" width="80" height="14" rx="7" fill="#3DDC97"/><rect x="128" y="370" width="66" height="14" rx="7" fill="#3DDC97"/>
+<rect x="160" y="290" width="60" height="14" rx="7" fill="#3DDC97" opacity=".9"/><rect x="58" y="226" width="64" height="14" rx="7" fill="#3DDC97" opacity=".75"/>
+<rect x="140" y="166" width="56" height="14" rx="7" fill="#3DDC97" opacity=".55"/>
+<path d="M188 288 Q150 196 96 222" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="3 7" stroke-linecap="round" opacity=".7"/>
+<rect x="128" y="226" width="34" height="34" rx="11" fill="#FFD23F"/><circle cx="139" cy="240" r="3.5" fill="#14152E"/><circle cx="152" cy="240" r="3.5" fill="#14152E"/>
+<path d="M138 250 q7 5 14 0" fill="none" stroke="#14152E" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Jumpy</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#3DDC97"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">12</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">PLATFORMS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Jumpy</h2>
+<p class="tags"><span class="kind" style="background:#3DDC97">Arcade</span><span class="touch">Tap</span><span class="badge">rules guessed</span></p>
+<p class="how">Tap to jump from platform to platform, higher and higher.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Keep Up">
+<defs><radialGradient id="glow-keepup" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#FFD23F" stop-opacity=".28"/><stop offset="1" stop-color="#FFD23F" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-keepup"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-keepup)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-keepup)"/>
+
+<rect x="0" y="430" width="240" height="50" fill="#1E2046"/>
+<ellipse cx="124" cy="432" rx="22" ry="5" fill="#000" opacity=".35"/>
+<path d="M60 420 Q80 300 104 280 M150 280 Q176 330 186 420" fill="none" stroke="#FFD23F" stroke-width="2.5" stroke-dasharray="3 8" stroke-linecap="round" opacity=".55"/>
+<circle cx="124" cy="240" r="30" fill="#FFFFFF"/>
+<polygon points="124,226 137,235 132,250 116,250 111,235" fill="#14152E"/>
+<path d="M124 210 v16 M137 235 l15 -6 M132 250 l9 14 M116 250 l-9 14 M111 235 l-15 -6" stroke="#14152E" stroke-width="2"/>
+<circle cx="130" cy="300" r="12" fill="none" stroke="#FFD23F" stroke-width="3"/><circle cx="130" cy="300" r="22" fill="none" stroke="#FFD23F" stroke-width="2" opacity=".5"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Keep Up</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#FFD23F"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">31</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">KICKS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Keep Up</h2>
+<p class="tags"><span class="kind" style="background:#FFD23F">Arcade</span><span class="touch">Tap</span></p>
+<p class="how">Tap the ball to kick it back up. Let it touch the ground and it ends.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Ballracer">
+<defs><radialGradient id="glow-ballracer" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#4D96FF" stop-opacity=".28"/><stop offset="1" stop-color="#4D96FF" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-ballracer"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-ballracer)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-ballracer)"/>
+
+<polygon points="10,470 230,470 136,180 104,180" fill="#24264A"/>
+<polygon points="10,470 30,470 109,180 104,180" fill="#4D96FF" opacity=".7"/><polygon points="230,470 210,470 131,180 136,180" fill="#4D96FF" opacity=".7"/>
+<path d="M120 470 V180" stroke="#3A3D70" stroke-width="3" stroke-dasharray="18 14"/>
+<polygon points="146,320 156,350 136,350" fill="#FF8A3D"/><polygon points="114,240 119,254 109,254" fill="#FF8A3D"/>
+<rect x="70" y="276" width="30" height="16" rx="3" fill="#B15CFF"/><rect x="126" y="212" width="16" height="9" rx="2" fill="#B15CFF"/>
+<ellipse cx="96" cy="440" rx="18" ry="5" fill="#000" opacity=".4"/>
+<circle cx="96" cy="420" r="20" fill="#4D96FF"/><circle cx="89" cy="412" r="6" fill="#fff" opacity=".7"/>
+<path d="M50 410 l-10 10 10 10 M142 410 l10 10 -10 10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".5"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Ballracer</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#4D96FF"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">540</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">METRES</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Ballracer</h2>
+<p class="tags"><span class="kind" style="background:#4D96FF">Arcade</span><span class="touch">Drag</span><span class="badge">rules guessed</span></p>
+<p class="how">The ball races down the track; swipe or drag to steer around what is on it.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Anchors">
+<defs><radialGradient id="glow-anchors" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#6C7BFF" stop-opacity=".28"/><stop offset="1" stop-color="#6C7BFF" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-anchors"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-anchors)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-anchors)"/>
+
+<rect x="0" y="440" width="240" height="40" fill="#4D96FF" opacity=".25"/>
+<path d="M0 440 q15 -8 30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0 t30 0" fill="none" stroke="#4D96FF" stroke-width="3" opacity=".6"/>
+<circle cx="62" cy="196" r="9" fill="#fff"/><circle cx="62" cy="196" r="16" fill="none" stroke="#6C7BFF" stroke-width="3"/>
+<circle cx="182" cy="244" r="9" fill="#fff"/><circle cx="182" cy="244" r="16" fill="none" stroke="#6C7BFF" stroke-width="3" opacity=".6"/>
+<circle cx="92" cy="350" r="9" fill="#fff" opacity=".5"/>
+<line x1="62" y1="196" x2="112" y2="300" stroke="#fff" stroke-width="2.5"/>
+<path d="M62 196 m-40 92 a100 100 0 0 0 116 20" fill="none" stroke="#6C7BFF" stroke-width="2" stroke-dasharray="3 6" opacity=".5"/>
+<path d="M120 300 Q156 214 176 250" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="3 7" stroke-linecap="round" opacity=".7"/>
+<circle cx="114" cy="306" r="14" fill="#6C7BFF"/><circle cx="110" cy="303" r="2.5" fill="#fff"/><circle cx="119" cy="303" r="2.5" fill="#fff"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Anchors</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#6C7BFF"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">7</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">ANCHORS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Anchors</h2>
+<p class="tags"><span class="kind" style="background:#6C7BFF">Arcade</span><span class="touch">Hold</span><span class="badge">rules guessed</span></p>
+<p class="how">Hold to swing from an anchor; let go to fly to the next one.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Ramp Roll">
+<defs><radialGradient id="glow-ramp" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#FF7A45" stop-opacity=".28"/><stop offset="1" stop-color="#FF7A45" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-ramp"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-ramp)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-ramp)"/>
+
+<rect x="0" y="380" width="70" height="100" fill="#24264A"/><rect x="100" y="380" width="56" height="100" fill="#24264A"/><rect x="186" y="380" width="54" height="100" fill="#24264A"/>
+<rect x="0" y="380" width="70" height="6" fill="#FF7A45"/><rect x="100" y="380" width="56" height="6" fill="#FF7A45"/><rect x="186" y="380" width="54" height="6" fill="#FF7A45"/>
+<polygon points="120,380 156,380 156,346" fill="#FF7A45"/>
+<path d="M56 360 Q86 300 112 360" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="3 7" stroke-linecap="round" opacity=".7"/>
+<path d="M156 340 Q176 270 214 300" fill="none" stroke="#fff" stroke-width="2.5" stroke-dasharray="3 7" stroke-linecap="round" opacity=".45"/>
+<circle cx="40" cy="364" r="16" fill="#FF7A45"/><circle cx="34" cy="358" r="5" fill="#fff" opacity=".6"/>
+<path d="M6 352 h14 M2 364 h12 M8 376 h12" stroke="#FF7A45" stroke-width="3" stroke-linecap="round" opacity=".45"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Ramp Roll</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#FF7A45"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">350</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">METRES</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Ramp Roll</h2>
+<p class="tags"><span class="kind" style="background:#FF7A45">Arcade</span><span class="touch">Tap</span></p>
+<p class="how">The ball rolls on by itself: tap to hop the holes, then fly off the ramp.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Magnet Mess">
+<defs><radialGradient id="glow-magnet" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#FF4FA3" stop-opacity=".28"/><stop offset="1" stop-color="#FF4FA3" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-magnet"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-magnet)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-magnet)"/>
+
+<circle cx="120" cy="304" r="22" fill="#DCE3EE"/><circle cx="113" cy="296" r="7" fill="#fff"/>
+<g transform="translate(44 196) rotate(135)"><path d="M-12 -16 v14 a12 12 0 0 0 24 0 v-14" fill="none" stroke="#FF4FA3" stroke-width="9"/><rect x="-16.5" y="-24" width="9" height="9" fill="#DCE3EE"/><rect x="7.5" y="-24" width="9" height="9" fill="#DCE3EE"/></g><g transform="translate(202 236) rotate(-120)"><path d="M-12 -16 v14 a12 12 0 0 0 24 0 v-14" fill="none" stroke="#FF4FA3" stroke-width="9"/><rect x="-16.5" y="-24" width="9" height="9" fill="#DCE3EE"/><rect x="7.5" y="-24" width="9" height="9" fill="#DCE3EE"/></g><g transform="translate(54 420) rotate(45)"><path d="M-12 -16 v14 a12 12 0 0 0 24 0 v-14" fill="none" stroke="#FF4FA3" stroke-width="9"/><rect x="-16.5" y="-24" width="9" height="9" fill="#DCE3EE"/><rect x="7.5" y="-24" width="9" height="9" fill="#DCE3EE"/></g><g transform="translate(196 410) rotate(-40)"><path d="M-12 -16 v14 a12 12 0 0 0 24 0 v-14" fill="none" stroke="#FF4FA3" stroke-width="9"/><rect x="-16.5" y="-24" width="9" height="9" fill="#DCE3EE"/><rect x="7.5" y="-24" width="9" height="9" fill="#DCE3EE"/></g><g transform="translate(128 168) rotate(180)"><path d="M-12 -16 v14 a12 12 0 0 0 24 0 v-14" fill="none" stroke="#FF4FA3" stroke-width="9"/><rect x="-16.5" y="-24" width="9" height="9" fill="#DCE3EE"/><rect x="7.5" y="-24" width="9" height="9" fill="#DCE3EE"/></g>
+<path d="M64 214 l18 18 M184 252 l-18 14 M72 402 l16 -16 M178 394 l-14 -12" stroke="#FF4FA3" stroke-width="2" stroke-linecap="round" opacity=".5"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Magnet Mess</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#FF4FA3"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">18</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">SECONDS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Magnet Mess</h2>
+<p class="tags"><span class="kind" style="background:#FF4FA3">Arcade</span><span class="touch">Drag</span></p>
+<p class="how">Drag the ball to dodge the magnets flying in, for 30 seconds.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Sword Balance">
+<defs><radialGradient id="glow-sword" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#9AA8C7" stop-opacity=".28"/><stop offset="1" stop-color="#9AA8C7" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-sword"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-sword)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-sword)"/>
+
+<path d="M40 210 A110 110 0 0 1 200 210" fill="none" stroke="#2E3160" stroke-width="10" stroke-linecap="round"/>
+<path d="M40 210 A110 110 0 0 1 64 182" fill="none" stroke="#FF5A5F" stroke-width="10" stroke-linecap="round"/>
+<path d="M176 182 A110 110 0 0 1 200 210" fill="none" stroke="#FF5A5F" stroke-width="10" stroke-linecap="round"/>
+<circle cx="134" cy="152" r="7" fill="#fff"/>
+<g transform="rotate(9 120 404)">
+<rect x="116" y="196" width="8" height="200" fill="#DCE3EE"/><polygon points="116,396 124,396 120,410" fill="#DCE3EE"/>
+<rect x="100" y="186" width="40" height="10" rx="4" fill="#FFD23F"/><rect x="114" y="150" width="12" height="36" rx="5" fill="#8B5A2B"/><circle cx="120" cy="146" r="7" fill="#FFD23F"/></g>
+<rect x="106" y="408" width="28" height="80" rx="14" fill="#F2C4A0"/><rect x="113" y="412" width="14" height="10" rx="5" fill="#FFE3D2"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Sword Balance</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#9AA8C7"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">24</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">SECONDS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Sword Balance</h2>
+<p class="tags"><span class="kind" style="background:#9AA8C7">Skill</span><span class="touch">Drag</span></p>
+<p class="how">Keep the sword upright on your fingertip: drag left and right to catch it.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Tilt Lab">
+<defs><radialGradient id="glow-tilt" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#22B8A0" stop-opacity=".28"/><stop offset="1" stop-color="#22B8A0" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-tilt"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-tilt)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-tilt)"/>
+
+<rect x="26" y="164" width="188" height="280" rx="18" fill="#1E2A3A" stroke="#22B8A0" stroke-width="3"/>
+<path d="M26 250 H140 M100 330 H214 M70 250 V300" stroke="#22B8A0" stroke-width="8" stroke-linecap="round"/>
+<circle cx="180" cy="210" r="13" fill="#14152E"/><circle cx="60" cy="380" r="13" fill="#14152E"/><circle cx="160" cy="390" r="13" fill="#14152E"/>
+<circle cx="60" cy="200" r="18" fill="#22B8A0" opacity=".25"/><circle cx="60" cy="200" r="11" fill="none" stroke="#22B8A0" stroke-width="3"/>
+<circle cx="150" cy="290" r="12" fill="#DCE3EE"/><circle cx="146" cy="286" r="4" fill="#fff"/>
+<g transform="translate(120 462) rotate(-14)"><rect x="-12" y="-6" width="24" height="12" rx="3" fill="none" stroke="#9AA8C7" stroke-width="2"/></g>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Tilt Lab</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#22B8A0"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">3</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">BOARDS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Tilt Lab</h2>
+<p class="tags"><span class="kind" style="background:#22B8A0">Skill</span><span class="touch">Tilt</span><span class="badge">rules guessed</span></p>
+<p class="how">Tilt the phone to roll the ball into the goal, around the holes.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Piano">
+<defs><radialGradient id="glow-piano" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#7C5CFF" stop-opacity=".28"/><stop offset="1" stop-color="#7C5CFF" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-piano"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-piano)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-piano)"/>
+
+<rect x="20" y="152" width="200" height="318" rx="10" fill="#F4F5FB"/>
+<path d="M70 152 V470 M120 152 V470 M170 152 V470" stroke="#D5D8EA" stroke-width="2"/>
+<rect x="22" y="168" width="46" height="80" rx="6" fill="#14152E"/><rect x="122" y="252" width="46" height="80" rx="6" fill="#14152E"/>
+<rect x="72" y="360" width="46" height="80" rx="6" fill="#7C5CFF" opacity=".55"/>
+<path d="M172 154 H218 V196 a6 6 0 0 1 -6 6 H178 a6 6 0 0 1 -6 -6 Z" fill="#14152E"/>
+<circle cx="95" cy="400" r="16" fill="none" stroke="#fff" stroke-width="3"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Piano</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#7C5CFF"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">45</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">TILES</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Piano</h2>
+<p class="tags"><span class="kind" style="background:#7C5CFF">Reflex</span><span class="touch">Tap</span></p>
+<p class="how">Black tiles come down four lanes: tap only them, never the white.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Ninja Chop">
+<defs><radialGradient id="glow-ninja" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#FF8A3D" stop-opacity=".28"/><stop offset="1" stop-color="#FF8A3D" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-ninja"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-ninja)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-ninja)"/>
+
+<circle cx="72" cy="246" r="26" fill="#3DDC97"/><path d="M60 226 q8 20 0 40 M74 222 q8 24 0 48 M88 228 q6 18 0 36" fill="none" stroke="#1E8A5A" stroke-width="3"/>
+<circle cx="176" cy="206" r="18" fill="#FFB400"/><circle cx="182" cy="200" r="4" fill="#FFE08A"/>
+<g transform="translate(150 336) rotate(-25)"><path d="M-22 0 a22 22 0 0 0 44 0 Z" fill="#FF5A5F"/><path d="M-22 0 h44" stroke="#FFE3E3" stroke-width="4"/></g>
+<g transform="translate(166 300) rotate(-25)"><path d="M-22 0 a22 22 0 0 1 44 0 Z" fill="#FF5A5F"/><path d="M-22 0 h44" stroke="#FFE3E3" stroke-width="4"/></g>
+<circle cx="132" cy="352" r="3" fill="#FF5A5F"/><circle cx="196" cy="296" r="2.5" fill="#FF5A5F"/>
+<circle cx="186" cy="414" r="20" fill="#3A3A48" stroke="#8A8F9C" stroke-width="2.5"/><path d="M196 396 q8 -12 18 -10" fill="none" stroke="#8A8F9C" stroke-width="3"/><circle cx="215" cy="385" r="5" fill="#FFD23F"/><circle cx="215" cy="385" r="9" fill="#FFD23F" opacity=".3"/>
+<path d="M40 420 Q130 330 218 260" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".85"/>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Ninja Chop</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#FF8A3D"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">22</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">FRUIT</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Ninja Chop</h2>
+<p class="tags"><span class="kind" style="background:#FF8A3D">Reflex</span><span class="touch">Swipe</span></p>
+<p class="how">Fruit flies up: swipe through it to slice it, but never a bomb.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Arrow Wall">
+<defs><radialGradient id="glow-arrows" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#00C2D1" stop-opacity=".28"/><stop offset="1" stop-color="#00C2D1" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-arrows"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-arrows)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-arrows)"/>
+
+<rect x="80" y="160" width="80" height="44" rx="22" fill="#00C2D1"/><g transform="translate(120 182) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#14152E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+<rect x="23" y="229" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(40 246) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="63" y="229" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(80 246) rotate(180)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="103" y="229" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(120 246) rotate(-90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="143" y="229" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(160 246) rotate(90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="183" y="229" width="34" height="34" rx="9" fill="#00C2D1" opacity="1"/><g transform="translate(200 246) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#14152E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="23" y="273" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(40 290) rotate(90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="63" y="273" width="34" height="34" rx="9" fill="#00C2D1" opacity="1"/><g transform="translate(80 290) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#14152E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="103" y="273" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(120 290) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="143" y="273" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(160 290) rotate(-90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="183" y="273" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(200 290) rotate(180)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="23" y="317" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(40 334) rotate(-90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="63" y="317" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(80 334) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="103" y="317" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(120 334) rotate(180)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="143" y="317" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(160 334) rotate(90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="183" y="317" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(200 334) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="23" y="361" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(40 378) rotate(180)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="63" y="361" width="34" height="34" rx="9" fill="#00C2D1" opacity="1"/><g transform="translate(80 378) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#14152E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="103" y="361" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(120 378) rotate(90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="143" y="361" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(160 378) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="183" y="361" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(200 378) rotate(-90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="23" y="405" width="34" height="34" rx="9" fill="#00C2D1" opacity="1"/><g transform="translate(40 422) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#14152E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="63" y="405" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(80 422) rotate(90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="103" y="405" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(120 422) rotate(180)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="143" y="405" width="34" height="34" rx="9" fill="#1E2046" opacity="1"/><g transform="translate(160 422) rotate(-90)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#9AA8C7" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g><rect x="183" y="405" width="34" height="34" rx="9" fill="#00C2D1" opacity="1"/><g transform="translate(200 422) rotate(0)"><path d="M-10 0 H8 M2 -7 L9 0 L2 7" fill="none" stroke="#14152E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Arrow Wall</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#00C2D1"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">16</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">ARROWS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Arrow Wall</h2>
+<p class="tags"><span class="kind" style="background:#00C2D1">Reflex</span><span class="touch">Tap</span><span class="badge">rules guessed</span></p>
+<p class="how">Tap every arrow on the wall that points the way the big one asks.</p></div></article><article class="card"><svg viewBox="0 0 240 480" class="phone" role="img" aria-label="Pí">
+<defs><radialGradient id="glow-pi" cx="50%" cy="62%" r="60%"><stop offset="0" stop-color="#9B6BFF" stop-opacity=".28"/><stop offset="1" stop-color="#9B6BFF" stop-opacity="0"/></radialGradient>
+<clipPath id="clip-pi"><rect width="240" height="480" rx="26"/></clipPath></defs>
+<g clip-path="url(#clip-pi)">
+<rect width="240" height="480" fill="#14152E"/><rect width="240" height="480" fill="url(#glow-pi)"/>
+
+<text x="120" y="196" text-anchor="middle" font-size="64" font-weight="700" fill="#9B6BFF" opacity=".35">π</text>
+<text x="120" y="262" text-anchor="middle" font-size="27" font-weight="700" fill="#fff" letter-spacing="1">3.1415926<tspan fill="#9B6BFF">5</tspan><tspan fill="#9B6BFF" opacity=".6">|</tspan></text>
+<rect x="18" y="302" width="60" height="36" rx="10" fill="#1E2046"/><text x="48" y="327" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">1</text><rect x="90" y="302" width="60" height="36" rx="10" fill="#1E2046"/><text x="120" y="327" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">2</text><rect x="162" y="302" width="60" height="36" rx="10" fill="#1E2046"/><text x="192" y="327" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">3</text><rect x="18" y="346" width="60" height="36" rx="10" fill="#1E2046"/><text x="48" y="371" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">4</text><rect x="90" y="346" width="60" height="36" rx="10" fill="#9B6BFF"/><text x="120" y="371" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">5</text><rect x="162" y="346" width="60" height="36" rx="10" fill="#1E2046"/><text x="192" y="371" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">6</text><rect x="18" y="390" width="60" height="36" rx="10" fill="#1E2046"/><text x="48" y="415" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">7</text><rect x="90" y="390" width="60" height="36" rx="10" fill="#1E2046"/><text x="120" y="415" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">8</text><rect x="162" y="390" width="60" height="36" rx="10" fill="#1E2046"/><text x="192" y="415" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">9</text><rect x="90" y="434" width="60" height="36" rx="10" fill="#1E2046"/><text x="120" y="459" text-anchor="middle" font-size="19" font-weight="700" fill="#fff">0</text>
+<path d="M22 34 l-7 7 7 7" fill="none" stroke="#9AA8C7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="34" y="47" font-size="15" font-weight="700" fill="#fff">Pí</text>
+<rect x="20" y="64" width="200" height="6" rx="3" fill="#2E3160"/><rect x="20" y="64" width="128" height="6" rx="3" fill="#9B6BFF"/>
+<text x="120" y="118" text-anchor="middle" font-size="40" font-weight="700" fill="#fff">11</text>
+<text x="120" y="136" text-anchor="middle" font-size="11" fill="#9AA8C7" letter-spacing="1">DIGITS</text>
+</g><rect x="1" y="1" width="238" height="478" rx="26" fill="none" stroke="#2E3160" stroke-width="2"/></svg><div class="meta"><h2>Pí</h2>
+<p class="tags"><span class="kind" style="background:#9B6BFF">Brain</span><span class="touch">Type</span></p>
+<p class="how">Type as many digits of π as you can; one wrong digit ends it.</p></div></article></main></body></html>
