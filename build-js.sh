@@ -9,7 +9,9 @@
 #                            by them and the arcade games; about a third of the size, and what
 #                            `scripts/release.sh` packs
 #   ./build-js.sh arcade     the arcade games alone (`--no-default-features --features arcade`), with
-#                            `js/arcade.ts` their typed calls: what La Promo's Games Lab plays them with
+#                            `js/arcade.ts` their typed calls
+#   ./build-js.sh wasm       the arcade games alone as real WebAssembly, base64 in js/arcade-wasm.ts: what
+#                            `js/arcade-call.web.ts` loads on the web (and `js/play/`, the games on a page)
 #
 # OUT=path ./build-js.sh …   writes the JS there instead of js/engine.js (to keep both builds)
 set -e
@@ -18,7 +20,19 @@ case "${1:-full}" in
   full) FEATURES="" ;;
   mossgrid) FEATURES="--no-default-features --features mossgrid,arcade" ;;
   arcade) FEATURES="--no-default-features --features arcade" ;;
-  *) echo "usage: ./build-js.sh [full|mossgrid|arcade]" >&2; exit 1 ;;
+  wasm)
+    cargo build --release --target wasm32-unknown-unknown --no-default-features --features arcade
+    npx -y -p binaryen@latest wasm-opt target/wasm32-unknown-unknown/release/game_engine.wasm -Oz -o target/wasm32-unknown-unknown/release/game_engine_web.wasm
+    V="$(node -p 'require("./package.json").version')"
+    {
+      echo "// The arcade games as WebAssembly (game-engine $V, \`./build-js.sh wasm\`), base64: see arcade-call.web.ts. Generated."
+      printf "export const WASM =\n  '"
+      base64 -w0 target/wasm32-unknown-unknown/release/game_engine_web.wasm
+      printf "'\n"
+    } > js/arcade-wasm.ts
+    exit 0
+    ;;
+  *) echo "usage: ./build-js.sh [full|mossgrid|arcade|wasm]" >&2; exit 1 ;;
 esac
 OUT="${OUT:-js/engine.js}"
 # shellcheck disable=SC2086

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes a release: scripts/release.sh 0.2.0
 # Checks the tree is clean, sets the version (Cargo.toml, package.json and pyproject.toml: the Python wheel's), tests (the `fast-test` profile), builds the JS (the
-# Mossgrid build: `build-js.sh mossgrid`; the full one, for La Promo, is built by hand), packs
+# Mossgrid build: `build-js.sh mossgrid`, and the arcade games' WebAssembly: `build-js.sh wasm`; the full one, for La Promo, is built by hand), packs
 # game-engine-<version>.tgz, commits "Release v<version>", tags it, pushes main and the tag,
 # and makes the GitHub release with the tgz attached (Mossgrid installs it with its
 # scripts/update-engine.sh). Needs gh with a token that can write to sealaco/game-engine:
@@ -35,9 +35,10 @@ sed -i '0,/^version = ".*"/s//version = "'"$V"'"/' pyproject.toml
 
 cargo test --profile fast-test
 ./build-js.sh mossgrid
+./build-js.sh wasm
 rm -f game-engine-*.tgz
 npm pack --silent >/dev/null
-for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts js/call.ts js/call.native.ts; do
+for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts js/arcade-call.ts js/arcade-call.native.ts js/arcade-call.web.ts js/arcade-wasm.ts js/call.ts js/call.native.ts js/play/index.ts js/play/scenes/stage.ts; do
   tar -tzf "$TGZ" | grep -qx "package/$f" || { echo "$TGZ lacks $f" >&2; exit 1; }
 done
 

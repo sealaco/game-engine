@@ -3,10 +3,12 @@
  * Brick Breaker and Zig Zag. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
- * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out. Works with any build
- * that holds the arcade games (`build-js.sh arcade` builds them alone).
+ * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
+ * `arcade-call` (the native engine on a phone, real WebAssembly on the web, which loads first: `engineReady`).
  */
-import { callJson } from './call'
+import { callJson } from './arcade-call'
+
+export { engineReady } from './arcade-call'
 
 function call<T>(fn: string, args: object = {}): T {
   const answer = JSON.parse(callJson(JSON.stringify({ fn, args })))
