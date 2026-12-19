@@ -1,0 +1,20 @@
+// The engine compiled natively for Android, as an Expo module: an app that installs the package gets it by
+// autolinking. jniLibs/<abi>/libgame_engine.so is built by scripts/build-android.sh (scripts/release.sh packs it).
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.seala.gameengine'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.gameengine"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}

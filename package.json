@@ -1,7 +1,7 @@
 {
   "name": "game-engine",
   "version": "0.6.4",
-  "description": "The games' rules in Rust, built to JS for the apps (build-js.sh), and the arcade games on a web page (js/play)",
+  "description": "The games' rules in Rust for the apps: JS calls (native on Android, WebAssembly on the web), the arcade games on a web page (js/play), and the Android native library as an Expo module",
   "main": "js/index.ts",
   "types": "js/index.ts",
   "files": [
@@ -15,7 +15,10 @@
     "js/arcade-wasm.ts",
     "js/call.ts",
     "js/call.native.ts",
-    "js/play/"
+    "js/play/",
+    "android/build.gradle",
+    "android/src/",
+    "expo-module.config.json"
   ],
   "peerDependencies": {
     "three": ">=0.180.0"
