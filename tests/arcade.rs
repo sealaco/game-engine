@@ -299,3 +299,39 @@ fn zig_zag_without_a_turn_falls_off_the_first_corner() {
     assert_eq!(r["ended"], "fall");
     assert_eq!(r["tiles"], 5);
 }
+
+#[test]
+fn a_live_game_plays_as_the_moves_do_and_closes() {
+    for game in GAMES {
+        let puzzle = make(game, 11);
+        let opened = ok(&format!("{game}.open"), json!({"puzzle": puzzle}));
+        let live = opened["live"].clone();
+        let mut state = ok(&format!("{game}.start"), json!({"puzzle": puzzle}));
+        assert_eq!(opened["state"], state);
+        let (mut dice, mut t) = (Dice(77), 0);
+        loop {
+            t += 16 + dice.below(2) as i64;
+            let mv = input(game, &mut dice);
+            let by_moves = ok(
+                &format!("{game}.move"),
+                json!({"puzzle": puzzle, "state": state, "move": mv, "elapsed_ms": t}),
+            );
+            let by_live = ok("arcade.step", json!({"live": live, "move": mv, "elapsed_ms": t}));
+            assert_eq!(by_live["state"], by_moves["state"], "{game} at {t}");
+            assert_eq!(by_live["finished"], by_moves["finished"]);
+            state = by_moves["state"].clone();
+            if by_moves["finished"] == true || t > 70_000 {
+                break;
+            }
+        }
+        ok("arcade.close", json!({"live": live}));
+        assert!(fails("arcade.step", json!({"live": live, "elapsed_ms": t})));
+    }
+    // Opening too many closes the oldest (here, not in a test of its own: the live games are one list for all)
+    let puzzle = make("zig_zag", 1);
+    let first = ok("zig_zag.open", json!({"puzzle": puzzle}))["live"].clone();
+    for _ in 0..16 {
+        ok("zig_zag.open", json!({"puzzle": puzzle}));
+    }
+    assert!(fails("arcade.step", json!({"live": first, "elapsed_ms": 10})));
+}

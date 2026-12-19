@@ -245,6 +245,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         #[cfg(feature = "promo")]
         "brick_jam" => brick_jam::contract::call(call, args),
         #[cfg(feature = "arcade")]
+        "arcade" => arcade::live_call(call, args),
+        #[cfg(feature = "arcade")]
         "brick_breaker" => arcade::serve::<brick_breaker::BrickBreaker>(call, args),
         #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "bridges" => bridges::call(call, args),

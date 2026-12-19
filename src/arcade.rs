@@ -20,10 +20,15 @@
 //! - `solve {puzzle}`: a computer's play, `{taps, result}`: a log that plays the day well (the tests'
 //!   perfect play, the CRM's sample).
 //! - `view {puzzle, state}`: the state, which holds no secret.
+//! - `open {puzzle}`: a live game, its puzzle and state kept here between frames → `{live, state}`; then
+//!   `arcade.step {live, move, elapsed_ms}` (as `move`, but nothing crosses but the clock and the input) →
+//!   `{state, finished}`, and `arcade.close {live}`. The quickest way to play a frame at a time.
 
 use crate::game::{arg, refuse, whole};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 /// One tick of play: the rules move this often.
 pub const TICK_MS: i64 = 5;
@@ -38,8 +43,8 @@ pub const MAX_LOG: usize = 1_500;
 /// `TICK_MS`.
 pub trait Arcade {
     type Settings: DeserializeOwned + Default;
-    type Puzzle: Serialize + DeserializeOwned;
-    type State: Serialize + DeserializeOwned + Clone;
+    type Puzzle: Serialize + DeserializeOwned + Send + 'static;
+    type State: Serialize + DeserializeOwned + Clone + Send + 'static;
 
     fn make(seed: u64, settings: &Self::Settings) -> Self::Puzzle;
     /// How long the play lasts at most (after "get ready").
@@ -198,7 +203,7 @@ fn both<G: Arcade>(args: &Value) -> Result<(G::Puzzle, Run<G::State>), String> {
 }
 
 /// The game's call `name`; None when it has no such call.
-pub fn serve<G: Arcade>(name: &str, args: &Value) -> Option<Result<Value, String>> {
+pub fn serve<G: Arcade + 'static>(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "make" => (|| {
             let seed: u64 = arg(args, "seed")?;
@@ -209,6 +214,7 @@ pub fn serve<G: Arcade>(name: &str, args: &Value) -> Option<Result<Value, String
             Ok(json!(G::make(seed, &settings)))
         })(),
         "start" => arg::<G::Puzzle>(args, "puzzle").map(|p| json!(begin::<G>(&p))),
+        "open" => open::<G>(args),
         "solve" => arg::<G::Puzzle>(args, "puzzle").map(|p| solve::<G>(&p)),
         "view" => both::<G>(args).map(|(_, run)| json!(run)),
         "result" | "reveal" => both::<G>(args).map(|(p, run)| facts::<G>(&p, &run)),
@@ -245,6 +251,82 @@ pub fn serve<G: Arcade>(name: &str, args: &Value) -> Option<Result<Value, String
             let (run, bad) = replay::<G>(&puzzle, taps, since_ms);
             Ok(json!({"result": facts::<G>(&puzzle, &run), "state": run, "bad_log": bad}))
         })(),
+        _ => return None,
+    })
+}
+
+// ---------------------------------------------------------------- live games
+
+/// The most live games open at once: opening one more closes the oldest (a screen that never closed its own).
+const MOST_LIVE: usize = 16;
+
+/// A game played live: its puzzle and state stay here between frames.
+trait Live: Send {
+    fn step(&mut self, input: Option<i64>, elapsed_ms: i64) -> Value;
+}
+
+struct Playing<G: Arcade> {
+    puzzle: G::Puzzle,
+    run: Run<G::State>,
+}
+
+impl<G: Arcade> Live for Playing<G>
+where
+    G::Puzzle: Send,
+    G::State: Send,
+{
+    fn step(&mut self, input: Option<i64>, elapsed_ms: i64) -> Value {
+        if self.run.ended.is_none() {
+            match input {
+                None => run_to::<G>(&self.puzzle, &mut self.run, elapsed_ms),
+                Some(value) => input_at::<G>(&self.puzzle, &mut self.run, value, elapsed_ms),
+            }
+        }
+        json!({"state": self.run, "finished": self.run.ended.is_some()})
+    }
+}
+
+/// The live games by their number, and the last number given.
+static LIVE: Mutex<(u32, BTreeMap<u32, Box<dyn Live>>)> = Mutex::new((0, BTreeMap::new()));
+
+fn open<G: Arcade + 'static>(args: &Value) -> Result<Value, String>
+where
+    G::Puzzle: Send + 'static,
+    G::State: Send + 'static,
+{
+    let puzzle: G::Puzzle = arg(args, "puzzle")?;
+    let run = begin::<G>(&puzzle);
+    let state = json!(run);
+    let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    live.0 = live.0.wrapping_add(1);
+    let number = live.0;
+    while live.1.len() >= MOST_LIVE {
+        let oldest = *live.1.keys().next().expect("a live game");
+        live.1.remove(&oldest);
+    }
+    live.1.insert(number, Box::new(Playing::<G> { puzzle, run }));
+    Ok(json!({"live": number, "state": state}))
+}
+
+/// `arcade.step {live, move, elapsed_ms}` and `arcade.close {live}`.
+pub fn live_call(name: &str, args: &Value) -> Option<Result<Value, String>> {
+    let number = || arg::<u32>(args, "live");
+    Some(match name {
+        "step" => (|| {
+            let number = number()?;
+            let elapsed_ms: i64 = arg(args, "elapsed_ms")?;
+            let input = match args.get("move") {
+                None | Some(Value::Null) => None,
+                Some(mv) => Some(mv.as_i64().ok_or("bad `move`: a whole number, or null for none")?),
+            };
+            let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+            let game = live.1.get_mut(&number).ok_or("no such live game (closed?)")?;
+            Ok(game.step(input, elapsed_ms))
+        })(),
+        "close" => number().map(|n| {
+            LIVE.lock().unwrap_or_else(|e| e.into_inner()).1.remove(&n);
+            json!({})
+        }),
         _ => return None,
     })
 }

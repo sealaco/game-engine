@@ -1,8 +1,9 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker and Zig Zag. A screen plays one live: `start`, then `move` every frame (`null`, the
+ * Brick Breaker and Zig Zag. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
- * the server replays with `check`. Every call is synchronous: JSON in, JSON out. Works with any build
+ * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
+ * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out. Works with any build
  * that holds the arcade games (`build-js.sh arcade` builds them alone).
  */
 import { callJson } from './call'
@@ -43,8 +44,19 @@ export interface Checked<G, F> {
   bad_log: 'clock' | 'no_log' | null
 }
 
+/** A game played live: its puzzle and state stay in the engine between frames. */
+export interface Live<G> {
+  /** The state at the clock's 0. */
+  first: Run<G>
+  /** The game run on to `elapsedMs` (the game's clock), then the input `move` (null: none). */
+  step: (move: number | null, elapsedMs: number) => { state: Run<G>; finished: boolean }
+  /** Done with it (the engine keeps 16 at most, dropping the oldest). */
+  close: () => void
+}
+
 /** One arcade game's calls. */
 export interface Arcade<P, G, F> {
+  open: (puzzle: P) => Live<G>
   make: (seed: number, settings?: object) => P
   start: (puzzle: P) => Run<G>
   /** The game run on to `elapsedMs` (the game's clock), then the input `move` (null: none). */
@@ -57,6 +69,17 @@ export interface Arcade<P, G, F> {
 
 function arcade<P, G, F>(key: string): Arcade<P, G, F> {
   return {
+    open: (puzzle) => {
+      const { live, state } = call<{ live: number; state: Run<G> }>(`${key}.open`, { puzzle })
+      return {
+        first: state,
+        step: (move, elapsedMs) =>
+          call('arcade.step', { live, move, elapsed_ms: Math.max(0, Math.round(elapsedMs)) }),
+        close: () => {
+          call('arcade.close', { live })
+        },
+      }
+    },
     make: (seed, settings = {}) => call(`${key}.make`, { seed, settings }),
     start: (puzzle) => call(`${key}.start`, { puzzle }),
     move: (puzzle, state, move, elapsedMs) =>

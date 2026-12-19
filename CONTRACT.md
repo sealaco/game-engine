@@ -106,7 +106,9 @@ Tower Stack, Knife Throw, Time's Up, Snake, Brick Breaker and Zig Zag have no La
 start here. They are played live, so their calls are their own (`src/arcade.rs`): `make {seed, settings}`, `start`,
 `move {puzzle, state, move, elapsed_ms}` (the game run on to the clock, then the input: a whole number, or null for
 none), `check {puzzle, taps, since_ms?}` (La Promo's tap log replayed from the start: the server's score), `result`,
-`reveal`, `view` and `solve` (a computer's play). The state is `{tick, ended, game}`. A fixed tick and whole numbers
+`reveal`, `view` and `solve` (a computer's play). The state is `{tick, ended, game}`. A screen plays quickest with
+`open {puzzle}` → `{live, state}`, then `arcade.step {live, move, elapsed_ms}` → `{state, finished}` each frame and
+`arcade.close {live}`: the puzzle and state stay in the engine, only the clock and the input cross. A fixed tick and whole numbers
 only: the same log ends the same way on a phone and on the server.
 
 ## Never in the engine
