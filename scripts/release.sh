@@ -36,7 +36,7 @@ cargo test --profile fast-test
 ./build-js.sh mossgrid
 rm -f game-engine-*.tgz
 npm pack --silent >/dev/null
-for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts; do
+for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts js/call.ts js/call.native.ts; do
   tar -tzf "$TGZ" | grep -qx "package/$f" || { echo "$TGZ lacks $f" >&2; exit 1; }
 done
 

@@ -1,6 +1,7 @@
 /**
  * The games' rules from the Rust engine (src/), typed for the apps. Every call is synchronous:
- * JSON in, JSON out, through the engine's memory.
+ * JSON in, JSON out: through the JS build's memory (`call.ts`), or on a phone through the app's native
+ * module, the engine compiled natively (`call.native.ts`).
  *
  * The engine is built twice (`build-js.sh`): the full build has every call below; the Mossgrid build
  * (`build-js.sh mossgrid`, what the package ships) has Mossgrid's own calls for its games (everything
@@ -9,17 +10,10 @@
  * `whatComesNext`, `equation`, `trace` (since 0.5.0), and `safeSweep`'s play (since 0.5.1: Mossgrid's boards
  * as the puzzle, La Promo's lives). Any other call there throws `no function`.
  */
-import * as wasm from './engine.js'
-
-const encoder = new TextEncoder()
-const decoder = new TextDecoder()
+import { callJson } from './call'
 
 function call<T>(fn: string, args: object = {}): T {
-  const bytes = encoder.encode(JSON.stringify({ fn, args }))
-  const ptr = wasm.alloc(bytes.length)
-  new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes)
-  const len = wasm.call_json(ptr, bytes.length)
-  const answer = JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), len)))
+  const answer = JSON.parse(callJson(JSON.stringify({ fn, args })))
   if ('error' in answer) throw new Error(`game-engine ${fn}: ${answer.error}`)
   return answer.ok as T
 }

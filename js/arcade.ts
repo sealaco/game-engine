@@ -5,17 +5,10 @@
  * the server replays with `check`. Every call is synchronous: JSON in, JSON out. Works with any build
  * that holds the arcade games (`build-js.sh arcade` builds them alone).
  */
-import * as wasm from './engine.js'
-
-const encoder = new TextEncoder()
-const decoder = new TextDecoder()
+import { callJson } from './call'
 
 function call<T>(fn: string, args: object = {}): T {
-  const bytes = encoder.encode(JSON.stringify({ fn, args }))
-  const ptr = wasm.alloc(bytes.length)
-  new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes)
-  const len = wasm.call_json(ptr, bytes.length)
-  const answer = JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), len)))
+  const answer = JSON.parse(callJson(JSON.stringify({ fn, args })))
   if ('error' in answer) throw new Error(`game-engine ${fn}: ${answer.error}`)
   return answer.ok as T
 }

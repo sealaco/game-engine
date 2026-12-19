@@ -15,6 +15,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 # The Python module (`maturin build --profile python`); the wasm build leaves it out.
 pyo3 = { version = "0.30", features = ["abi3-py39"], optional = true }
+# Android's native library (`scripts/build-android.sh`): its JNI call.
+jni = { version = "0.21", optional = true, default-features = false }
 
 [features]
 # What a build holds. Everything is the default (the Python wheel and the full JavaScript build); a build
@@ -34,6 +36,7 @@ promo = []
 # live on the phone and replayed on the server from their input log. `build-js.sh arcade` is a build of them alone.
 arcade = []
 python = ["dep:pyo3"]
+android = ["dep:jni"]
 
 [profile.release]
 opt-level = "s"
@@ -58,3 +61,11 @@ strip = "none"
 inherits = "release"
 opt-level = 3
 panic = "unwind"
+
+# Android's native library for Mossgrid (`scripts/build-android.sh`): built for speed, a panic unwinds (the call
+# turns it into an error) and the symbols are stripped.
+[profile.android]
+inherits = "release"
+opt-level = 3
+panic = "unwind"
+strip = true

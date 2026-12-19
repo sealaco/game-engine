@@ -4,6 +4,8 @@
 
 #[cfg(feature = "promo")]
 pub mod a_day_as;
+#[cfg(feature = "android")]
+mod android;
 #[cfg(feature = "arcade")]
 pub mod arcade;
 #[cfg(feature = "promo")]
