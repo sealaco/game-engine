@@ -70,6 +70,8 @@ pub mod kakuro;
 pub mod keep_track;
 #[cfg(feature = "arcade")]
 pub mod knife_throw;
+#[cfg(feature = "arcade")]
+pub mod lane_rush;
 #[cfg(feature = "promo")]
 pub mod lebanon_guessr;
 #[cfg(feature = "promo")]
@@ -81,6 +83,8 @@ pub mod light_up;
 #[cfg(feature = "promo")]
 pub mod link_chain;
 pub mod lone_tile;
+#[cfg(feature = "arcade")]
+pub mod magnet_mess;
 pub mod make_24;
 pub mod marks;
 #[cfg(feature = "promo")]
@@ -96,6 +100,8 @@ mod mossgrid;
 pub mod n_back;
 #[cfg(feature = "promo")]
 pub mod nerdle;
+#[cfg(feature = "arcade")]
+pub mod ninja_chop;
 pub mod nonogram;
 #[cfg(feature = "promo")]
 pub mod number_chain;
@@ -109,6 +115,8 @@ pub mod nut_sort;
 pub mod odd_one_out;
 #[cfg(feature = "promo")]
 pub mod one_to_25;
+#[cfg(feature = "arcade")]
+pub mod piano;
 #[cfg(feature = "promo")]
 pub mod pin_it;
 pub mod pipe_pairs;
@@ -116,9 +124,13 @@ mod pyrandom;
 #[cfg(feature = "python")]
 mod python;
 mod quiz;
+#[cfg(feature = "arcade")]
+pub mod ramp_roll;
 #[cfg(feature = "mossgrid")]
 pub mod rectangles;
 mod rng;
+#[cfg(feature = "arcade")]
+pub mod rope_jump;
 pub mod safe_sweep;
 pub mod seeds;
 pub mod shape_fit;
@@ -290,6 +302,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "keep_track" => game::serve::<keep_track::KeepTrack>(call, args),
         #[cfg(feature = "arcade")]
         "knife_throw" => arcade::serve::<knife_throw::KnifeThrow>(call, args),
+        #[cfg(feature = "arcade")]
+        "lane_rush" => arcade::serve::<lane_rush::LaneRush>(call, args),
         #[cfg(feature = "promo")]
         "lebanon_guessr" => game::serve::<lebanon_guessr::LebanonGuessr>(call, args),
         #[cfg(feature = "promo")]
@@ -304,6 +318,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "link_chain" => link_chain::call(call, args),
         #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "lone_tile" => lone_tile::call(call, args),
+        #[cfg(feature = "arcade")]
+        "magnet_mess" => arcade::serve::<magnet_mess::MagnetMess>(call, args),
         #[cfg(feature = "promo")]
         "make_24" => make_24::call(call, args),
         #[cfg(feature = "promo")]
@@ -318,6 +334,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "n_back" => game::serve::<n_back::NBack>(call, args),
         #[cfg(feature = "promo")]
         "nerdle" => game::serve::<nerdle::Nerdle>(call, args),
+        #[cfg(feature = "arcade")]
+        "ninja_chop" => arcade::serve::<ninja_chop::NinjaChop>(call, args),
         #[cfg(feature = "promo")]
         "number_chain" => game::serve::<number_chain::NumberChain>(call, args),
         #[cfg(feature = "promo")]
@@ -326,10 +344,16 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "odd_one_out" => game::serve::<odd_one_out::OddOneOut>(call, args),
         #[cfg(feature = "promo")]
         "one_to_25" => game::serve::<one_to_25::OneTo25>(call, args),
+        #[cfg(feature = "arcade")]
+        "piano" => arcade::serve::<piano::Piano>(call, args),
         #[cfg(feature = "promo")]
         "pin_it" => game::serve::<pin_it::PinIt>(call, args),
         #[cfg(feature = "promo")]
         "pixel_art" => nonogram::call(call, args),
+        #[cfg(feature = "arcade")]
+        "ramp_roll" => arcade::serve::<ramp_roll::RampRoll>(call, args),
+        #[cfg(feature = "arcade")]
+        "rope_jump" => arcade::serve::<rope_jump::RopeJump>(call, args),
         #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "safe_sweep" => safe_sweep::call(call, args),
         #[cfg(feature = "promo")]

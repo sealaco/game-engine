@@ -1,6 +1,6 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker and Zig Zag. A screen plays one live: `open` it, then `step` every frame (`null`, the
+ * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano and Ninja Chop. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
@@ -250,3 +250,188 @@ export interface ZigState {
   turns: number
 }
 export const zigZag = arcade<ZigPuzzle, ZigState, { tiles: number; turns: number }>('zig_zag')
+
+/** A cut in Ramp Roll's road: a hole across `x..x + w` for `len` from `at`; a gap: the road cut from `at` (its lip), the ramp across `x..x + w`. */
+export interface RampCut {
+  at: number
+  len: number
+  x: number
+  w: number
+}
+export interface RampPuzzle {
+  seed: number
+  play_s: number
+  /** The field (the road's width and the height shown), in units. */
+  w: number
+  h: number
+  speed: number
+  speed_up: number
+  max_speed: number
+  steer: number
+  holes: RampCut[]
+  gaps: RampCut[]
+}
+export interface RampState {
+  /** How far the car has driven (thousandths of a unit), where it is across the road and where it slides to. */
+  dist: number
+  x: number
+  to: number
+  jumps: number
+}
+/** The road in units: the field (the road's width, the height shown), how far down it the car stands, its half width, a metre, a ramp's length, and how far past a gap the car lands. In the air over a gap `at <= dist / 1000 < at + len + LAND`. */
+export const RAMP = { W: 1_000, H: 1_400, CAR_Y: 1_150, CAR: 65, METRE: 50, RAMP_LEN: 220, LAND: 120 }
+export const rampRoll = arcade<RampPuzzle, RampState, { metres: number; jumps: number }>('ramp_roll')
+
+export interface MagnetPuzzle {
+  seed: number
+  play_s: number
+  /** The field, in units. */
+  w: number
+  h: number
+  /** The nuts at the start. */
+  nuts: number
+  speed: number
+  speed_up: number
+  max_speed: number
+  /** The rivals in the order they come in: when, where and the way they set off (units a tick). */
+  rivals: { at_ms: number; x: number; y: number; vx: number; vy: number }[]
+}
+export interface MagnetState {
+  /** The magnet's place and where it is going. */
+  x: number
+  y: number
+  to_x: number
+  to_y: number
+  /** The chain's nuts, the one by the magnet first: [x, y]. */
+  nuts: [number, number][]
+  lost: number
+  /** A rival's place, its way (units a tick) and the ticks it is still harmless for. */
+  rivals: { x: number; y: number; vx: number; vy: number; cool: number }[]
+}
+/** The field, the radii of the magnet, a nut and a rival (units), how far apart the nuts hang, and a rival's ticks of grace. */
+export const MAGNETS = { W: 10_000, H: 12_000, MAGNET_R: 300, NUT_R: 120, RIVAL_R: 400, LINK: 220, COOL_TICKS: 200 }
+export const magnetMess = arcade<MagnetPuzzle, MagnetState, { nuts: number; lost: number }>('magnet_mess')
+
+export interface LanePuzzle {
+  seed: number
+  play_s: number
+  speed: number
+  speed_up: number
+  max_speed: number
+  /** The waves on the road, the nearest first: where they stand and what is in each lane (0 nothing, 1 a car, 2 a van). */
+  waves: { at: number; lanes: number[] }[]
+}
+export interface LaneState {
+  /** How far the car has driven, and where it is across the road (from the left edge), in millimetres. */
+  dist: number
+  x: number
+  /** The lane it is headed for (0 left to 2 right). */
+  lane: number
+  /** Its speed, in millimetres a second. */
+  speed: number
+}
+/** The road in millimetres: a lane and the road's width, and the half width and half length of the player's car, a car and a van. */
+export const ROAD = {
+  LANE: 3_000,
+  W: 9_000,
+  YOU: { hw: 700, hl: 1_900 },
+  CAR: { hw: 800, hl: 2_100 },
+  VAN: { hw: 900, hl: 2_900 },
+}
+export const laneRush = arcade<LanePuzzle, LaneState, { metres: number }>('lane_rush')
+
+export interface RopePuzzle {
+  seed: number
+  play_s: number
+  /** A jump's length. */
+  air_ms: number
+  /** The rope's speeds, leg by leg: ticks it lasts and the speed it goes to (thousandths of a degree a tick). */
+  legs: { ticks: number; speed: number }[]
+}
+export interface RopeState {
+  /** How far the rope is in its turn (thousandths of a degree; 0 at the feet) and its speed (a tick's turn). */
+  rot: number
+  v: number
+  leg: number
+  left: number
+  /** Ticks since the jump began (0: on the ground) and the height off the ground (`ROPE.TOP` at the top). */
+  air: number
+  h: number
+  jumps: number
+}
+/** The rope's turn, the jump's top and the height that clears the rope. */
+export const ROPE = { TURN: 360_000, TOP: 1_000, CLEAR: 400 }
+export const ropeJump = arcade<RopePuzzle, RopeState, { jumps: number }>('rope_jump')
+
+export interface PianoPuzzle {
+  seed: number
+  play_s: number
+  speed: number
+  speed_up: number
+  max_speed: number
+  /** The field and a row's height, in units: four lanes across, four rows high. */
+  w: number
+  h: number
+  row_h: number
+  /** Each row's tiles, the first row first: a bit for each lane that holds one (bit 0 the left lane). */
+  rows: number[]
+}
+export interface PianoState {
+  /** How far the rows have scrolled (thousandths of a unit): row `n`'s top is `h - 2 * row_h - n * row_h + pos / 1000`. */
+  pos: number
+  /** The tiles tapped in each row (a bit for each lane). */
+  hit: number[]
+  /** The first row with a tile left to tap. */
+  low: number
+  tiles: number
+  /** The tap that found no tile (its input, `x + y * 10_000`). */
+  wrong: number | null
+}
+export const piano = arcade<PianoPuzzle, PianoState, { tiles: number }>('piano')
+
+export interface NinjaPuzzle {
+  seed: number
+  play_s: number
+  /** The field's size and a fruit's radius, in units. */
+  w: number
+  h: number
+  r: number
+  /** Fruits falling away whole that end the game. */
+  misses: number
+  [key: string]: number
+}
+export interface NinjaFruit {
+  /** Its number, in the order tossed. */
+  id: number
+  /** Its look (0 to `NINJA.FRUITS` - 1), or `NINJA.BOMB`. */
+  kind: number
+  /** Its place (thousandths of a unit, y down) and its way (thousandths a tick). */
+  x: number
+  y: number
+  vx: number
+  vy: number
+  /** Its gravity (thousandths a tick squared). */
+  g: number
+  /** The play's ms when it was sliced (0: whole); a cut fruit flies on until it is out. */
+  cut: number
+}
+export interface NinjaState {
+  fruits: NinjaFruit[]
+  /** The tosses made, and the play's ms of the next. */
+  wave: number
+  next_ms: number
+  thrown: number
+  sliced: number
+  bonus: number
+  /** Fruits that fell away whole. */
+  misses: number
+  /** The latest stroke's last points: x, y (units) and the play's ms. */
+  trail: [number, number, number][]
+  combo: number
+  combo_ms: number
+}
+/** The fruit looks, and the look after them: a bomb. */
+export const NINJA = { FRUITS: 5, BOMB: 5 }
+export const ninjaChop = arcade<NinjaPuzzle, NinjaState, { fruits: number; bonus: number; misses: number }>(
+  'ninja_chop',
+)

@@ -16,12 +16,40 @@ import {
   brickBreaker,
   engineReady,
   knifeThrow,
+  laneRush,
+  magnetMess,
+  ninjaChop,
+  piano,
+  rampRoll,
+  ropeJump,
   snake,
   timesUp,
   towerStack,
   zigZag,
 } from '../arcade'
-/** Each game: its rules and what a touch does (a tap, a swipe that turns, a drag that moves). */
+/**
+ * What a touch does, one line each:
+ * - `tap`: a tap is the game's one input (0).
+ * - `swipe`: a swipe turns (0 up, 1 right, 2 down, 3 left).
+ * - `drag`: the paddle moves by as much as the finger, on a field as wide as the canvas (Brick Breaker, 0 to 250).
+ * - `side`: a tap on the canvas's left half is 0, on its right half 1.
+ * - `slide`: the piece's `x` moves by as much as the finger, in field units (the puzzle's `w`, `h`); the value is `x`.
+ * - `steer`: the same in 2D, the piece's `x` and `y`; the value is `x + y * 10_000`.
+ * - `point`: a tap at a place of the field; the value is `x + y * 10_000`.
+ * - `slash`: a stroke through the field, a point every 40 ms and 8 px at least (`x + y * 10_000`), its first
+ *   `-(x + y * 10_000) - 1`: a negative number starts a stroke.
+ * A game with a field has `w` and `h` (whole units, under 10,000) in its puzzle, and its scene fits the field with
+ * `fieldFit`, as the touches do.
+ */
+export type Touch = 'tap' | 'swipe' | 'drag' | 'side' | 'slide' | 'steer' | 'point' | 'slash'
+
+/** A field of `w` × `h` units fitted whole into a canvas, centred: its scale (pixels a unit) and its top left corner. */
+export function fieldFit(canvasWidth: number, canvasHeight: number, w: number, h: number) {
+  const scale = Math.min(canvasWidth / w, canvasHeight / h)
+  return { scale, left: (canvasWidth - w * scale) / 2, top: (canvasHeight - h * scale) / 2 }
+}
+
+/** Each game: its rules and what a touch does (`Touch`). */
 const GAMES = {
   tower_stack: { rules: towerStack, touch: 'tap' },
   knife_throw: { rules: knifeThrow, touch: 'tap' },
@@ -29,13 +57,19 @@ const GAMES = {
   snake: { rules: snake, touch: 'swipe' },
   brick_breaker: { rules: brickBreaker, touch: 'drag' },
   zig_zag: { rules: zigZag, touch: 'tap' },
-} as const
+  ramp_roll: { rules: rampRoll, touch: 'slide' },
+  magnet_mess: { rules: magnetMess, touch: 'steer' },
+  lane_rush: { rules: laneRush, touch: 'side' },
+  rope_jump: { rules: ropeJump, touch: 'tap' },
+  piano: { rules: piano, touch: 'point' },
+  ninja_chop: { rules: ninjaChop, touch: 'slash' },
+} as const satisfies Record<string, { rules: unknown; touch: Touch }>
 
 export type ArcadeKey = keyof typeof GAMES
 /** A game's state in the engine. */
 export type StateOf<K extends ArcadeKey> = (typeof GAMES)[K]['rules'] extends Arcade<any, infer G, any> ? G : never
 
-/** The keys a game takes (`press`): Space and Enter tap; the arrows turn the snake and move the paddle. */
+/** The keys a game takes (`press`): Space and Enter tap; the arrows turn the snake, take a side, or move a paddle or piece. */
 export const KEYS: Record<ArcadeKey, readonly string[]> = {
   tower_stack: [' ', 'Enter'],
   knife_throw: [' ', 'Enter'],
@@ -43,14 +77,27 @@ export const KEYS: Record<ArcadeKey, readonly string[]> = {
   snake: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
   brick_breaker: ['ArrowLeft', 'ArrowRight'],
   zig_zag: [' ', 'Enter'],
+  ramp_roll: ['ArrowLeft', 'ArrowRight'],
+  magnet_mess: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
+  lane_rush: ['ArrowLeft', 'ArrowRight'],
+  rope_jump: [' ', 'Enter'],
+  piano: [],
+  ninja_chop: [],
 }
 
 /** A swipe this long (CSS pixels) turns the snake. */
 const SWIPE = 18
-/** The paddle's place goes to the engine at most this often while dragging (the log's size). */
+/** The paddle's or piece's place goes to the engine at most this often while dragging (the log's size). */
 const SEND_MS = 40
 /** An arrow key moves the paddle this many of the engine's steps. */
 const KEY_STEPS = 12
+/** A stroke's next point goes at most this often, and only after the finger moved this far (CSS pixels). */
+const SLASH_MS = 40
+const SLASH_PX = 8
+/** A place of the field as one number: `x + y * PLACE`. */
+const PLACE = 10_000
+/** An arrow key moves a slid or steered piece this share of the field: 1/20. */
+const KEY_SHARE = 20
 /** A frame the page slept through (the app in the background) moves the player's own clock this much at most. */
 const MOST_FRAME_MS = 1000
 /** Time's Up's round shown (1 first), the bar's level (1 at the line), whether it shows, and the last tap's offset. */
@@ -94,7 +141,8 @@ export interface Frame<G = any> extends Played<G> {
 
 /**
  * A game drawn on the canvas, the app's own: sized with it, drawn each frame, let go at the end. Brick Breaker's drag
- * reads the canvas's width as the field's (`BRICKS.W`): its scene draws the field that wide.
+ * reads the canvas's width as the field's (`BRICKS.W`): its scene draws the field that wide. A game with a field
+ * (`w` × `h` in its puzzle) is touched by `fieldFit`'s map: its scene draws the field as `fieldFit` places it.
  */
 export interface Scene<G = any> {
   resize: (width: number, height: number) => void
@@ -124,7 +172,7 @@ export interface PlayOptions<K extends ArcadeKey = ArcadeKey> {
   onInput?: (tap: Tap) => void
   /** Each frame, on the page. */
   onFrame?: (played: Played<StateOf<K>>) => void
-  /** A tap or a swipe that counted (the paddle's drag isn't one). */
+  /** A tap (a side or a point too) or a swipe that counted (a drag, slide, steer or slash isn't one). */
   onTap?: () => void
   /** The game over: its last frame. */
   onEnd?: (played: Played<StateOf<K>>) => void
@@ -149,7 +197,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   const { game, puzzle } = options
   const own = GAMES[game]
   const rules = own.rules as Arcade<unknown, any, unknown>
-  const touch = own.touch as 'tap' | 'swipe' | 'drag'
+  const touch = own.touch as Touch
   let live: ReturnType<typeof rules.open> | null = null
   let scene: Scene<any> | null = null
   let run: Run<any> | null = null
@@ -210,32 +258,86 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     step(value)
   }
 
-  // The touches: a tap at once; a swipe turns the snake once it is long enough; a drag moves the paddle by as much as
-  // the finger moves.
+  // The touches (`Touch`): a tap at once; a swipe turns the snake once it is long enough; a drag moves the paddle by
+  // as much as the finger moves, a slide or a steer a piece of the field; a side, a point and a slash read where the
+  // finger is on the field (`fieldFit`).
+  const { w: fieldW = 1, h: fieldH = 1 } = puzzle as { w?: number; h?: number }
+  const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
   let from = { x: 0, y: 0 }
-  let grab = { x: 0, paddle: 0 }
+  let grab = { x: 0, y: 0, paddle: 0, piece: { x: 0, y: 0 } }
+  let finger = { x: 0, y: 0 }
   let held = false
   let sent = { value: -1, at: 0 }
-  const paddleNow = () => (run?.game as { paddle?: number } | undefined)?.paddle ?? BRICKS.W / 2
-  const paddleTo = (middle: number, force: boolean) => {
-    const value = Math.max(0, Math.min(250, Math.round(middle / BRICKS.STEP)))
+  /** The paddle's or a piece's value to the engine: only if it changed, and at most every `SEND_MS` unless forced. */
+  const send = (value: number, force: boolean) => {
     const now = performance.now()
     if (value === sent.value || (!force && now - sent.at < SEND_MS)) return
     sent = { value, at: now }
     input(value, false)
   }
+  const paddleNow = () => (run?.game as { paddle?: number } | undefined)?.paddle ?? BRICKS.W / 2
+  const paddleTo = (middle: number, force: boolean) => send(clamp(Math.round(middle / BRICKS.STEP), 0, 250), force)
   const scale = () => canvas.clientWidth / BRICKS.W
+  /** The field as it fits the canvas now. */
+  const fieldNow = () => fieldFit(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight), fieldW, fieldH)
+  /** The field's unit under a point of the page as one number (`x + y * PLACE`): rounded, held to the field. */
+  const placeOf = (clientX: number, clientY: number) => {
+    const rect = canvas.getBoundingClientRect()
+    const field = fieldNow()
+    const x = clamp(Math.round((clientX - rect.left - field.left) / field.scale), 0, fieldW - 1)
+    const y = clamp(Math.round((clientY - rect.top - field.top) / field.scale), 0, fieldH - 1)
+    return x + y * PLACE
+  }
+  /** The piece the game keeps (`x`, `y` in field units). */
+  const pieceNow = () => {
+    const g = run?.game as { x?: number; y?: number } | undefined
+    return { x: g?.x ?? fieldW / 2, y: g?.y ?? fieldH / 2 }
+  }
+  /** The piece at (`x`, `y`) in field units, as the input: its `x` (slide) or `x + y * PLACE` (steer). */
+  const pieceTo = (x: number, y: number, force: boolean) => {
+    const px = clamp(Math.round(x), 0, fieldW - 1)
+    send(touch === 'slide' ? px : px + clamp(Math.round(y), 0, fieldH - 1) * PLACE, force)
+  }
+  /** The piece moved by as much as the finger has since it went down. */
+  const follow = (force: boolean) => {
+    const unit = fieldNow().scale
+    pieceTo(grab.piece.x + (finger.x - grab.x) / unit, grab.piece.y + (finger.y - grab.y) / unit, force)
+  }
+  // A stroke: the last point sent, and where on the page and when.
+  let stroke = { place: -1, x: 0, y: 0, at: 0 }
+  const strokeTo = (place: number) => {
+    stroke = { place, x: finger.x, y: finger.y, at: performance.now() }
+    input(place, false)
+  }
   const down = (e: PointerEvent) => {
     e.preventDefault()
     held = true
     canvas.setPointerCapture?.(e.pointerId)
     from = { x: e.clientX, y: e.clientY }
-    grab = { x: e.clientX, paddle: paddleNow() }
+    finger = from
+    grab = { x: e.clientX, y: e.clientY, paddle: paddleNow(), piece: pieceNow() }
     if (touch === 'tap') input(0, true)
+    if (touch === 'side') {
+      const rect = canvas.getBoundingClientRect()
+      input(e.clientX - rect.left < rect.width / 2 ? 0 : 1, true)
+    }
+    if (touch === 'point') input(placeOf(e.clientX, e.clientY), true)
+    if (touch === 'slash') {
+      const place = placeOf(e.clientX, e.clientY)
+      input(-place - 1, false)
+      stroke = { place, x: e.clientX, y: e.clientY, at: performance.now() }
+    }
   }
   const move = (e: PointerEvent) => {
     if (!held) return
+    finger = { x: e.clientX, y: e.clientY }
     if (touch === 'drag') return paddleTo(grab.paddle + (e.clientX - grab.x) / scale(), false)
+    if (touch === 'slide' || touch === 'steer') return follow(false)
+    if (touch === 'slash') {
+      const far = Math.hypot(e.clientX - stroke.x, e.clientY - stroke.y) >= SLASH_PX
+      if (far && performance.now() - stroke.at >= SLASH_MS) strokeTo(placeOf(e.clientX, e.clientY))
+      return
+    }
     if (touch !== 'swipe') return
     const dx = e.clientX - from.x
     const dy = e.clientY - from.y
@@ -247,6 +349,11 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     if (!held) return
     held = false
     if (touch === 'drag') paddleTo(grab.paddle + (e.clientX - grab.x) / scale(), true)
+    if (touch === 'slide' || touch === 'steer') follow(true)
+    if (touch === 'slash') {
+      const place = placeOf(finger.x, finger.y)
+      if (place !== stroke.place) strokeTo(place)
+    }
   }
   canvas.style.touchAction = 'none'
   canvas.addEventListener('pointerdown', down)
@@ -299,7 +406,16 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       if (!KEYS[game].includes(key)) return
       if (touch === 'tap') return input(0, true)
       if (touch === 'swipe') return input(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(key), true)
-      paddleTo(paddleNow() + (key === 'ArrowLeft' ? -1 : 1) * KEY_STEPS * BRICKS.STEP, true)
+      if (touch === 'side') return input(key === 'ArrowLeft' ? 0 : 1, true)
+      if (touch === 'slide' || touch === 'steer') {
+        // a step of the field's 1/20 along the arrow
+        const piece = pieceNow()
+        const step = (size: number) => Math.max(1, Math.round(size / KEY_SHARE))
+        const dx = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0
+        const dy = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0
+        return pieceTo(piece.x + dx * step(fieldW), piece.y + dy * step(fieldH), true)
+      }
+      if (touch === 'drag') paddleTo(paddleNow() + (key === 'ArrowLeft' ? -1 : 1) * KEY_STEPS * BRICKS.STEP, true)
     },
     pause(on) {
       if (live) advance()

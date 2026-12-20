@@ -78,31 +78,33 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
 
 ## Next arcade games (after Play Us)
 
-Play Us (the "Playus" group-challenge app) has about 30 one-minute games. Six are built (`src/arcade.rs`: Tower
-Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag) and eight are close to games La Promo already has
+Play Us (the "Playus" group-challenge app) has about 30 one-minute games. Twelve are built (`src/arcade.rs`:
+Tower Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess,
+Piano, Ninja Chop) and eight are close to games La Promo already has
 (Quick Maths, Telephone, Swipe Fast, Speedgolf and Hole Rush, Memory, Grid Recall, Reaction Grid, Trace). These are
 left, to pick from. There is no official list: the names come from an unofficial fan practice site
 (github.com/byalexjaime2-debug/Play-us, no licence: names only, never its code), the App Store page and reviews.
 A \* marks a game whose rules that site guessed from its name: check Play Us itself before building it. A still sketch of each, on the app's own background: `design/next-arcade-games.html`.
 
 - **Timing**
-  - **Rope Jump:** tap to jump a turning rope, faster and faster.
+  - **Rope Jump** (built, `src/rope_jump.rs`): tap to jump a turning rope, faster and faster.
   - **Park It\*:** a car rolls in; brake so it stops inside the spot.
   - **Dice Roll\*:** stop a rolling die on the target face.
   - **Rhythm:** tap on the beat.
 - **Arcade**
+  - **Lane Rush** (built, `src/lane_rush.rs`): tap a side to change lane and dodge the cars.
   - **Jumpy\*:** jump from platform to platform.
   - **Keep Up:** keep the ball in the air with taps.
   - **Ballracer\*:** steer a ball down a track.
   - **Anchors\*:** swing from anchor to anchor, letting go to fly to the next.
-  - **Ramp Roll:** roll on, dodge the holes and jump the ramp (new in Play Us).
-  - **Magnet Mess:** dodge the magnets for 30 seconds (new in Play Us).
+  - **Ramp Roll** (built, `src/ramp_roll.rs`): roll on, dodge the holes and jump the ramp (new in Play Us).
+  - **Magnet Mess** (built, `src/magnet_mess.rs`): dodge the magnets for 30 seconds (new in Play Us).
 - **Skill**
   - **Sword Balance:** keep a sword balanced on a fingertip.
   - **Tilt Lab\*:** tilt the phone to roll a ball to the goal (needs the phone's motion sensor).
 - **Reflex**
-  - **Piano:** tap only the black tiles as they come down.
-  - **Ninja Chop:** slice the fruit, never a bomb.
+  - **Piano** (built, `src/piano.rs`): tap only the black tiles as they come down.
+  - **Ninja Chop** (built, `src/ninja_chop.rs`): slice the fruit, never a bomb.
   - **Arrow Wall\*:** tap the arrows that point the asked way.
 - **Brain**
   - **Pí:** type as many digits of π as you can.

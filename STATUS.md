@@ -42,6 +42,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | kakuro | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | keep_track | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | knife_throw | arcade | lab | – | ✓ | ✓ | n/a |
+| lane_rush | arcade | lab | – | ✓ | ✓ | n/a |
 | lebanon_guessr | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | letter_cross | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | liftoff | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
@@ -49,6 +50,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | light_up | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | link_chain | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | lone_tile | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| magnet_mess | arcade | lab | – | ✓ | ✓ | n/a |
 | make_24 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | math_sprint | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | mini_golf | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -57,16 +59,20 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | mosaic | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | n_back | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | nerdle | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| ninja_chop | arcade | lab | – | ✓ | ✓ | n/a |
 | number_chain | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | number_recall | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | nurikabe | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | nut_sort | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | odd_one_out | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | one_to_25 | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| piano | arcade | lab | – | ✓ | ✓ | n/a |
 | pin_it | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | pipe_pairs | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | pixel_art (`nonogram.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| ramp_roll | arcade | lab | – | ✓ | ✓ | n/a |
 | rectangles | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
+| rope_jump | arcade | lab | – | ✓ | ✓ | n/a |
 | safe_sweep | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | signal | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
