@@ -33,7 +33,7 @@ mossgrid = []
 # The contract's calls (CONTRACT.md: La Promo's rules) for every game, and the games only La Promo has.
 promo = []
 # The arcade games (Tower Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag, Lane Rush, Rope Jump,
-# Ramp Roll, Magnet Mess, Piano, Ninja Chop: src/arcade.rs), played live on the phone and replayed on the server
+# Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy: src/arcade.rs), played live on the phone and replayed on the server
 # from their input log. `build-js.sh arcade` is a build of them alone.
 arcade = []
 python = ["dep:pyo3"]

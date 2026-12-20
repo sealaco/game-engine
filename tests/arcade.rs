@@ -6,7 +6,7 @@
 use game_engine::call;
 use serde_json::{Value, json};
 
-const GAMES: [&str; 12] = [
+const GAMES: [&str; 19] = [
     "tower_stack",
     "knife_throw",
     "times_up",
@@ -19,6 +19,13 @@ const GAMES: [&str; 12] = [
     "ninja_chop",
     "ramp_roll",
     "magnet_mess",
+    "keep_up",
+    "tilt_lab",
+    "sword_balance",
+    "trampbox",
+    "rhythm",
+    "slot_sprint",
+    "jumpy",
 ];
 
 fn ok(fn_name: &str, args: Value) -> Value {
@@ -56,18 +63,34 @@ fn input(game: &str, dice: &mut Dice) -> Option<i64> {
         "brick_breaker" => (30, 251),
         "zig_zag" => (4, 1),
         "ramp_roll" => (30, 1_000),
+        "sword_balance" | "trampbox" => (30, 1_000),
         // a place in the field (10,000 × 12,000 units), already as x + y * 10,000
         "magnet_mess" => (30, 10_000 * 12_000),
         "lane_rush" => (8, 2),
         "piano" => (6, 1_000 * 1_600),
         "ninja_chop" => (20, 1_000 * 1_600),
+        "keep_up" => (10, 1_000 * 1_600),
+        // a tilt: tx and ty each -100 to 100
+        "tilt_lab" => (30, 201 * 201),
+        "rhythm" => (3, 1_000 * 1_600),
+        // the finger down (1) or up (0); none, left or right
+        "slot_sprint" => (8, 2),
+        "jumpy" => (8, 3),
         _ => (3, 1),
     };
     (dice.below(100) < chance).then(|| {
         let mut value = dice.below(values) as i64;
-        if game == "piano" || game == "ninja_chop" {
+        if game == "piano" || game == "ninja_chop" || game == "rhythm" {
             // a place in the field (1,000 × 1,600 units), as x + y * 10,000
             value = value % 1_000 + value / 1_000 * 10_000;
+        }
+        if game == "keep_up" {
+            // a tap in the field (1,000 × 1,600 units), as x + y * 10,000
+            value = value % 1_000 + value / 1_000 * 10_000;
+        }
+        if game == "tilt_lab" {
+            // the tilt as (tx + 100) + (ty + 100) * 1,000
+            value = value % 201 + value / 201 * 1_000;
         }
         // Ninja Chop's strokes start with a negative point
         if game == "ninja_chop" && dice.below(4) == 0 { -value - 1 } else { value }
@@ -140,14 +163,25 @@ fn the_computer_plays_each_game_well_and_its_log_replays_to_its_result() {
                 "brick_breaker" => assert!(r["bricks"].as_i64().unwrap() >= 30, "{r}"),
                 "zig_zag" => assert!(r["tiles"].as_i64().unwrap() >= 250, "{r}"),
                 "ramp_roll" => assert!(r["metres"].as_i64().unwrap() >= 900, "{r}"),
+                "sword_balance" => assert!(r["tenths"].as_i64().unwrap() >= 590, "{r}"),
+                "trampbox" => assert!(r["bounces"].as_i64().unwrap() >= 90, "{r}"),
                 "magnet_mess" => assert!(r["nuts"].as_i64().unwrap() >= 17, "{r}"),
                 "lane_rush" => assert!(r["metres"].as_i64().unwrap() >= 1_500, "{r}"),
                 "rope_jump" => assert!(r["jumps"].as_i64().unwrap() >= 60, "{r}"),
                 "piano" => assert!(r["tiles"].as_i64().unwrap() >= 150, "{r}"),
                 "ninja_chop" => assert!(r["fruits"].as_i64().unwrap() >= 90, "{r}"),
+                "keep_up" => assert!(r["kicks"].as_i64().unwrap() >= 78, "{r}"),
+                "tilt_lab" => assert!(r["goals"].as_i64().unwrap() >= 8, "{r}"),
+                "rhythm" => assert!(r["points"].as_i64().unwrap() >= 250, "{r}"),
+                // the laps done with no crash, well inside the minute
+                "slot_sprint" => {
+                    assert_eq!((&r["laps"], &r["crashes"], &r["ended"]), (&json!(2), &json!(0), &json!("done")), "{r}");
+                    assert!(r["finish_ms"].as_i64().unwrap() <= 35_000, "{r}");
+                }
+                "jumpy" => assert!(r["height"].as_i64().unwrap() >= 60, "{r}"),
                 _ => unreachable!(),
             }
-            if game != "times_up" {
+            if game != "times_up" && game != "slot_sprint" {
                 assert_eq!(r["ended"], "time", "{game} seed {seed}: {r}");
             }
         }

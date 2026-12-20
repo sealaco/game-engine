@@ -64,10 +64,14 @@ pub mod hitori;
 pub mod honeycomb;
 #[cfg(feature = "promo")]
 pub mod in_order;
+#[cfg(feature = "arcade")]
+pub mod jumpy;
 #[cfg(feature = "mossgrid")]
 pub mod kakuro;
 #[cfg(feature = "promo")]
 pub mod keep_track;
+#[cfg(feature = "arcade")]
+pub mod keep_up;
 #[cfg(feature = "arcade")]
 pub mod knife_throw;
 #[cfg(feature = "arcade")]
@@ -128,6 +132,8 @@ mod quiz;
 pub mod ramp_roll;
 #[cfg(feature = "mossgrid")]
 pub mod rectangles;
+#[cfg(feature = "arcade")]
+pub mod rhythm;
 mod rng;
 #[cfg(feature = "arcade")]
 pub mod rope_jump;
@@ -142,6 +148,8 @@ pub mod snake;
 pub mod skyscrapers;
 #[cfg(feature = "mossgrid")]
 pub mod slitherlink;
+#[cfg(feature = "arcade")]
+pub mod slot_sprint;
 #[cfg(feature = "promo")]
 pub mod sound_guess;
 #[cfg(feature = "promo")]
@@ -149,16 +157,22 @@ pub mod spot_difference;
 pub mod sprint_2048;
 #[cfg(feature = "mossgrid")]
 pub mod sudoku;
+#[cfg(feature = "arcade")]
+pub mod sword_balance;
 #[cfg(feature = "mossgrid")]
 pub mod tents;
 #[cfg(feature = "promo")]
 pub mod this_or_that;
+#[cfg(feature = "arcade")]
+pub mod tilt_lab;
 #[cfg(feature = "arcade")]
 pub mod times_up;
 #[cfg(feature = "arcade")]
 pub mod tower_stack;
 pub mod trace;
 pub mod trail;
+#[cfg(feature = "arcade")]
+pub mod trampbox;
 pub mod triples;
 pub mod tube_sort;
 #[cfg(feature = "promo")]
@@ -298,8 +312,12 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "honeycomb" => game::serve::<honeycomb::Honeycomb>(call, args),
         #[cfg(feature = "promo")]
         "in_order" => game::serve::<in_order::InOrder>(call, args),
+        #[cfg(feature = "arcade")]
+        "jumpy" => arcade::serve::<jumpy::Jumpy>(call, args),
         #[cfg(feature = "promo")]
         "keep_track" => game::serve::<keep_track::KeepTrack>(call, args),
+        #[cfg(feature = "arcade")]
+        "keep_up" => arcade::serve::<keep_up::KeepUp>(call, args),
         #[cfg(feature = "arcade")]
         "knife_throw" => arcade::serve::<knife_throw::KnifeThrow>(call, args),
         #[cfg(feature = "arcade")]
@@ -353,6 +371,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         #[cfg(feature = "arcade")]
         "ramp_roll" => arcade::serve::<ramp_roll::RampRoll>(call, args),
         #[cfg(feature = "arcade")]
+        "rhythm" => arcade::serve::<rhythm::Rhythm>(call, args),
+        #[cfg(feature = "arcade")]
         "rope_jump" => arcade::serve::<rope_jump::RopeJump>(call, args),
         #[cfg(any(feature = "mossgrid", feature = "promo"))]
         "safe_sweep" => safe_sweep::call(call, args),
@@ -363,6 +383,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         #[cfg(feature = "promo")]
         "signal" => game::serve::<signal::Signal>(call, args),
         #[cfg(feature = "arcade")]
+        "slot_sprint" => arcade::serve::<slot_sprint::SlotSprint>(call, args),
+        #[cfg(feature = "arcade")]
         "snake" => arcade::serve::<snake::Snake>(call, args),
         #[cfg(feature = "promo")]
         "sound_guess" => game::serve::<sound_guess::SoundGuess>(call, args),
@@ -372,8 +394,12 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "sprint_2048" => sprint_2048::call(call, args),
         #[cfg(feature = "promo")]
         "sun_moon" => half_half::call(call, args),
+        #[cfg(feature = "arcade")]
+        "sword_balance" => arcade::serve::<sword_balance::SwordBalance>(call, args),
         #[cfg(feature = "promo")]
         "this_or_that" => game::serve::<this_or_that::ThisOrThat>(call, args),
+        #[cfg(feature = "arcade")]
+        "tilt_lab" => arcade::serve::<tilt_lab::TiltLab>(call, args),
         #[cfg(feature = "arcade")]
         "times_up" => arcade::serve::<times_up::TimesUp>(call, args),
         #[cfg(feature = "arcade")]
@@ -382,6 +408,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "trace" => trace::call(call, args),
         #[cfg(feature = "promo")]
         "trail" => trail::call(call, args),
+        #[cfg(feature = "arcade")]
+        "trampbox" => arcade::serve::<trampbox::Trampbox>(call, args),
         #[cfg(feature = "promo")]
         "tube_sort" => tube_sort::call(call, args),
         #[cfg(any(feature = "mossgrid", feature = "promo"))]

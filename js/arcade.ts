@@ -1,6 +1,6 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano and Ninja Chop. A screen plays one live: `open` it, then `step` every frame (`null`, the
+ * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint and Jumpy. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
@@ -435,3 +435,271 @@ export const NINJA = { FRUITS: 5, BOMB: 5 }
 export const ninjaChop = arcade<NinjaPuzzle, NinjaState, { fruits: number; bonus: number; misses: number }>(
   'ninja_chop',
 )
+
+/** A straight or a bend of Slot Sprint's track, from the start line: where it begins in a lap and how long it is (units). */
+export interface SlotPart {
+  at: number
+  len: number
+  /** 0 a straight, -1 a bend to the left, 1 a bend to the right (a quarter circle). */
+  turn: number
+  /** A bend's radius (units) and the fastest the car may go in it (units a second); 0 on a straight. */
+  r: number
+  limit: number
+}
+export interface SlotPuzzle {
+  seed: number
+  play_s: number
+  /** The field (units) the track lies in, whole. */
+  w: number
+  h: number
+  laps: number
+  /** The car's fastest speed (units a second). */
+  top: number
+  /** A lap's length (units). */
+  length: number
+  /** The start line on the field (units) and the way the car sets off: 0 right, 1 down, 2 left, 3 up (the screen's, y down). */
+  x: number
+  y: number
+  dir: number
+  /** The track from the start line: the parts follow each other and end at the line again. */
+  parts: SlotPart[]
+}
+export interface SlotState {
+  /** How far the car has driven since the start line, laps on laps (thousandths of a unit). */
+  dist: number
+  /** Its speed (units a second). */
+  v: number
+  /** The input held: 1 the throttle, 0 the brake. */
+  gas: number
+  /** Ticks left before a crashed car is put back on the track (0: on it); `SLOT.OUT_TICKS` when it has just crashed. */
+  out: number
+  crashes: number
+  /** The play's ms the laps were done at; null while they are not. */
+  done_ms: number | null
+}
+/** The field (units), a metre (units), and the ticks a crashed car is out for. */
+export const SLOT = { W: 1_000, H: 1_300, METRE: 50, OUT_TICKS: 300 }
+export const slotSprint = arcade<
+  SlotPuzzle,
+  SlotState,
+  { laps: number; metres: number; crashes: number; finish_ms: number | null }
+>('slot_sprint')
+
+/** A Jumpy platform: its middle `x`, its top `y` (units, up from the first platform), its width and kind (`JUMPY.SOLID`, `MOVING`, `CRUMBLING`). A sliding one goes to and fro `amp` either side of `x`, `speed` units a second, `phase` units into its way at the play's start. */
+export interface JumpyPlat {
+  x: number
+  y: number
+  w: number
+  kind: number
+  amp: number
+  speed: number
+  phase: number
+}
+export interface JumpyPuzzle {
+  seed: number
+  play_s: number
+  /** The field the screen fits whole (units): it wraps across, and `h` of the height shows. */
+  w: number
+  h: number
+  /** How fast the player steers (units a second). */
+  steer: number
+  /** The platforms from the bottom (the first is as wide as the field), in order of height. */
+  plats: JumpyPlat[]
+}
+export interface JumpyState {
+  /** The player's feet: across the field and up it (thousandths of a unit). */
+  x: number
+  y: number
+  /** Its speed up (units a second; down is below 0). */
+  vy: number
+  /** The input held: 0 none, 1 left, 2 right. */
+  dir: number
+  /** The screen's bottom (thousandths of a unit): it only climbs. */
+  cam: number
+  /** The highest the player has been (thousandths of a unit). */
+  best: number
+  /** The crumbling platforms already gone (their numbers in `plats`). */
+  gone: number[]
+}
+/** The field, the player's half width (units), the platforms' kinds and a metre (units). */
+export const JUMPY = { W: 1_000, H: 1_600, FOOT: 35, SOLID: 0, MOVING: 1, CRUMBLING: 2, METRE: 100 }
+/** A platform's middle (units) at `ms` on the play's clock (`run.tick * TICK_MS - READY_MS`): where the engine has it. */
+export function jumpyX(plat: JumpyPlat, ms: number): number {
+  if (plat.amp <= 0) return plat.x
+  const t = (plat.phase + Math.trunc((plat.speed * ms) / 1000)) % (4 * plat.amp)
+  return plat.x + (t < 2 * plat.amp ? t - plat.amp : 3 * plat.amp - t)
+}
+export const jumpy = arcade<JumpyPuzzle, JumpyState, { height: number }>('jumpy')
+
+export interface KeepUpPuzzle {
+  seed: number
+  play_s: number
+  /** The field, the ball's radius and how far from its middle a tap still kicks it, in units. */
+  w: number
+  h: number
+  r: number
+  reach: number
+  /** Gravity at the start, what each second adds and its most (units a second squared). */
+  gravity: number
+  gravity_up: number
+  max_gravity: number
+  /** A kick's speed, and the most a kick drifts sideways of itself (units a second). */
+  kick: number
+  drift: number
+  /** Where the ball starts across the field (units) and how fast it goes sideways (units a second). */
+  x0: number
+  vx0: number
+}
+export interface KeepUpState {
+  /** The ball's place (thousandths of a unit, y down; above the field when negative) and its way (thousandths a tick). */
+  x: number
+  y: number
+  vx: number
+  vy: number
+  /** Gravity now (thousandths of a unit a tick squared; 25 is 1,000 units a second squared). */
+  g: number
+  kicks: number
+}
+export const keepUp = arcade<KeepUpPuzzle, KeepUpState, { kicks: number }>('keep_up')
+
+/** A board: the middle of each cell of the way (units) from the ball's start (the first) to the goal (the last), and the holes' middles. */
+export interface TiltBoard {
+  path: [number, number][]
+  holes: [number, number][]
+}
+export interface TiltPuzzle {
+  seed: number
+  play_s: number
+  /** The board, in units. */
+  w: number
+  h: number
+  accel: number
+  holes: number
+  more: number
+}
+export interface TiltState {
+  /** The ball's place (thousandths of a unit, y down) and its way (thousandths a tick). */
+  x: number
+  y: number
+  vx: number
+  vy: number
+  /** The tilt now (-100 to 100): the ball is pushed toward +x and +y. */
+  tx: number
+  ty: number
+  board: TiltBoard
+  goals: number
+  /** Falls into a hole (each sends the ball back to the start). */
+  falls: number
+}
+/** The board in units: its cells, the ball's radius, a hole's and the goal's (the ball falls or scores when its middle is that near). */
+export const TILT = { W: 1_000, H: 1_400, CELL: 200, BALL_R: 35, HOLE_R: 50, GOAL_R: 60 }
+export const tiltLab = arcade<TiltPuzzle, TiltState, { goals: number; falls: number }>('tilt_lab')
+
+/** A gust of wind: from `at_ms` for `len_ms` on the play's clock, `force` at its strongest (units a second squared, to the right positive). */
+export interface SwordGust {
+  at_ms: number
+  len_ms: number
+  force: number
+}
+export interface SwordPuzzle {
+  seed: number
+  play_s: number
+  /** The field, in units. */
+  w: number
+  h: number
+  /** How hard the lean pulls the sword over, and how fast the fingertip slides (units a second). */
+  pull: number
+  steer: number
+  /** How far the sword's top starts from the fingertip (units, left negative). */
+  lean: number
+  gusts: SwordGust[]
+}
+export interface SwordState {
+  /** The fingertip's place across the field and where it slides to (units). */
+  x: number
+  to: number
+  /** The sword's top across the field (millionths of a unit: the lean is `top / SWORD.FINE - x`) and its speed (millionths a tick). */
+  top: number
+  v: number
+  /** The wind now (units a second squared, to the right positive). */
+  wind: number
+  /** Tenths of a second the sword has stood. */
+  tenths: number
+}
+/** The field in units: how far down it the fingertip stands, the sword's length, how far to a side its top may lean before it falls, and the millionths in a unit. */
+export const SWORD = { W: 1_000, H: 1_400, TIP_Y: 1_150, LEN: 760, LIMIT: 460, FINE: 1_000_000 }
+export const swordBalance = arcade<SwordPuzzle, SwordState, { tenths: number }>('sword_balance')
+
+/** A block: its middle across the field and its width (units). */
+export interface TrampBlock {
+  x: number
+  w: number
+}
+export interface TrampPuzzle {
+  seed: number
+  play_s: number
+  /** The field, in units. */
+  w: number
+  h: number
+  bounce_ms: number
+  min_bounce_ms: number
+  quicker_ms: number
+  steer: number
+  /** The blocks from the bottom, the ball's first one first: block `n` is `n * TRAMP.RISE` up. */
+  blocks: TrampBlock[]
+}
+export interface TrampState {
+  /** The ball's place across the field and where it slides to (units). */
+  x: number
+  to: number
+  /** The bounces made (the blocks landed on), the ticks into this flight and how many it takes. */
+  bounces: number
+  air: number
+  flight: number
+  /** The ball's height above the first block's top (units). */
+  y: number
+}
+/** The field in units, how high a bounce lifts the ball (block to block), how far its arc rises over the line between, the ball's radius and a block's thickness. */
+export const TRAMP = { W: 1_000, H: 1_400, RISE: 250, ARC: 170, BALL: 45, THICK: 40 }
+export const trampbox = arcade<TrampPuzzle, TrampState, { bounces: number }>('trampbox')
+
+export interface RhythmPuzzle {
+  seed: number
+  play_s: number
+  /** The field's size and a circle's radius, in units. */
+  w: number
+  h: number
+  r: number
+  /** The ring's way in (ms from a circle's beat to the moment its ring touches its edge), the Perfect and Good windows (ms) and the misses that end it. */
+  ring_ms: number
+  perfect_ms: number
+  good_ms: number
+  lives: number
+  /** The circles in the order of their beats: the play's ms of the beat (the circle appears, its ring starts) and its place (units). */
+  circles: { at: number; x: number; y: number }[]
+}
+/** Where and when a circle was settled (or a tap found none): a burst of `res` (`RHYTHM`), for a few hundred ms. */
+export interface RhythmMark {
+  x: number
+  y: number
+  res: number
+  ms: number
+}
+export interface RhythmState {
+  /** The circles whose beat has come, and the first one not settled yet (they are settled in order). */
+  shown: number
+  low: number
+  /** 3 for each Perfect, 1 for each Good. */
+  points: number
+  perfects: number
+  goods: number
+  misses: number
+  marks: RhythmMark[]
+}
+/** How a circle was settled: Good, Perfect, or a miss (too early, off the circle, or left alone). */
+export const RHYTHM = { GOOD: 1, PERFECT: 2, MISS: 3 }
+export const rhythm = arcade<
+  RhythmPuzzle,
+  RhythmState,
+  { points: number; perfects: number; goods: number; misses: number }
+>('rhythm')

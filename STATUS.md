@@ -39,8 +39,10 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | hitori | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | honeycomb | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | in_order | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
+| jumpy | arcade | lab | – | ✓ | ✓ | n/a |
 | kakuro | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | keep_track | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
+| keep_up | arcade | lab | – | ✓ | ✓ | n/a |
 | knife_throw | arcade | lab | – | ✓ | ✓ | n/a |
 | lane_rush | arcade | lab | – | ✓ | ✓ | n/a |
 | lebanon_guessr | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
@@ -72,24 +74,29 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | pixel_art (`nonogram.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | ramp_roll | arcade | lab | – | ✓ | ✓ | n/a |
 | rectangles | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
+| rhythm | arcade | lab | – | ✓ | ✓ | n/a |
 | rope_jump | arcade | lab | – | ✓ | ✓ | n/a |
 | safe_sweep | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | signal | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | skyscrapers | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | slitherlink | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
+| slot_sprint | arcade | lab | – | ✓ | ✓ | n/a |
 | snake | arcade | lab | – | ✓ | ✓ | n/a |
 | sound_guess | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | spot_difference | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | sprint_2048 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | sudoku | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | sun_moon (`half_half.rs`) | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| sword_balance | arcade | lab | – | ✓ | ✓ | n/a |
 | tents | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | this_or_that | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| tilt_lab | arcade | lab | – | ✓ | ✓ | n/a |
 | times_up | arcade | lab | – | ✓ | ✓ | n/a |
 | tower_stack | arcade | lab | – | ✓ | ✓ | n/a |
 | trace | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | trail | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| trampbox | arcade | lab | – | ✓ | ✓ | n/a |
 | triples | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | tube_sort | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | two_truths | quiz/content | ✓ | – | ✓ | ✓ | ✓ |

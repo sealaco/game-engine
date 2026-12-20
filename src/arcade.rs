@@ -1,5 +1,5 @@
 //! The arcade games (Tower Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag, Lane Rush,
-//! Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop): played live on the phone a tick at a time, and
+//! Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy): played live on the phone a tick at a time, and
 //! replayed from the start on the server from the inputs' log. The game runs on a fixed tick (`TICK_MS`)
 //! and in whole numbers only (no floats: a phone's WebAssembly and the server's Python wheel agree to the
 //! unit), so the same log always ends the same way.
