@@ -26,8 +26,9 @@ pub const PLACE: i64 = 10_000;
 const STARS: usize = 240;
 const STAR_X: (i64, i64) = (150, 850);
 const STAR_Y: (i64, i64) = (260, 760);
-/// Where the ball starts: its height, and across in this range (units).
-const START_Y: i64 = 300;
+/// Where the ball starts: its height (tossed up from there, so the first kick comes after a rise
+/// and a fall), and across in this range (units).
+const START_Y: i64 = 900;
 const START_X: (i64, i64) = (300, 700);
 /// The most the ball goes sideways at the start, either way (units a second).
 const START_DRIFT: i64 = 150;
@@ -87,9 +88,12 @@ pub struct Puzzle {
     pub max_gravity: i64,
     pub apex: i64,
     pub drift: i64,
-    /// Where the ball starts across the field (units) and how fast it goes sideways (units a second).
+    /// Where the ball starts across the field and its height (units), how fast it goes sideways
+    /// (units a second), and whether it starts tossed up (as a kick would send it).
     pub x0: i64,
+    pub y0: i64,
     pub vx0: i64,
+    pub toss: bool,
     /// The stars in turn.
     pub stars: Vec<Star>,
 }
@@ -172,7 +176,9 @@ impl Arcade for KeepUp {
             apex: held(s.apex, 200, 1_200),
             drift: held(s.drift, 0, 300),
             x0,
+            y0: START_Y,
             vx0,
+            toss: true,
             stars,
         }
     }
@@ -182,12 +188,13 @@ impl Arcade for KeepUp {
     }
 
     fn start(p: &Puzzle) -> State {
+        let g = pull(p, 0);
         State {
             x: p.x0 * 1_000,
-            y: START_Y * 1_000,
+            y: p.y0 * 1_000,
             vx: per_tick(p.vx0),
-            vy: 0,
-            g: pull(p, 0),
+            vy: if p.toss { -kick_speed(p, g) } else { 0 },
+            g,
             kicks: 0,
             stars: 0,
             kicked_ms: -COOL_MS,

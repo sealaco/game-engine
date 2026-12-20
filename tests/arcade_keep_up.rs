@@ -32,6 +32,8 @@ fn plain() -> Value {
     let mut puzzle = make(1, json!({"gravity_up": 0, "drift": 0}));
     puzzle["x0"] = json!(500);
     puzzle["vx0"] = json!(0);
+    puzzle["y0"] = json!(300);
+    puzzle["toss"] = json!(false);
     puzzle
 }
 
@@ -84,10 +86,11 @@ fn a_ball_nobody_taps_falls_to_the_ground() {
         (r["ended"].as_str(), int(&r, "ms"), int(&r, "kicks")),
         (Some("ground"), 1_280, 0)
     );
+    // tossed up from 900 units at the start: a rise and a fall before it lands, about 2 s
     for seed in 1..=5 {
         let r = played(&make(seed, json!({})), &[], 20_000);
         assert_eq!(r["ended"], "ground", "seed {seed}");
-        assert!((1_100..1_500).contains(&int(&r, "ms")), "seed {seed}: {r}");
+        assert!((1_900..2_300).contains(&int(&r, "ms")), "seed {seed}: {r}");
     }
 }
 
@@ -195,6 +198,8 @@ fn each_kick_drifts_a_little_of_its_own_by_the_seed() {
         let mut puzzle = make(seed, json!({"gravity_up": 0}));
         puzzle["x0"] = json!(500);
         puzzle["vx0"] = json!(0);
+        puzzle["y0"] = json!(300);
+        puzzle["toss"] = json!(false);
         let state = state_at(&puzzle, &[(1_500, tap(500, 486))], 1_505);
         let vx = int(&state, "vx");
         assert!(vx.abs() <= 400, "seed {seed}: {vx}");

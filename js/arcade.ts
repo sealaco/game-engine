@@ -581,9 +581,11 @@ export interface KeepUpPuzzle {
   /** How high a kick sends the ball over where it was kicked (units), and the most a kick drifts sideways of itself (units a second). */
   apex: number
   drift: number
-  /** Where the ball starts across the field (units) and how fast it goes sideways (units a second). */
+  /** Where the ball starts across the field and its height (units), how fast it goes sideways (units a second), and whether it starts tossed up. */
   x0: number
+  y0: number
   vx0: number
+  toss: boolean
   /** The stars in turn (units). */
   stars: { x: number; y: number }[]
 }

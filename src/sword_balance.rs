@@ -33,8 +33,9 @@ const PULL_DIV: i64 = 40_000;
 const PULL_STEPS: i64 = 16;
 /// A wind of one unit a second squared moves the top this many millionths a tick, each tick.
 const WIND_K: i64 = 25;
-/// The sword starts leaning this far (units, to a side from the seed).
-const START_LEAN: (i64, i64) = (10, 25);
+/// The sword starts leaning this far (units, to a side from the seed): nearly upright, so it drifts
+/// over slowly at first.
+const START_LEAN: (i64, i64) = (1, 3);
 /// The first gust comes this long into the play; a gust lasts this long (ms), rising and easing off
 /// over `RAMP_MS` at each end.
 const FIRST_MS: i64 = 5_000;

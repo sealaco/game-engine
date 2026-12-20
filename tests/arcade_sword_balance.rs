@@ -68,10 +68,7 @@ fn the_gusts_are_laid_from_the_seed_one_after_the_other_and_come_more_and_strong
     let (mut first, mut last) = ((0i64, 0i64), (0i64, 0i64));
     for seed in 1..=20 {
         let puzzle = make(seed, json!({}));
-        assert!(
-            (10..=25).contains(&int(&puzzle, "lean").abs()),
-            "seed {seed}"
-        );
+        assert!((1..=3).contains(&int(&puzzle, "lean").abs()), "seed {seed}");
         let gusts = puzzle["gusts"].as_array().unwrap();
         assert_eq!(
             int(&gusts[0], "at_ms"),
@@ -114,10 +111,10 @@ fn a_sword_nobody_holds_falls_in_a_couple_of_seconds_and_banks_next_to_no_steady
         let r = played(&make(seed, json!({})), &[], 70_000);
         assert_eq!(r["ended"], "fell", "seed {seed}: {r}");
         println!("seed {seed}: {r}");
-        // the gentle pull at the start: the lean doubles about every third of a second, so 10 to 25
-        // units to 460 takes 1.8 to 2.3 s (a calmer fall than the 1.3 to 1.6 s of the pull of 8)
-        assert!((17..=25).contains(&int(&r, "tenths")), "seed {seed}: {r}");
-        assert!(int(&r, "steady") <= 1, "seed {seed}: {r}");
+        // the gentle pull at the start and a sword nearly upright: the lean doubles about every third
+        // of a second, so 1 to 3 units to 460 takes 2.4 to 3.5 s
+        assert!((22..=36).contains(&int(&r, "tenths")), "seed {seed}: {r}");
+        assert!(int(&r, "steady") <= 2, "seed {seed}: {r}");
     }
 }
 
@@ -149,9 +146,9 @@ fn the_lean_goes_the_way_the_sword_starts_and_a_fingertip_under_it_stops_it() {
     for seed in 1..=6 {
         let puzzle = make(seed, json!({}));
         let lean = int(&puzzle, "lean");
-        // one tick in, the lean is what it started as; 0.4 s on with no input, it has grown that way
+        // one tick in, the lean is what it started as; 0.9 s on with no input, it has grown that way
         assert_eq!(lean_at(&puzzle, &[], 1_005), lean, "seed {seed}");
-        let later = lean_at(&puzzle, &[], 1_400);
+        let later = lean_at(&puzzle, &[], 1_900);
         assert!(
             later.abs() > lean.abs() && later * lean > 0,
             "seed {seed}: {later}"
