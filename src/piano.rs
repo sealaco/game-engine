@@ -3,6 +3,9 @@
 //! past the bottom, ends it. The field is 1,000 × 1,600 units (four rows high); the input is a tap's
 //! place, `x + y * 10_000` in units (y down), judged where the rows are at the tap's clock.
 //! The rows, from the seed, are each a mask of the lanes that hold a tile (bit 0 the left lane).
+//! Endless (`endless`): no minute, the rows speed up to `ENDLESS_TOP` and the play goes on until a
+//! miss (or `ENDLESS_S`, which nobody reaches). The state keeps only the rows still in play, so a
+//! frame stays as small at the hundredth row as at the first.
 
 use crate::arcade::{Arcade, TICK_MS, held, part_seed};
 use crate::rng::Rng;
@@ -18,6 +21,9 @@ const ROW_H: i64 = H / 4;
 const START_Y: i64 = H - 2 * ROW_H;
 /// The first rows hold one tile each.
 const SINGLES: usize = 3;
+/// Endless: the play's bound (s) and the top speed the rows climb to (units a second).
+pub const ENDLESS_S: i64 = 600;
+pub const ENDLESS_TOP: i64 = 4_000;
 
 #[derive(Deserialize)]
 #[serde(default)]
@@ -29,6 +35,8 @@ pub struct Settings {
     pub max_speed: i64,
     /// The share (%) of rows with two tiles.
     pub double: i64,
+    /// Endless: `play_s` and `max_speed` give way to `ENDLESS_S` and `ENDLESS_TOP`.
+    pub endless: bool,
 }
 
 impl Default for Settings {
@@ -39,6 +47,7 @@ impl Default for Settings {
             speed_up: 20,
             max_speed: 1_800,
             double: 20,
+            endless: false,
         }
     }
 }
@@ -56,6 +65,8 @@ pub struct Puzzle {
     pub row_h: i64,
     /// Each row's tiles, the first row first: a bit for each lane that holds one.
     pub rows: Vec<u8>,
+    #[serde(default)]
+    pub endless: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -63,8 +74,9 @@ pub struct State {
     /// How far the rows have scrolled, in thousandths of a unit: row `n`'s top is
     /// `h - 2 * row_h - n * row_h` units down at the start, and `pos` more now.
     pub pos: i64,
-    /// The tiles tapped in each row (a bit for each lane).
-    pub hit: Vec<u8>,
+    /// The tiles tapped in the rows from `low` on (`ahead[0]` is row `low`'s; a bit for each lane):
+    /// the rows below are all tapped, the rows past its end none yet.
+    pub ahead: Vec<u8>,
     /// The first row with a tile left to tap.
     pub low: usize,
     pub tiles: i64,
@@ -80,11 +92,25 @@ impl Piano {
         (p.h - 2 * p.row_h - n as i64 * p.row_h) * 1_000 + s.pos
     }
 
+    /// The tiles tapped in row `n` (none below `low`'s are left).
+    fn tapped(p: &Puzzle, s: &State, n: usize) -> u8 {
+        if n < s.low {
+            p.rows[n]
+        } else {
+            s.ahead.get(n - s.low).copied().unwrap_or(0)
+        }
+    }
+
     /// `low` moved past the rows with no tile left.
     fn settle(p: &Puzzle, s: &mut State) {
-        while s.low < p.rows.len() && s.hit[s.low] == p.rows[s.low] {
-            s.low += 1;
-        }
+        let done = s
+            .ahead
+            .iter()
+            .zip(&p.rows[s.low..])
+            .take_while(|(hit, row)| hit == row)
+            .count();
+        s.ahead.drain(..done);
+        s.low += done;
     }
 }
 
@@ -94,12 +120,27 @@ impl Arcade for Piano {
     type State = State;
 
     fn make(seed: u64, s: &Settings) -> Puzzle {
-        let play_s = held(s.play_s, 10, 300);
         let speed = held(s.speed, 100, 3_000);
-        let max_speed = held(s.max_speed, speed, 3_000);
+        let speed_up = held(s.speed_up, 0, 200);
+        let (play_s, max_speed) = if s.endless {
+            (ENDLESS_S, ENDLESS_TOP.max(speed))
+        } else {
+            (held(s.play_s, 10, 300), held(s.max_speed, speed, 3_000))
+        };
         let double = held(s.double, 0, 100);
-        // rows enough for the whole play at the fastest, and the field above
-        let need = (START_Y + max_speed * play_s) / ROW_H + 8;
+        // rows enough for the whole play at the fastest, and the field above; endless: as far as the
+        // rows go climbing to the top speed and holding it to the end
+        let need = if s.endless {
+            let climb = if speed_up > 0 {
+                ((max_speed - speed) / speed_up).min(play_s)
+            } else {
+                play_s
+            };
+            let far = speed * climb + speed_up * climb * climb / 2 + max_speed * (play_s - climb);
+            (START_Y + far) / ROW_H + 8
+        } else {
+            (START_Y + max_speed * play_s) / ROW_H + 8
+        };
         let mut rng = Rng::new(part_seed(seed, "piano.rows", 0));
         let mut rows: Vec<u8> = Vec::new();
         let mut two = false;
@@ -118,12 +159,13 @@ impl Arcade for Piano {
             seed,
             play_s,
             speed,
-            speed_up: held(s.speed_up, 0, 200),
+            speed_up,
             max_speed,
             w: W,
             h: H,
             row_h: ROW_H,
             rows,
+            endless: s.endless,
         }
     }
 
@@ -134,7 +176,7 @@ impl Arcade for Piano {
     fn start(p: &Puzzle) -> State {
         State {
             pos: 0,
-            hit: vec![0; p.rows.len()],
+            ahead: Vec::new(),
             low: 0,
             tiles: 0,
             wrong: None,
@@ -161,14 +203,18 @@ impl Arcade for Piano {
         let row = p.row_h * 1_000;
         let n = (Piano::top(p, s, 0) - y * 1_000 + row - 1).div_euclid(row);
         let bit = 1u8 << (x * LANES / p.w);
-        let tile = usize::try_from(n)
-            .ok()
-            .filter(|&i| i < p.rows.len() && p.rows[i] & bit != 0 && s.hit[i] & bit == 0);
+        let tile = usize::try_from(n).ok().filter(|&i| {
+            i < p.rows.len() && p.rows[i] & bit != 0 && Piano::tapped(p, s, i) & bit == 0
+        });
         let Some(i) = tile else {
             s.wrong = Some(value);
             return Some("wrong");
         };
-        s.hit[i] |= bit;
+        let at = i - s.low;
+        if s.ahead.len() <= at {
+            s.ahead.resize(at + 1, 0);
+        }
+        s.ahead[at] |= bit;
         s.tiles += 1;
         Piano::settle(p, s);
         None
@@ -176,7 +222,7 @@ impl Arcade for Piano {
 
     fn bot(p: &Puzzle, s: &State, _ms: i64) -> Option<i64> {
         // the lowest tile left, tapped in its middle once that is below the field's middle
-        let left = *p.rows.get(s.low)? & !s.hit[s.low];
+        let left = *p.rows.get(s.low)? & !Piano::tapped(p, s, s.low);
         if left == 0 {
             return None;
         }
@@ -197,6 +243,14 @@ impl Arcade for Piano {
     }
 
     fn fits(p: &Puzzle, s: &State) -> bool {
-        p.w > 0 && p.row_h > 0 && s.pos >= 0 && s.hit.len() == p.rows.len() && s.low <= p.rows.len()
+        p.w > 0
+            && p.row_h > 0
+            && s.pos >= 0
+            && s.low <= p.rows.len()
+            && s.ahead.len() <= p.rows.len() - s.low
+            && s.ahead
+                .iter()
+                .zip(&p.rows[s.low..])
+                .all(|(hit, row)| hit & !row == 0)
     }
 }

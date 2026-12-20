@@ -375,12 +375,17 @@ export interface PianoPuzzle {
   row_h: number
   /** Each row's tiles, the first row first: a bit for each lane that holds one (bit 0 the left lane). */
   rows: number[]
+  /** Endless: no minute (`play_s` is `PIANO.ENDLESS_S`), the rows climb to `PIANO.ENDLESS_TOP` until a miss. */
+  endless: boolean
 }
+/** Piano's endless play: its bound (s) and the top speed (units a second). */
+export const PIANO = { ENDLESS_S: 600, ENDLESS_TOP: 4_000 }
 export interface PianoState {
   /** How far the rows have scrolled (thousandths of a unit): row `n`'s top is `h - 2 * row_h - n * row_h + pos / 1000`. */
   pos: number
-  /** The tiles tapped in each row (a bit for each lane). */
-  hit: number[]
+  /** The tiles tapped in the rows from `low` on (`ahead[0]` is row `low`'s; a bit for each lane): the rows below are
+   * all tapped, the rows past its end none yet. */
+  ahead: number[]
   /** The first row with a tile left to tap. */
   low: number
   tiles: number

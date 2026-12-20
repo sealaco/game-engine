@@ -2,6 +2,12 @@
 
 Agreed to handle later. Read this before the engine goes into La Promo's app.
 
+## ⚠ When the Games Lab moves past 0.6.12
+- **Piano's state changed in 0.6.13** (endless mode for Mossgrid): `hit` (every row) is gone; `ahead` holds the
+  rows from `low` on (`ahead[0]` is row `low`'s), every row below `low` is all tapped. La Promo's scene
+  (`scenes/piano.ts`) reads `s.hit[n]`: read `n < s.low ? p.rows[n] : s.ahead[n - s.low] ?? 0` instead. TypeScript
+  flags it at the bump.
+
 ## ⚠ When La Promo's app starts using the engine
 - **The engine's size on the web.** The JavaScript build (`js/engine.js`, made by wasm2js so phones'
   Hermes can run it) grows fast with every game: 22.9 MB (2.1 MB gzipped) after the word games,

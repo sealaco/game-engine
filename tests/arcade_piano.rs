@@ -1,6 +1,7 @@
 //! Piano (src/piano.rs): the computer taps every tile in time and its log replays the same; a game
 //! with no input ends when the first tile slips past the bottom; known inputs give known results; and a
-//! phone's frame-by-frame play and the server's replay of its log end in the same state.
+//! phone's frame-by-frame play and the server's replay of its log end in the same state. Endless: the
+//! rows speed up past the minute's top speed and the play goes on until a miss, the state as small.
 #![cfg(feature = "arcade")]
 
 use game_engine::call;
@@ -226,5 +227,84 @@ fn a_phones_frames_and_the_servers_replay_end_the_same() {
     assert_eq!(
         checked["result"],
         ok("piano.result", json!({"puzzle": puzzle, "state": state}))
+    );
+}
+
+fn endless(seed: u64) -> Value {
+    ok(
+        "piano.make",
+        json!({"seed": seed, "settings": {"endless": true}}),
+    )
+}
+
+#[test]
+fn endless_speeds_up_past_the_minutes_top_speed_and_goes_on() {
+    let puzzle = endless(7);
+    assert_eq!(
+        (
+            puzzle["endless"].as_bool(),
+            puzzle["play_s"].as_i64(),
+            puzzle["max_speed"].as_i64()
+        ),
+        (Some(true), Some(600), Some(4_000))
+    );
+    // the minute's rows are the endless play's first rows
+    let minute = masks(&make(7));
+    assert_eq!(&masks(&puzzle)[..minute.len()], &minute[..]);
+    let solved = ok("piano.solve", json!({"puzzle": puzzle}));
+    let taps = solved["taps"].as_array().unwrap();
+    let r = &solved["result"];
+    // the computer taps every tile until a log is full (1,500 inputs, the most a replay reads: a
+    // phone's live play has no such end), well past the minute and its top speed
+    assert_eq!(
+        (r["tiles"].as_i64(), r["ended"].as_str()),
+        (Some(1_500), Some("slip")),
+        "{r}"
+    );
+    assert!(r["ms"].as_i64().unwrap() > 180_000, "{r}");
+    // its last taps come about ten rows a second: the rows near the top speed
+    let last: Vec<i64> = taps
+        .iter()
+        .rev()
+        .take(40)
+        .map(|t| t["t_ms"].as_i64().unwrap())
+        .collect();
+    let span = last[0] - last[last.len() - 1];
+    assert!(span < 4_000, "40 taps in {span} ms");
+    let checked = ok("piano.check", json!({"puzzle": puzzle, "taps": taps}));
+    assert_eq!(checked["result"], solved["result"]);
+    // the state holds the rows still in play only
+    assert!(checked["state"]["game"]["ahead"].as_array().unwrap().len() <= 6);
+}
+
+#[test]
+fn endless_ends_at_the_first_miss() {
+    let puzzle = endless(3);
+    let r = played(&puzzle, &[], 600_000);
+    assert_eq!(
+        (r["tiles"].as_i64(), r["ended"].as_str()),
+        (Some(0), Some("slip"))
+    );
+    let first = lane_of(masks(&puzzle)[0]);
+    let wrong = (first + 1) % 4;
+    let r = played(&puzzle, &[(1_100, tap(wrong, 1_000))], 600_000);
+    assert_eq!(r["ended"], "wrong", "{r}");
+}
+
+#[test]
+fn a_tap_on_a_row_already_tapped_is_wrong() {
+    let puzzle = make(2);
+    let rows = masks(&puzzle);
+    let first = lane_of(rows[0]);
+    // the first row tapped, then tapped again: no tile left there
+    let r = played(
+        &puzzle,
+        &[(1_100, tap(first, 1_000)), (1_150, tap(first, 1_000))],
+        60_000,
+    );
+    assert_eq!(
+        (r["tiles"].as_i64(), r["ended"].as_str()),
+        (Some(1), Some("wrong")),
+        "{r}"
     );
 }
