@@ -1,6 +1,6 @@
 {
   "name": "game-engine",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "description": "The games' rules in Rust for the apps: JS calls (the JS build on phones, WebAssembly on the web) and the arcade games' player on a web page (js/play: rules, clock, touches; each app draws)",
   "main": "js/index.ts",
   "types": "js/index.ts",
