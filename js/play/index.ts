@@ -503,7 +503,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     finger = { x: e.clientX, y: e.clientY }
     if (touch === 'steer-hold') return hold(sideOf(e.clientX))
     if (touch === 'tilt') {
-      if (tiltFrom !== 'drag') return
+      if (tiltFrom === 'phone') return
       const full = Math.max(1, canvas.clientWidth) / TILT_DRAG
       return tiltTo(percent(e.clientX - from.x, full), percent(e.clientY - from.y, full), false)
     }
@@ -527,7 +527,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     if (touch === 'hold' || touch === 'steer-hold') hold(0)
     if (touch === 'tilt') {
       askMotion()
-      if (tiltFrom === 'drag') tiltTo(0, 0, true)
+      if (tiltFrom !== 'phone') tiltTo(0, 0, true)
     }
     if (touch === 'drag') paddleTo(grab.paddle + (e.clientX - grab.x) / scale(), true)
     if (touch === 'slide' || touch === 'steer') follow(true)
@@ -543,13 +543,11 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   canvas.addEventListener('pointercancel', up)
   if (touch === 'tilt') {
     window.addEventListener('deviceorientation', motion)
-    // an iPhone has motion once it is allowed (at a touch); with none by now, a drag is the tilt
-    if (typeof motionApi()?.requestPermission === 'function') tiltIs('phone')
-    else {
-      probe = setTimeout(() => {
-        if (tiltFrom === null) tiltIs('drag')
-      }, PROBE_MS)
-    }
+    // The phone's tilt only once its motion arrives (an iPhone's once allowed, at a touch; a laptop's
+    // Chrome asks too, with no sensor): until then, and with none, a drag is the tilt.
+    probe = setTimeout(() => {
+      if (tiltFrom === null) tiltIs('drag')
+    }, PROBE_MS)
   }
 
   const fit = () => scene?.resize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight))
