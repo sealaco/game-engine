@@ -94,7 +94,7 @@ A \* marks a game whose rules that site guessed from its name: check Play Us its
   - **Rhythm** (built, `src/rhythm.rs`): tap each circle as its ring closes in, on the beat, faster and faster.
 - **Arcade**
   - **Lane Rush** (built, `src/lane_rush.rs`): tap a side to change lane and dodge the cars.
-  - **Jumpy** (built, `src/jumpy.rs`): bounce from platform to platform, steering left and right; some slide, some crumble.
+  - **Jumpy** (built, `src/jumpy.rs`): bounce from platform to platform, steering left and right (it speeds up and coasts); some slide, some crumble, some carry a spring; coins float between them.
   - **Slot Sprint** (built, `src/slot_sprint.rs`): hold to accelerate, let go to brake, two laps of a slot-car track without flying off a bend.
   - **Keep Up** (built, `src/keep_up.rs`): tap the falling ball to kick it up, steering it by where on it you tap; it gets heavier.
   - **Trampbox** (built, `src/trampbox.rs`): slide a bouncing ball onto each yellow block, faster and narrower.

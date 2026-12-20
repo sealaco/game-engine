@@ -1,9 +1,12 @@
 //! Rhythm: a circle appears on each beat at a place of the field, a ring closing in on it; tap the circle
 //! just as the ring touches its edge. A tap within `perfect_ms` of that moment is Perfect (3 points), within
-//! `good_ms` Good (1). A tap too early, a tap off the circle and a circle left alone each cost a life, and the
-//! last life ends it. The beat comes quicker and quicker. The circles are settled in order: a tap is for the
-//! first circle left, once its beat has come. The field is 1,000 × 1,600 units; the input is a tap's place,
-//! `x + y * 10_000` in units (y down). The beats and the places are from the seed.
+//! `good_ms` Good (1); each is worth its points times (10 + the hits in a row, at most 20) / 10, whole numbers
+//! (the combo). A tap too early, a tap off the circle and a circle left alone each cost a life and end the
+//! combo, and the last life ends it. The beat comes quicker and quicker. The circles are settled in order: a
+//! tap is for the first circle left, once its beat has come. The field is 1,000 × 1,600 units; the input is a
+//! tap's place, `x + y * 10_000` in units (y down). The beats and the places are from the seed.
+//! The music is the rules' too: a kick at each circle's perfect moment (after one beat in) and a hat halfway
+//! between two kicks, so it speeds up with the game and the taps land on it.
 
 use crate::arcade::{Arcade, TICK_MS, held, part_seed};
 use crate::rng::Rng;
@@ -22,6 +25,9 @@ const FAR: i64 = 700;
 const CLEAR_OF: usize = 4;
 /// A circle's place is one of the field's points this far apart (units).
 const STEP: usize = 20;
+/// The hits in a row that top the combo's bonus: a hit's points are its base times (10 + the combo, at most
+/// this) / 10.
+const COMBO_TOP: i64 = 20;
 /// How a circle was settled.
 const GOOD: u8 = 1;
 const PERFECT: u8 = 2;
@@ -54,8 +60,8 @@ impl Default for Settings {
             min_beat_ms: 450,
             speed_up: 6,
             ring_ms: 800,
-            perfect_ms: 70,
-            good_ms: 160,
+            perfect_ms: 80,
+            good_ms: 180,
             lives: 3,
         }
     }
@@ -84,15 +90,20 @@ pub struct Puzzle {
     pub lives: i64,
     /// The circles, in the order of their beats.
     pub circles: Vec<Circle>,
+    /// The music's kicks (the play's ms): one beat before the first circle's perfect moment, then each
+    /// circle's. A hat sounds halfway between two kicks.
+    pub beats: Vec<i64>,
 }
 
-/// Where and when a circle was settled, for the scene: a burst of `res` (1 Good, 2 Perfect, 3 miss).
+/// Where and when a circle was settled, for the scene: a burst of `res` (1 Good, 2 Perfect, 3 miss), and the
+/// combo it left.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Mark {
     pub x: i64,
     pub y: i64,
     pub res: u8,
     pub ms: i64,
+    pub combo: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -100,11 +111,17 @@ pub struct State {
     /// The circles whose beat has come, and the first one not settled yet.
     pub shown: usize,
     pub low: usize,
-    /// 3 for each Perfect, 1 for each Good.
+    /// 3 for each Perfect, 1 for each Good, each times the combo's bonus.
     pub points: i64,
     pub perfects: i64,
     pub goods: i64,
     pub misses: i64,
+    /// The hits in a row now (a miss ends them) and the most so far.
+    pub combo: i64,
+    pub best: i64,
+    /// The music's kicks and hats whose time has come.
+    pub beat: usize,
+    pub hat: usize,
     /// What was settled in the last `MARK_MS`: a circle's place, or a tap's that found none.
     pub marks: Vec<Mark>,
 }
@@ -151,7 +168,13 @@ impl Rhythm {
         p.circles[n].at + p.ring_ms
     }
 
-    /// Something settled as `res` at `ms`, at (`x`, `y`): its points, or a life lost.
+    /// The play's ms of the hat after kick `n`: halfway to the next.
+    fn hat(p: &Puzzle, n: usize) -> i64 {
+        ticks((p.beats[n] + p.beats[n + 1]) / 2)
+    }
+
+    /// Something settled as `res` at `ms`, at (`x`, `y`): its points and a hit more in a row, or a life lost
+    /// and the combo ended.
     fn settle(
         p: &Puzzle,
         s: &mut State,
@@ -159,23 +182,30 @@ impl Rhythm {
         res: u8,
         ms: i64,
     ) -> Option<&'static str> {
-        s.marks.push(Mark { x, y, res, ms });
-        match res {
-            PERFECT => {
+        let out = if res == MISS {
+            s.combo = 0;
+            s.misses += 1;
+            (s.misses >= p.lives).then_some("out")
+        } else {
+            s.combo += 1;
+            s.best = s.best.max(s.combo);
+            let base = if res == PERFECT { 3 } else { 1 };
+            s.points += base * (10 + s.combo.min(COMBO_TOP)) / 10;
+            if res == PERFECT {
                 s.perfects += 1;
-                s.points += 3;
-                None
-            }
-            GOOD => {
+            } else {
                 s.goods += 1;
-                s.points += 1;
-                None
             }
-            _ => {
-                s.misses += 1;
-                (s.misses >= p.lives).then_some("out")
-            }
-        }
+            None
+        };
+        s.marks.push(Mark {
+            x,
+            y,
+            res,
+            ms,
+            combo: s.combo,
+        });
+        out
     }
 }
 
@@ -195,11 +225,14 @@ impl Arcade for Rhythm {
         let mut rng = Rng::new(part_seed(seed, "rhythm.circles", 0));
         let mut circles: Vec<Circle> = Vec::new();
         // the first beat is a beat in; circles come while the last one can still be settled before the play ends
+        let beat = |at: i64| ticks((beat_ms - speed_up * at / 1_000).max(min_beat_ms));
         let mut at = beat_ms;
+        let mut beats = vec![at + ring_ms - beat(at)];
         while at + ring_ms + good_ms < play_s * 1_000 {
             let (x, y) = place(&mut rng, &circles);
             circles.push(Circle { at, x, y });
-            at += ticks((beat_ms - speed_up * at / 1_000).max(min_beat_ms));
+            beats.push(at + ring_ms);
+            at += beat(at);
         }
         Puzzle {
             seed,
@@ -212,6 +245,7 @@ impl Arcade for Rhythm {
             good_ms,
             lives: held(s.lives, 1, 9),
             circles,
+            beats,
         }
     }
 
@@ -227,6 +261,10 @@ impl Arcade for Rhythm {
             perfects: 0,
             goods: 0,
             misses: 0,
+            combo: 0,
+            best: 0,
+            beat: 0,
+            hat: 0,
             marks: Vec::new(),
         }
     }
@@ -234,6 +272,12 @@ impl Arcade for Rhythm {
     fn tick(p: &Puzzle, s: &mut State, ms: i64) -> Option<&'static str> {
         while s.shown < p.circles.len() && p.circles[s.shown].at <= ms {
             s.shown += 1;
+        }
+        while s.beat < p.beats.len() && p.beats[s.beat] <= ms {
+            s.beat += 1;
+        }
+        while s.hat + 1 < p.beats.len() && Rhythm::hat(p, s.hat) <= ms {
+            s.hat += 1;
         }
         s.marks.retain(|m| ms - m.ms < MARK_MS);
         // the first circle left is past its Good window: missed
@@ -288,10 +332,19 @@ impl Arcade for Rhythm {
             "perfects": s.perfects,
             "goods": s.goods,
             "misses": s.misses,
+            "best": s.best,
         })
     }
 
     fn fits(p: &Puzzle, s: &State) -> bool {
-        p.w > 0 && p.h > 0 && p.r > 0 && s.low <= s.shown && s.shown <= p.circles.len()
+        p.w > 0
+            && p.h > 0
+            && p.r > 0
+            && s.low <= s.shown
+            && s.shown <= p.circles.len()
+            && s.beat <= p.beats.len()
+            && s.hat <= p.beats.len()
+            && (0..=s.best).contains(&s.combo)
+            && s.best <= p.circles.len() as i64
     }
 }

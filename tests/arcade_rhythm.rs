@@ -1,7 +1,7 @@
 //! Rhythm (src/rhythm.rs): the computer taps every circle at its perfect moment and its log replays the same;
 //! a game with no input ends on the third circle left alone; known inputs give known results (the windows, the
-//! circle's edge, the order, the lives); the beat comes quicker and quicker; and a phone's frame-by-frame play and
-//! the server's replay of its log end in the same state.
+//! circle's edge, the order, the lives, the combo); the beat comes quicker and quicker and the music's kicks and
+//! hats follow it; and a phone's frame-by-frame play and the server's replay of its log end in the same state.
 #![cfg(feature = "arcade")]
 
 use game_engine::call;
@@ -45,14 +45,19 @@ fn on(puzzle: &Value, n: usize) -> i64 {
     tap(x, y)
 }
 
-/// A play of `inputs` (`(clock ms, value)`), the phone stopping at `end_ms`: its facts.
-fn played(puzzle: &Value, inputs: &[(i64, i64)], end_ms: i64) -> Value {
+/// A play of `inputs` (`(clock ms, value)`), the phone stopping at `end_ms`: what the server's replay gives.
+fn checked(puzzle: &Value, inputs: &[(i64, i64)], end_ms: i64) -> Value {
     let mut taps: Vec<Value> = inputs
         .iter()
         .map(|&(t, v)| json!({"t_ms": t, "cell": 0, "value": v}))
         .collect();
     taps.push(json!({"t_ms": end_ms, "cell": 1, "value": 0}));
-    ok("rhythm.check", json!({"puzzle": puzzle, "taps": taps}))["result"].clone()
+    ok("rhythm.check", json!({"puzzle": puzzle, "taps": taps}))
+}
+
+/// The same play's facts.
+fn played(puzzle: &Value, inputs: &[(i64, i64)], end_ms: i64) -> Value {
+    checked(puzzle, inputs, end_ms)["result"].clone()
 }
 
 /// A play's points, perfects, goods and misses.
@@ -80,7 +85,16 @@ fn the_computer_taps_every_circle_at_its_perfect_moment_and_its_log_replays_the_
         assert_eq!(checked["result"], solved["result"], "seed {seed}");
         let r = &solved["result"];
         assert_eq!(r["ended"], "time", "{r}");
-        assert_eq!(counts(r), (3 * circles as i64, circles as i64, 0, 0), "{r}");
+        // every circle a Perfect: 3 points each, times the combo's bonus (1.1 up to 3.0 at 20 in a row)
+        let points: i64 = (1..=circles as i64)
+            .map(|c| 3 * (10 + c.min(20)) / 10)
+            .sum();
+        assert_eq!(counts(r), (points, circles as i64, 0, 0), "{r}");
+        assert_eq!(num(r, "best"), circles as i64);
+        assert!(
+            (690..=930).contains(&points),
+            "seed {seed}: {points} points"
+        );
         // one tap for each circle, in its middle, at the moment of its ring
         assert_eq!(taps.len(), circles);
         for (n, t) in taps.iter().enumerate() {
@@ -107,7 +121,7 @@ fn the_beat_comes_quicker_and_quicker_and_the_places_keep_apart() {
             "seed {seed}: {gaps:?}"
         );
         // the last circle can still be settled before the play ends
-        assert!(at[n - 1] + 800 + 160 < 60_000);
+        assert!(at[n - 1] + 800 + 180 < 60_000);
         // whole discs in the field, a jump from one to the next of 280 to 700 units, clear of the four before
         let d2 = |a: usize, b: usize| {
             let ((_, ax, ay), (_, bx, by)) = (circle(&puzzle, a), circle(&puzzle, b));
@@ -147,7 +161,7 @@ fn a_game_with_no_input_ends_on_the_third_circle_left_alone() {
     assert_eq!(r["ended"], "out");
     assert_eq!(counts(&r), (0, 0, 0, 3));
     // the third circle is missed on the first tick past its Good window
-    assert_eq!(num(&r, "ms"), circle(&puzzle, 2).0 + 800 + 160 + 5);
+    assert_eq!(num(&r, "ms"), circle(&puzzle, 2).0 + 800 + 180 + 5);
 }
 
 #[test]
@@ -158,15 +172,15 @@ fn a_tap_is_judged_by_how_far_it_is_from_the_perfect_moment() {
     // (the tap's offset from the perfect moment, the points, perfects, goods and misses it leaves)
     for (off, want) in [
         (0, (3, 1, 0, 0)),
-        (-70, (3, 1, 0, 0)),
-        (70, (3, 1, 0, 0)),
-        (-75, (1, 0, 1, 0)),
-        (75, (1, 0, 1, 0)),
-        (-160, (1, 0, 1, 0)),
-        (160, (1, 0, 1, 0)),
+        (-80, (3, 1, 0, 0)),
+        (80, (3, 1, 0, 0)),
+        (-85, (1, 0, 1, 0)),
+        (85, (1, 0, 1, 0)),
+        (-180, (1, 0, 1, 0)),
+        (180, (1, 0, 1, 0)),
         // too early: the circle is missed; too late: it was missed a tick before, and the tap is on the next
-        (-165, (0, 0, 0, 1)),
-        (165, (0, 0, 0, 2)),
+        (-185, (0, 0, 0, 1)),
+        (185, (0, 0, 0, 2)),
     ] {
         let r = played(&puzzle, &[(at + off, first)], at + off + 50);
         assert_eq!(counts(&r), want, "offset {off}: {r}");
@@ -175,7 +189,7 @@ fn a_tap_is_judged_by_how_far_it_is_from_the_perfect_moment() {
     // a circle too early is settled: the next one is the one tapped on its own moment
     let r = played(
         &puzzle,
-        &[(at - 165, first), (hit(&puzzle, 1), on(&puzzle, 1))],
+        &[(at - 185, first), (hit(&puzzle, 1), on(&puzzle, 1))],
         hit(&puzzle, 1) + 50,
     );
     assert_eq!(counts(&r), (3, 1, 0, 1));
@@ -271,20 +285,112 @@ fn a_settled_circle_leaves_a_mark_that_fades() {
     // a Perfect is 2
     assert_eq!(
         tapped["game"]["marks"],
-        json!([{"x": x, "y": y, "res": 2, "ms": at - 1_000}])
+        json!([{"x": x, "y": y, "res": 2, "ms": at - 1_000, "combo": 1}])
     );
     assert_eq!(tapped["game"]["low"], 1);
     let later = go(&tapped, Value::Null, at + 395);
     assert_eq!(later["game"]["marks"].as_array().unwrap().len(), 1);
     let gone = go(&later, Value::Null, at + 400);
     assert_eq!(gone["game"]["marks"], json!([]));
-    // a circle left alone is a miss (3) at its own place
+    // a circle left alone is a miss (3) at its own place, and ends the combo
     let (_, x1, y1) = circle(&puzzle, 1);
-    let missed = go(&gone, Value::Null, hit(&puzzle, 1) + 165);
+    let missed = go(&gone, Value::Null, hit(&puzzle, 1) + 185);
     assert_eq!(
         missed["game"]["marks"],
-        json!([{"x": x1, "y": y1, "res": 3, "ms": hit(&puzzle, 1) + 165 - 1_000}])
+        json!([{"x": x1, "y": y1, "res": 3, "ms": hit(&puzzle, 1) + 185 - 1_000, "combo": 0}])
     );
+}
+
+#[test]
+fn hits_in_a_row_are_a_combo_that_multiplies_the_points_and_a_miss_ends_it() {
+    let puzzle = make(3, json!({}));
+    let game = |inputs: &[(i64, i64)], end_ms: i64| {
+        let c = checked(&puzzle, inputs, end_ms);
+        (c["state"]["game"].clone(), c["result"].clone())
+    };
+    // each Perfect is 3 points times (10 + the hits in a row) / 10, down to a whole number
+    let perfects: Vec<(i64, i64)> = (0..9).map(|n| (hit(&puzzle, n), on(&puzzle, n))).collect();
+    let (state, r) = game(&perfects, hit(&puzzle, 8) + 50);
+    assert_eq!(
+        (state["combo"].as_i64(), state["best"].as_i64()),
+        (Some(9), Some(9))
+    );
+    assert_eq!(counts(&r), (3 + 3 + 3 + 4 + 4 + 4 + 5 + 5 + 5, 9, 0, 0));
+    // a Good is 1 point times the same: 2 at the tenth hit in a row, and it keeps the combo
+    let mut tenth = perfects.clone();
+    tenth.push((hit(&puzzle, 9) + 100, on(&puzzle, 9)));
+    let (state, r) = game(&tenth, hit(&puzzle, 9) + 150);
+    assert_eq!(counts(&r), (36 + 2, 9, 1, 0));
+    assert_eq!(state["combo"], 10);
+    // a miss (here a tap off every circle) ends the combo, the best stays, and the next Perfect starts it again
+    let mut broken = tenth.clone();
+    broken.push((hit(&puzzle, 9) + 120, tap(5, 5)));
+    broken.push((hit(&puzzle, 10), on(&puzzle, 10)));
+    let (state, r) = game(&broken, hit(&puzzle, 10) + 50);
+    assert_eq!(counts(&r), (38 + 3, 10, 1, 1));
+    assert_eq!(
+        (state["combo"].as_i64(), state["best"].as_i64()),
+        (Some(1), Some(10))
+    );
+    assert_eq!(num(&r, "best"), 10);
+    // the bonus stops growing at 20 in a row: 3 × 30 / 10 = 9 a Perfect from then on
+    let long: Vec<(i64, i64)> = (0..22).map(|n| (hit(&puzzle, n), on(&puzzle, n))).collect();
+    let r = played(&puzzle, &long, hit(&puzzle, 21) + 50);
+    assert_eq!(num(&r, "points"), 114 + 9 + 9);
+}
+
+#[test]
+fn the_music_has_a_kick_on_each_perfect_moment_and_a_hat_halfway_between() {
+    let puzzle = make(3, json!({}));
+    let n = puzzle["circles"].as_array().unwrap().len();
+    let beats: Vec<i64> = puzzle["beats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b.as_i64().unwrap())
+        .collect();
+    // one beat in, then a kick at each circle's perfect moment
+    assert_eq!(beats.len(), n + 1);
+    assert_eq!(beats[0], 805);
+    for i in 0..n {
+        assert_eq!(beats[i + 1], circle(&puzzle, i).0 + 800);
+    }
+    // the kicks and hats the computer's play has heard at a clock: the state's counts
+    let solved = ok("rhythm.solve", json!({"puzzle": puzzle}));
+    let inputs: Vec<(i64, i64)> = solved["taps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (num(t, "t_ms"), num(t, "value")))
+        .collect();
+    let heard = |clock: i64| {
+        let upto: Vec<(i64, i64)> = inputs
+            .iter()
+            .filter(|(t, _)| *t <= clock)
+            .copied()
+            .collect();
+        let state = checked(&puzzle, &upto, clock)["state"]["game"].clone();
+        (num(&state, "beat"), num(&state, "hat"))
+    };
+    // nothing before the first kick; its hat halfway to the second kick
+    assert_eq!(heard(1_000 + beats[0] - 5), (0, 0));
+    assert_eq!(heard(1_000 + beats[0]), (1, 0));
+    let hat = (beats[0] + beats[1]) / 2 / 5 * 5;
+    assert_eq!(heard(1_000 + hat - 5), (1, 0));
+    assert_eq!(heard(1_000 + hat), (1, 1));
+    assert_eq!(heard(1_000 + beats[1]), (2, 1));
+    // the beat quickens: the kicks of the quickest tempo are 450 ms apart, the hats halfway
+    let last = beats[n];
+    assert_eq!(beats[n] - beats[n - 1], 450);
+    assert_eq!(heard(1_000 + last - 225), (n as i64, n as i64));
+    assert_eq!(heard(1_000 + last), (n as i64 + 1, n as i64));
+    // a whole play has heard them all: a kick for each beat, a hat between each two
+    let whole = ok(
+        "rhythm.check",
+        json!({"puzzle": puzzle, "taps": solved["taps"]}),
+    );
+    assert_eq!(whole["state"]["game"]["beat"], n + 1);
+    assert_eq!(whole["state"]["game"]["hat"], n);
 }
 
 #[test]

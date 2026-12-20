@@ -163,22 +163,26 @@ fn the_computer_plays_each_game_well_and_its_log_replays_to_its_result() {
                 "brick_breaker" => assert!(r["bricks"].as_i64().unwrap() >= 30, "{r}"),
                 "zig_zag" => assert!(r["tiles"].as_i64().unwrap() >= 250, "{r}"),
                 "ramp_roll" => assert!(r["metres"].as_i64().unwrap() >= 900, "{r}"),
-                "sword_balance" => assert!(r["tenths"].as_i64().unwrap() >= 590, "{r}"),
+                // held the whole minute, steady for nearly all of it
+                "sword_balance" => assert!(r["tenths"].as_i64().unwrap() >= 590 && r["steady"].as_i64().unwrap() >= 52, "{r}"),
                 "trampbox" => assert!(r["bounces"].as_i64().unwrap() >= 90, "{r}"),
                 "magnet_mess" => assert!(r["nuts"].as_i64().unwrap() >= 17, "{r}"),
                 "lane_rush" => assert!(r["metres"].as_i64().unwrap() >= 1_500, "{r}"),
                 "rope_jump" => assert!(r["jumps"].as_i64().unwrap() >= 60, "{r}"),
                 "piano" => assert!(r["tiles"].as_i64().unwrap() >= 150, "{r}"),
                 "ninja_chop" => assert!(r["fruits"].as_i64().unwrap() >= 90, "{r}"),
-                "keep_up" => assert!(r["kicks"].as_i64().unwrap() >= 78, "{r}"),
-                "tilt_lab" => assert!(r["goals"].as_i64().unwrap() >= 8, "{r}"),
-                "rhythm" => assert!(r["points"].as_i64().unwrap() >= 250, "{r}"),
-                // the laps done with no crash, well inside the minute
+                "keep_up" => assert!(r["kicks"].as_i64().unwrap() >= 45 && r["stars"].as_i64().unwrap() >= 30, "{r}"),
+                // goals through the mazes with no hole, and a few gems on the way
+                "tilt_lab" => assert!(r["goals"].as_i64().unwrap() >= 12 && r["falls"].as_i64().unwrap() == 0 && r["gems"].as_i64().unwrap() >= 3, "{r}"),
+                "rhythm" => assert!(r["points"].as_i64().unwrap() >= 690, "{r}"),
+                // the laps done with no crash and every bend clean (4 a lap at least), well inside the minute
                 "slot_sprint" => {
                     assert_eq!((&r["laps"], &r["crashes"], &r["ended"]), (&json!(2), &json!(0), &json!("done")), "{r}");
-                    assert!(r["finish_ms"].as_i64().unwrap() <= 35_000, "{r}");
+                    assert!(r["finish_ms"].as_i64().unwrap() <= 22_000, "{r}");
+                    assert!(r["clean"].as_i64().unwrap() >= 8, "{r}");
                 }
-                "jumpy" => assert!(r["height"].as_i64().unwrap() >= 60, "{r}"),
+                // metres climbed, springs used, and the coins on the way
+                "jumpy" => assert!(r["height"].as_i64().unwrap() >= 140 && r["coins"].as_i64().unwrap() >= 25, "{r}"),
                 _ => unreachable!(),
             }
             if game != "times_up" && game != "slot_sprint" {

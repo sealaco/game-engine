@@ -73,12 +73,16 @@ fn the_gusts_are_laid_from_the_seed_one_after_the_other_and_come_more_and_strong
             "seed {seed}"
         );
         let gusts = puzzle["gusts"].as_array().unwrap();
-        assert_eq!(int(&gusts[0], "at_ms"), 2_500, "the first gust");
+        assert_eq!(
+            int(&gusts[0], "at_ms"),
+            5_000,
+            "the first gust: the play starts calm"
+        );
         for g in gusts {
             let (at, len, force) = (int(g, "at_ms"), int(g, "len_ms"), int(g, "force").abs());
-            assert!((700..=1_500).contains(&len), "seed {seed}: {g}");
-            // from 6/10 of the strength so far to all of it: 250 and 10 more a second, 1,200 at most
-            let peak = (250 + 10 * at / 1_000).min(1_200);
+            assert!((800..=1_600).contains(&len), "seed {seed}: {g}");
+            // from 6/10 of the strength so far to all of it: 150 and 7 more a second, 480 at most
+            let peak = (150 + 7 * at / 1_000).min(480);
             assert!(peak * 6 / 10 <= force && force <= peak, "seed {seed}: {g}");
             if at < 20_000 {
                 first = (first.0 + 1, first.1 + force);
@@ -105,21 +109,27 @@ fn the_gusts_are_laid_from_the_seed_one_after_the_other_and_come_more_and_strong
 }
 
 #[test]
-fn a_sword_nobody_holds_falls_in_a_second_or_two() {
+fn a_sword_nobody_holds_falls_in_a_couple_of_seconds_and_banks_next_to_no_steady_second() {
     for seed in 1..=8 {
         let r = played(&make(seed, json!({})), &[], 70_000);
         assert_eq!(r["ended"], "fell", "seed {seed}: {r}");
-        // the lean doubles about every quarter second: 10 to 25 units to 460 takes 1.3 to 1.6 s
-        assert!((11..=17).contains(&int(&r, "tenths")), "seed {seed}: {r}");
+        println!("seed {seed}: {r}");
+        // the gentle pull at the start: the lean doubles about every third of a second, so 10 to 25
+        // units to 460 takes 1.8 to 2.3 s (a calmer fall than the 1.3 to 1.6 s of the pull of 8)
+        assert!((17..=25).contains(&int(&r, "tenths")), "seed {seed}: {r}");
+        assert!(int(&r, "steady") <= 1, "seed {seed}: {r}");
     }
 }
 
 #[test]
 fn the_fingertip_slides_to_where_it_is_sent_at_its_own_pace_and_what_is_off_the_field_is_held() {
     let puzzle = make(2, json!({}));
-    // sent at the play's 5 ms: 12 units a tick (2,400 a second), 20 ticks by 105 ms
+    // sent at the play's 5 ms: 40 units a tick (8,000 a second), 5 ticks by 30 ms, and there by 55 ms:
+    // as good as the finger's own pace
+    let state = checked(&puzzle, &[(1_005, 900)], 1_030)["state"]["game"].clone();
+    assert_eq!((int(&state, "x"), int(&state, "to")), (700, 900));
     let state = checked(&puzzle, &[(1_005, 900)], 1_105)["state"]["game"].clone();
-    assert_eq!((int(&state, "x"), int(&state, "to")), (740, 900));
+    assert_eq!((int(&state, "x"), int(&state, "to")), (900, 900));
     // held to the field, a negative number left out
     let state = checked(&puzzle, &[(1_005, 5_000)], 1_100)["state"]["game"].clone();
     assert_eq!(int(&state, "to"), W - 1);
@@ -171,6 +181,87 @@ fn a_gust_blows_the_wind_the_state_shows() {
     assert_eq!(int(&state, "wind"), 0);
 }
 
+/// The computer's inputs kept up to the play's `ms`, with `extra` (`(t_ms, value)`) after them, and the
+/// state the replay gives at `ms`.
+fn held_to(puzzle: &Value, inputs: &[(i64, i64)], extra: &[(i64, i64)], ms: i64) -> Value {
+    let mut kept: Vec<(i64, i64)> = inputs
+        .iter()
+        .copied()
+        .filter(|&(t, _)| t < 1_000 + ms)
+        .collect();
+    kept.extend_from_slice(extra);
+    checked(puzzle, &kept, 1_000 + ms)["state"]["game"].clone()
+}
+
+#[test]
+fn the_state_warns_of_each_gust_before_it_blows_its_side_how_soon_and_how_strong() {
+    let puzzle = make(3, json!({}));
+    let inputs = drive(&puzzle);
+    for g in puzzle["gusts"].as_array().unwrap().iter().take(5) {
+        let (at, force) = (int(g, "at_ms"), int(g, "force"));
+        // 1,210 ms ahead: nothing near yet
+        let far = held_to(&puzzle, &inputs, &[], (at - 1_210) / 5 * 5);
+        assert_eq!(
+            (
+                int(&far, "warn_side"),
+                int(&far, "warn_in"),
+                int(&far, "warn_force")
+            ),
+            (0, 0, 0),
+            "{g}"
+        );
+        // 600 ms ahead (to a tick): the gust's side, the ms until it, and its strength
+        let ms = (at - 600) / 5 * 5;
+        let near = held_to(&puzzle, &inputs, &[], ms);
+        assert_eq!(
+            (
+                int(&near, "warn_side"),
+                int(&near, "warn_in"),
+                int(&near, "warn_force")
+            ),
+            (force.signum(), at - ms, force.abs()),
+            "{g}"
+        );
+        // and no wind yet
+        assert_eq!(int(&near, "wind"), 0, "{g}");
+    }
+    // the play's first seconds: no gust is near
+    let first = held_to(&puzzle, &inputs, &[], 2_000);
+    assert_eq!(int(&first, "warn_side"), 0);
+}
+
+#[test]
+fn each_second_the_sword_stays_steady_is_banked_and_leaning_past_the_small_lean_starts_it_over() {
+    let puzzle = make(2, json!({}));
+    let inputs = drive(&puzzle);
+    // held: 2.5 s of the play, two seconds banked and half a second of the third
+    let state = held_to(&puzzle, &inputs, &[], 2_500);
+    assert_eq!((int(&state, "steady"), int(&state, "calm")), (2, 500));
+    // the fingertip sent far off, 15 ms before: the lean is past the small one, the second starts over,
+    // and what was banked stays
+    let state = held_to(&puzzle, &inputs, &[(3_485, 900)], 2_500);
+    assert_eq!((int(&state, "steady"), int(&state, "calm")), (2, 0));
+    // the facts carry it
+    let state = held_to(&puzzle, &inputs, &[], 3_500);
+    assert_eq!((int(&state, "steady"), int(&state, "tenths")), (3, 35));
+}
+
+#[test]
+fn a_sword_falls_later_in_a_gentler_pull() {
+    for seed in 1..=4 {
+        let fall = |pull: i64| {
+            let r = played(
+                &make(seed, json!({"pull_start": pull, "pull": pull})),
+                &[],
+                70_000,
+            );
+            assert_eq!(r["ended"], "fell");
+            int(&r, "tenths")
+        };
+        assert!(fall(3) > fall(8) && fall(8) > fall(16), "seed {seed}");
+    }
+}
+
 #[test]
 fn the_computer_holds_the_sword_the_whole_play_and_its_log_replays_to_the_same_end() {
     for seed in 1..=20 {
@@ -185,6 +276,9 @@ fn the_computer_holds_the_sword_the_whole_play_and_its_log_replays_to_the_same_e
         let r = &solved["result"];
         assert_eq!(r["ended"], "time", "seed {seed}: {r}");
         assert_eq!(int(r, "tenths"), 600, "seed {seed}: {r}");
+        println!("seed {seed}: {r} ({} inputs)", taps.len());
+        // and steady nearly all of it
+        assert!(int(r, "steady") >= 50, "seed {seed}: {r}");
         // every 80 ms at most
         assert!(taps.len() <= 750, "seed {seed}: {} inputs", taps.len());
     }
@@ -207,17 +301,21 @@ fn the_computer_holds_it_in_a_stronger_wind_and_a_quicker_sword_too() {
     // settings out of range are held to what plays
     let held = make(
         1,
-        json!({"pull": 1, "steer": 1, "play_s": 1, "wind": 99_999}),
+        json!({"pull_start": 1, "pull": 1, "steer": 1, "play_s": 1, "wind": 99_999}),
     );
     assert_eq!(
         (
+            int(&held, "pull_start"),
             int(&held, "pull"),
             int(&held, "steer"),
             int(&held, "play_s")
         ),
-        (2, 400, 10)
+        (2, 2, 400, 10)
     );
     assert!(int(&held["gusts"][0], "force").abs() <= 3_000);
+    // the pull never grows smaller than where it started
+    let held = make(1, json!({"pull_start": 9, "pull": 3}));
+    assert_eq!((int(&held, "pull_start"), int(&held, "pull")), (9, 9));
 }
 
 #[test]

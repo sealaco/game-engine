@@ -1,12 +1,13 @@
-//! Slot Sprint: a slot car on a track seen from above, a loop of straights and bends laid from the
-//! seed. Hold to accelerate, let go to brake. Too fast in a bend flies the car off the track: it is
-//! put back at the start of that bend a moment later, standing still, which costs the time. The play
-//! is the laps (2 by default) driven as fast as can be: finishing them ends the game and the score is
-//! the time left; the laps not done by the end are scored by the distance. The loop is the outline of
-//! a shape of seven cells of a grid (so it closes and never crosses itself) with every corner a
-//! quarter circle of its own radius: the tighter the bend, the slower it must be taken. Places are in
-//! units, the distance in thousandths of a unit, a speed in units a second. The input is 1 (the
-//! finger down: throttle) or 0 (up: brake).
+//! Slot Sprint: a slot car on a track, a loop of straights and bends laid from the seed. Hold to
+//! accelerate, let go to brake: the car answers at once (the top speed comes in a second, a full stop
+//! in half of one). Too fast in a bend flies the car off the track: it is put back at the start of that
+//! bend a second later, standing still, which costs the time. The play is the laps (2 by default)
+//! driven as fast as can be: finishing them ends the game and the score is the time left, and each bend
+//! taken near its speed limit without a crash (a clean bend) scores too; the laps not done by the end
+//! are scored by the distance. The loop is the outline of a shape of seven cells of a grid (so it
+//! closes and never crosses itself) with every corner a quarter circle of its own radius: the tighter
+//! the bend, the slower it must be taken. Places are in units, the distance in thousandths of a unit, a
+//! speed in units a second. The input is 1 (the finger down: throttle) or 0 (up: brake).
 
 use crate::arcade::{Arcade, TICK_MS, held, isqrt, part_seed};
 use crate::rng::Rng;
@@ -30,16 +31,18 @@ pub const R_MIN: i64 = 60;
 pub const R_MAX: i64 = 200;
 /// A bend is a quarter circle: its length is `r × ARC / 1,000` (π ÷ 2).
 const ARC: i64 = 1_571;
-/// What the car gains a tick on the throttle and loses off it, in units a second (400 and 1,000 a
-/// second squared).
-const ACCEL: i64 = 2;
-const BRAKE: i64 = 5;
-/// The least grip: from a standstill at a bend's start the throttle never takes the car past the
-/// bend's limit (`√(grip × r)`) by its end, as the speed gained over a bend's length is
-/// `√(2 × 400 × π/2 × r)`.
+/// What the car gains a tick on the throttle and loses off it, in units a second (600 and 1,200 a
+/// second squared): from a standstill the top speed (600) comes in a second, from it a full stop in
+/// half of one.
+pub const ACCEL: i64 = 3;
+pub const BRAKE: i64 = 6;
+/// The least grip: a bend's limit is `√(grip × r)`.
 const GRIP_MIN: i64 = 1_300;
-/// A crashed car is put back after this many ticks (1.5 s).
-const OUT_TICKS: i64 = 300;
+/// A crashed car is put back after this many ticks (1 s).
+const OUT_TICKS: i64 = 200;
+/// A bend is taken clean when the car's fastest speed in it, and no crash, is above this many % of
+/// what the bend allows (its limit, or the car's top speed if that is lower).
+pub const CLEAN_PCT: i64 = 85;
 /// A metre is this many units.
 pub const METRE: i64 = 50;
 /// The computer goes back on the throttle only if it could hold it this many ticks.
@@ -79,6 +82,10 @@ pub struct Part {
     /// A bend's radius and the fastest the car may go in it (units, units a second); 0 on a straight.
     pub r: i64,
     pub limit: i64,
+    /// How far before a bend (units) the throttle must come off for a car at its top speed to reach
+    /// the bend at its limit, braking all the way; 0 on a straight, and where the limit is no less
+    /// than the top speed.
+    pub brake: i64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -112,6 +119,12 @@ pub struct State {
     /// Ticks left before a crashed car is put back (0: on the track).
     pub out: i64,
     pub crashes: i64,
+    /// The bends taken clean.
+    pub clean: i64,
+    /// The bend the car is in (its place among the track's parts, from 1; 0 on a straight) and the
+    /// fastest it has gone there (-1 once it has crashed there: that bend can't be clean).
+    pub bend: i64,
+    pub peak: i64,
     /// The play's ms the laps were done at; none while they are not.
     pub done_ms: Option<i64>,
 }
@@ -134,6 +147,24 @@ fn bend_at(p: &Puzzle, dist: i64) -> Option<&Part> {
     p.parts
         .iter()
         .find(|b| b.turn != 0 && b.at <= at && at < b.at + b.len)
+}
+
+/// The bend the car is in at `dist`: its place among the parts, from 1; 0 on a straight.
+fn bend_index(p: &Puzzle, dist: i64) -> i64 {
+    let at = dist % lap(p) / 1_000;
+    p.parts
+        .iter()
+        .position(|b| b.turn != 0 && b.at <= at && at < b.at + b.len)
+        .map_or(0, |i| i as i64 + 1)
+}
+
+/// Whether the bend `bend` (a place from 1, or 0) was taken clean: the car's fastest speed there was
+/// above `CLEAN_PCT` of what it allowed (never after a crash there, `peak` -1).
+fn is_clean(p: &Puzzle, bend: i64, peak: i64) -> bool {
+    bend > 0
+        && p.parts
+            .get(bend as usize - 1)
+            .is_some_and(|b| peak * 100 > CLEAN_PCT * b.limit.min(p.top))
 }
 
 /// Whether a car at `dist` going `v` is too fast for the bend it is in.
@@ -249,9 +280,19 @@ fn corners(cells: &Cells) -> Option<Vec<(i64, i64)>> {
     Some(out)
 }
 
+/// The distance (units) the brake takes to bring a car from `top` down to `to` or less.
+fn braking(top: i64, to: i64) -> i64 {
+    let (mut v, mut dist) = (top, 0);
+    while v > to {
+        v = (v - BRAKE).max(0);
+        dist += v * TICK_MS;
+    }
+    dist / 1_000
+}
+
 /// The track round the outline `corners` (clockwise): its parts from the start line, which is at the
 /// end of the bend before the longest side, and where that is (units) with the way the car sets off.
-fn lay(rng: &mut Rng, corners: &[(i64, i64)], grip: i64) -> (Vec<Part>, (i64, i64, i64)) {
+fn lay(rng: &mut Rng, corners: &[(i64, i64)], grip: i64, top: i64) -> (Vec<Part>, (i64, i64, i64)) {
     let m = corners.len();
     // the side from corner `i` to the next (units)
     let side = |i: usize| {
@@ -285,16 +326,19 @@ fn lay(rng: &mut Rng, corners: &[(i64, i64)], grip: i64) -> (Vec<Part>, (i64, i6
                 turn: 0,
                 r: 0,
                 limit: 0,
+                brake: 0,
             });
             at += len;
         }
         let arc = radii[j] * ARC / 1_000;
+        let limit = isqrt(grip * radii[j]);
         parts.push(Part {
             at,
             len: arc,
             turn: turn(j),
             r: radii[j],
-            limit: isqrt(grip * radii[j]),
+            limit,
+            brake: braking(top, limit),
         });
         at += arc;
     }
@@ -362,14 +406,15 @@ impl Arcade for SlotSprint {
         }
         // a plain rectangle if no shape came
         let outline = found.unwrap_or_else(|| vec![(0, 0), (2, 0), (2, 3), (0, 3)]);
-        let (parts, (x, y, dir)) = lay(&mut rng, &outline, held(s.grip, GRIP_MIN, 10_000));
+        let top = held(s.top, 200, 1_200);
+        let (parts, (x, y, dir)) = lay(&mut rng, &outline, held(s.grip, GRIP_MIN, 10_000), top);
         Puzzle {
             seed,
             play_s: held(s.play_s, 10, 300),
             w: W,
             h: H,
             laps: held(s.laps, 1, 5),
-            top: held(s.top, 200, 1_200),
+            top,
             length: parts.last().map_or(0, |last| last.at + last.len),
             x,
             y,
@@ -389,6 +434,9 @@ impl Arcade for SlotSprint {
             gas: 0,
             out: 0,
             crashes: 0,
+            clean: 0,
+            bend: 0,
+            peak: 0,
             done_ms: None,
         }
     }
@@ -403,15 +451,31 @@ impl Arcade for SlotSprint {
         }
         s.v = step(p, s.v, s.gas == 1);
         s.dist += s.v * TICK_MS;
-        if s.dist >= total(p) {
+        let done = s.dist >= total(p);
+        if done {
             s.dist = total(p);
+        }
+        // leaving a bend settles it: clean or not
+        let now = if done { 0 } else { bend_index(p, s.dist) };
+        if now != s.bend {
+            if is_clean(p, s.bend, s.peak) {
+                s.clean += 1;
+            }
+            s.bend = now;
+            s.peak = 0;
+        }
+        if done {
             s.done_ms = Some(ms);
             return Some("done");
+        }
+        if now > 0 && s.peak >= 0 {
+            s.peak = s.peak.max(s.v);
         }
         if off(p, s.dist, s.v) {
             s.crashes += 1;
             s.v = 0;
             s.out = OUT_TICKS;
+            s.peak = -1;
         }
         None
     }
@@ -440,6 +504,7 @@ impl Arcade for SlotSprint {
             "laps": s.dist / lap(p),
             "metres": s.dist / (METRE * 1_000),
             "crashes": s.crashes,
+            "clean": s.clean,
             "finish_ms": s.done_ms,
         })
     }
@@ -453,5 +518,9 @@ impl Arcade for SlotSprint {
             && matches!(s.gas, 0 | 1)
             && (0..=OUT_TICKS).contains(&s.out)
             && s.crashes >= 0
+            && (0..=p.parts.len() as i64).contains(&s.bend)
+            && (-1..=p.top.max(0)).contains(&s.peak)
+            && s.clean >= 0
+            && s.clean <= p.parts.len() as i64 * p.laps
     }
 }

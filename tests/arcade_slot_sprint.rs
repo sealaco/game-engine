@@ -1,5 +1,6 @@
 //! Slot Sprint (src/slot_sprint.rs): the track laid from the seed, the throttle and the brake, the
-//! bends' speed limits, the crash and the car put back, and the computer's laps. What every arcade
+//! bends' speed limits and braking points, the clean bends, the crash and the car put back, and the
+//! computer's laps. What every arcade
 //! game shares (the replay, the clock, the live calls) is in `arcade.rs`.
 #![cfg(feature = "arcade")]
 
@@ -23,6 +24,47 @@ fn make(seed: u64, settings: Value) -> Value {
 
 fn int(v: &Value, key: &str) -> i64 {
     v[key].as_i64().unwrap()
+}
+
+/// The bends of a lap.
+fn bends(puzzle: &Value) -> i64 {
+    puzzle["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|part| int(part, "turn") != 0)
+        .count() as i64
+}
+
+/// The fastest the smallest bend lets the car go (units a second).
+fn slowest(puzzle: &Value) -> i64 {
+    puzzle["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|part| int(part, "turn") != 0)
+        .map(|part| int(part, "limit"))
+        .min()
+        .unwrap()
+}
+
+/// The car held at about `target` units a second (the throttle on below it, off above) from the start
+/// to the end of the laps, a frame of 5 ms at a time: its final state.
+fn held_at(puzzle: &Value, target: i64) -> Value {
+    let mut state = ok("slot_sprint.start", json!({"puzzle": puzzle}));
+    let (mut t, mut gas) = (1_000, 0);
+    while state["ended"].is_null() && t < 62_000 {
+        t += 5;
+        let want = i64::from(int(&state["game"], "v") < target);
+        let mv = if want != gas {
+            json!(want)
+        } else {
+            Value::Null
+        };
+        gas = want;
+        state = go(puzzle, &state, mv, t);
+    }
+    state
 }
 
 /// A play of `inputs` (`(t_ms, value)`, the clock's ms: "get ready" lasts the first 1,000), stopped at
@@ -67,7 +109,10 @@ fn the_track_is_a_loop_of_straights_and_bends_that_closes_inside_the_field() {
             let (dx, dy) = [(1, 0), (0, 1), (-1, 0), (0, -1)][dir as usize];
             match int(part, "turn") {
                 0 => {
-                    assert_eq!((int(part, "r"), int(part, "limit")), (0, 0));
+                    assert_eq!(
+                        (int(part, "r"), int(part, "limit"), int(part, "brake")),
+                        (0, 0, 0)
+                    );
                     x += dx * len;
                     y += dy * len;
                 }
@@ -80,6 +125,16 @@ fn the_track_is_a_loop_of_straights_and_bends_that_closes_inside_the_field() {
                     // the limit is the whole square root of grip (1,800) × radius
                     let limit = int(part, "limit");
                     assert!(limit * limit <= 1_800 * r && (limit + 1) * (limit + 1) > 1_800 * r);
+                    // the braking point: how far a car at the top speed (600) takes to brake down to
+                    // the limit, 6 off a tick, a tick (5 ms) moving it its speed
+                    let (mut v, mut d) = (600, 0);
+                    while v > limit {
+                        v -= 6;
+                        d += v * 5;
+                    }
+                    assert_eq!(int(part, "brake"), d / 1_000, "seed {seed}: {part}");
+                    // none where the limit is no less than the top speed
+                    assert_eq!(int(part, "brake") == 0, limit >= 600, "seed {seed}: {part}");
                     let (nx, ny) = if turn == 1 { (-dy, dx) } else { (dy, -dx) };
                     x += r * (dx + nx);
                     y += r * (dy + ny);
@@ -122,25 +177,41 @@ fn a_car_nobody_drives_stands_on_the_line_to_the_end() {
 }
 
 #[test]
-fn the_throttle_gains_two_a_tick_and_the_brake_loses_five() {
+fn the_throttle_gains_three_a_tick_and_the_brake_loses_six() {
     let puzzle = make(2, json!({}));
-    // down at the play's 5 ms (clock 1,005): 100 ticks of throttle to 1,505 take it to 2 a tick: 200,
-    // having driven Σ 2k × 5 = 50,500 thousandths of a unit
+    // down at the play's 5 ms (clock 1,005): 100 ticks of throttle to 1,505 take it to 3 a tick: 300,
+    // having driven Σ 3k × 5 = 75,750 thousandths of a unit
     let state = checked(&puzzle, &[(1_005, 1)], 1_505)["state"]["game"].clone();
     assert_eq!(
         (int(&state, "v"), int(&state, "dist"), int(&state, "gas")),
-        (200, 50_500, 1)
+        (300, 75_750, 1)
     );
-    // let go at 1,505: 20 ticks of brake, 5 off each: 100, having driven 5 × (195 + … + 100) = 14,750 more
+    // let go at 1,505: 20 ticks of brake, 6 off each: 180, having driven 5 × (294 + … + 180) = 23,700 more
     let state = checked(&puzzle, &[(1_005, 1), (1_505, 0)], 1_605)["state"]["game"].clone();
     assert_eq!(
         (int(&state, "v"), int(&state, "dist"), int(&state, "gas")),
-        (100, 65_250, 0)
+        (180, 99_450, 0)
     );
     // an input the game doesn't know changes nothing
     let state =
         checked(&puzzle, &[(1_005, 1), (1_100, 2), (1_200, -1)], 1_505)["state"]["game"].clone();
-    assert_eq!((int(&state, "v"), int(&state, "gas")), (200, 1));
+    assert_eq!((int(&state, "v"), int(&state, "gas")), (300, 1));
+}
+
+#[test]
+fn the_top_speed_comes_in_a_second_and_a_full_stop_in_half_of_one() {
+    // a grip no bend can beat: nothing flies off
+    let puzzle = make(2, json!({"grip": 10_000}));
+    let at_top = checked(&puzzle, &[(1_005, 1)], 2_005)["state"]["game"].clone();
+    assert_eq!((int(&at_top, "v"), int(&at_top, "crashes")), (600, 0));
+    // held on, it stays at the top
+    let held = checked(&puzzle, &[(1_005, 1)], 2_500)["state"]["game"].clone();
+    assert_eq!(int(&held, "v"), 600);
+    // let go at the top: stopped in 100 ticks
+    let stopping = checked(&puzzle, &[(1_005, 1), (2_005, 0)], 2_505)["state"]["game"].clone();
+    assert_eq!(int(&stopping, "v"), 0);
+    let braking = checked(&puzzle, &[(1_005, 1), (2_005, 0)], 2_255)["state"]["game"].clone();
+    assert_eq!(int(&braking, "v"), 300);
 }
 
 #[test]
@@ -158,8 +229,10 @@ fn too_fast_in_a_bend_flies_off_and_the_car_is_put_back_at_the_bends_start() {
     let game = &state["game"];
     assert_eq!(
         (int(game, "out"), int(game, "v"), state["ended"].is_null()),
-        (300, 0, true)
+        (200, 0, true)
     );
+    // a crash is no clean bend
+    assert_eq!(int(game, "clean"), 0);
     // it left the track in a bend: it comes back at that bend's start, in the same lap
     let (lap, dist) = (int(&puzzle, "length") * 1_000, int(game, "dist"));
     let pos = dist % lap / 1_000;
@@ -169,7 +242,7 @@ fn too_fast_in_a_bend_flies_off_and_the_car_is_put_back_at_the_bends_start() {
         .iter()
         .find(|p| int(p, "turn") != 0 && int(p, "at") <= pos && pos < int(p, "at") + int(p, "len"))
         .expect("the car was in a bend");
-    let back = go(&puzzle, &state, Value::Null, t + 1_500);
+    let back = go(&puzzle, &state, Value::Null, t + 1_000);
     let game = &back["game"];
     assert_eq!(
         (
@@ -181,7 +254,7 @@ fn too_fast_in_a_bend_flies_off_and_the_car_is_put_back_at_the_bends_start() {
         (dist - dist % lap + int(bend, "at") * 1_000, 0, 0, 1)
     );
     // one tick short of that it is still out
-    let short = go(&puzzle, &state, Value::Null, t + 1_495);
+    let short = go(&puzzle, &state, Value::Null, t + 995);
     assert_eq!(
         (int(&short["game"], "out"), int(&short["game"], "dist")),
         (1, dist)
@@ -189,8 +262,69 @@ fn too_fast_in_a_bend_flies_off_and_the_car_is_put_back_at_the_bends_start() {
 }
 
 #[test]
+fn a_bend_is_clean_when_the_car_is_near_its_limit_in_it_and_does_not_crash() {
+    let puzzle = make(5, json!({}));
+    let limit = slowest(&puzzle);
+    // well under every limit (60 %): the laps are done, no bend is near enough
+    let slow = held_at(&puzzle, limit * 6 / 10);
+    let game = &slow["game"];
+    assert_eq!(slow["ended"], "done");
+    assert_eq!((int(game, "crashes"), int(game, "clean")), (0, 0));
+    // just under the smallest bend's limit: that one at least is clean, each lap
+    let near = held_at(&puzzle, limit - 4);
+    let game = &near["game"];
+    assert_eq!(
+        (near["ended"].as_str(), int(game, "crashes")),
+        (Some("done"), 0)
+    );
+    assert!(
+        (2..=2 * bends(&puzzle)).contains(&int(game, "clean")),
+        "{}",
+        int(game, "clean")
+    );
+    // and none is counted where the car has just crashed, even if it then goes through slowly
+    let mut state = ok("slot_sprint.start", json!({"puzzle": puzzle}));
+    let mut t = 1_005;
+    state = go(&puzzle, &state, json!(1), t);
+    while int(&state["game"], "crashes") == 0 {
+        assert!(t < 30_000, "no crash with the throttle held");
+        t += 5;
+        state = go(&puzzle, &state, Value::Null, t);
+    }
+    let before = int(&state["game"], "clean");
+    // the crashed bend: let go, and after the car is put back drive through it at 95 % of its limit
+    let (lap, dist) = (int(&puzzle, "length") * 1_000, int(&state["game"], "dist"));
+    let pos = dist % lap / 1_000;
+    let bend = puzzle["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| int(p, "turn") != 0 && int(p, "at") <= pos && pos < int(p, "at") + int(p, "len"))
+        .expect("the car was in a bend")
+        .clone();
+    let end = (dist - dist % lap) + (int(&bend, "at") + int(&bend, "len")) * 1_000;
+    let target = int(&bend, "limit") * 95 / 100;
+    let mut gas = 1;
+    while int(&state["game"], "dist") < end || int(&state["game"], "out") > 0 {
+        assert!(t < 40_000, "the car never got through the bend");
+        t += 5;
+        let want = i64::from(int(&state["game"], "v") < target);
+        let mv = if want != gas {
+            json!(want)
+        } else {
+            Value::Null
+        };
+        gas = want;
+        state = go(&puzzle, &state, mv, t);
+    }
+    // it went through that bend at nearly its limit... and it still did not count
+    let game = &state["game"];
+    assert_eq!((int(game, "crashes"), int(game, "clean")), (1, before));
+}
+
+#[test]
 fn the_computer_drives_the_laps_without_a_crash_and_its_log_replays_to_the_same_end() {
-    for seed in 1..=20 {
+    for seed in 1..=60 {
         let puzzle = make(seed, json!({}));
         let solved = ok("slot_sprint.solve", json!({"puzzle": puzzle}));
         let taps = solved["taps"].as_array().unwrap();
@@ -203,6 +337,8 @@ fn the_computer_drives_the_laps_without_a_crash_and_its_log_replays_to_the_same_
             (2, 0),
             "seed {seed}: {r}"
         );
+        // every bend of both laps is taken clean: the computer rides the limits
+        assert_eq!(int(r, "clean"), 2 * bends(&puzzle), "seed {seed}: {r}");
         // the whole distance, and the finish is the clock's ms
         assert_eq!(
             int(r, "metres"),
@@ -212,11 +348,12 @@ fn the_computer_drives_the_laps_without_a_crash_and_its_log_replays_to_the_same_
         assert_eq!(r["finish_ms"], r["ms"], "seed {seed}: {r}");
         let finish = int(r, "finish_ms");
         println!(
-            "seed {seed}: two laps of {} units in {finish} ms ({} inputs)",
+            "seed {seed}: two laps of {} units in {finish} ms, {} clean bends ({} inputs)",
             int(&puzzle, "length"),
+            int(r, "clean"),
             taps.len()
         );
-        assert!((6_000..=35_000).contains(&finish), "seed {seed}: {r}");
+        assert!((10_000..=22_000).contains(&finish), "seed {seed}: {r}");
         assert!(taps.len() < 800, "seed {seed}: {} inputs", taps.len());
     }
 }
@@ -300,4 +437,21 @@ fn settings_out_of_range_are_held_to_what_plays() {
     }
     let wide = make(1, json!({"laps": 0, "top": 5_000}));
     assert_eq!((int(&wide, "laps"), int(&wide, "top")), (1, 1_200));
+}
+
+#[test]
+fn a_state_that_does_not_fit_the_track_is_refused() {
+    let puzzle = make(1, json!({}));
+    let state = ok("slot_sprint.start", json!({"puzzle": puzzle}));
+    for (key, value) in [("bend", 99), ("peak", 5_000), ("clean", 99), ("out", 201)] {
+        let mut bad = state.clone();
+        bad["game"][key] = json!(value);
+        let answer: Value = serde_json::from_str(&call(
+            &json!({"fn": "slot_sprint.move", "args": {
+                "puzzle": puzzle, "state": bad, "move": null, "elapsed_ms": 2_000}})
+            .to_string(),
+        ))
+        .unwrap();
+        assert!(answer.get("error").is_some(), "{key}: {answer}");
+    }
 }
