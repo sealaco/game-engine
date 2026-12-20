@@ -1,41 +1,43 @@
-//! Trampbox: the ball bounces up a stack of yellow blocks seen from the side. Each bounce lifts it
-//! from one block to the next above (the camera follows), landing there after the same flight
-//! whatever it does; the bounces get quicker and the blocks narrower. Slide the ball across in the
-//! air to be over the next block when it lands: its middle must be over the block. Missing a block
-//! ends it; the score is the bounces. The blocks are laid from the seed, each one `GAP.0` to `GAP.1`
-//! units (the farthest, growing) across from the one below, but never farther than the ball can slide
-//! in the flight to it. The ball's place is the input (`value` 0 to `W - 1` across the field): it
-//! slides there at its own pace. Places and heights are in units.
+//! Trampbox: the ball hops forward from tile to tile over the void, seen from behind it. Each hop
+//! takes the same flight whatever it does; the hops get quicker and the tiles narrower. Slide the
+//! ball across in the air to be over the next tile when it lands: its middle over the tile lands it,
+//! and near the tile's middle is a Perfect (Perfects in a row are a combo). Missing a tile ends it;
+//! the score is the hops and the Perfects. The first tiles lie straight ahead; then each is `GAP.0`
+//! to the farthest (growing) units across from the one before, never farther than the ball slides in
+//! most of the flight. The ball's place is the input (`value` 0 to `W - 1` across the field): it
+//! slides there quickly. Places and heights are in units.
 
 use crate::arcade::{Arcade, TICK_MS, held, part_seed};
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-/// The field the screen fits whole, how high one bounce lifts the ball (block to block), how far the
-/// ball's arc rises over the line between them, the ball's radius and a block's thickness.
+/// The field the screen fits whole (the drag's scale), how high a hop's arc rises, the ball's radius
+/// and a tile's thickness.
 pub const W: i64 = 1_000;
 pub const H: i64 = 1_400;
-pub const RISE: i64 = 250;
-pub const ARC: i64 = 170;
+pub const ARC: i64 = 300;
 pub const BALL: i64 = 45;
 pub const THICK: i64 = 40;
-/// The nearest a block is across from the one below (more than half the widest block, so a ball
-/// that doesn't slide never reaches the next), and the farthest at the start and at the top: the
-/// farthest grows by `GROW` a block.
-const GAP: (i64, i64) = (220, 620);
-const GAP_START: i64 = 320;
+/// The tiles straight ahead at the start, after the one the ball starts on.
+pub const STRAIGHT: i64 = 3;
+/// A landing within a tile's width over this of its middle (each side) is a Perfect.
+pub const PERFECT_PART: i64 = 6;
+/// The nearest a tile is across from the one before, and the farthest at the start and at the top:
+/// the farthest grows by `GROW` a tile.
+const GAP: (i64, i64) = (90, 560);
+const GAP_START: i64 = 260;
 const GROW: i64 = 6;
 
 #[derive(Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub play_s: i64,
-    /// The first bounce's length, the shortest, and what each bounce takes off (ms).
+    /// The first hop's length, the shortest, and what each hop takes off (ms).
     pub bounce_ms: i64,
     pub min_bounce_ms: i64,
     pub quicker_ms: i64,
-    /// A block's width at the start, the narrowest and what each block takes off (units).
+    /// A tile's width at the start, the narrowest and what each tile takes off (units).
     pub block_w: i64,
     pub min_block_w: i64,
     pub shrink: i64,
@@ -53,12 +55,12 @@ impl Default for Settings {
             block_w: 340,
             min_block_w: 150,
             shrink: 4,
-            steer: 1_800,
+            steer: 4_000,
         }
     }
 }
 
-/// A block: its middle across the field and its width.
+/// A tile: its middle across the field and its width.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Block {
     pub x: i64,
@@ -76,7 +78,7 @@ pub struct Puzzle {
     pub min_bounce_ms: i64,
     pub quicker_ms: i64,
     pub steer: i64,
-    /// The blocks from the bottom, the one the ball starts on first; block `n` is `n * RISE` up.
+    /// The tiles ahead, the one the ball starts on first.
     pub blocks: Vec<Block>,
 }
 
@@ -85,12 +87,18 @@ pub struct State {
     /// The ball's place across the field, and where it slides to.
     pub x: i64,
     pub to: i64,
-    /// The bounces made (the blocks landed on), the ticks into this flight and how many it takes.
+    /// The hops made (the tiles landed on), the ticks into this hop and how many it takes.
     pub bounces: i64,
     pub air: i64,
     pub flight: i64,
-    /// The ball's height above the first block's top.
+    /// The ball's height over the tiles.
     pub y: i64,
+    /// The Perfects, the Perfects in a row now and the most in a row.
+    pub perfects: i64,
+    pub combo: i64,
+    pub best: i64,
+    /// The last landing: 0 none yet, 1 on the tile, 2 a Perfect.
+    pub landed: i64,
 }
 
 pub struct Trampbox;
@@ -100,15 +108,14 @@ fn slide_step(steer: i64) -> i64 {
     (steer * TICK_MS / 1_000).max(1)
 }
 
-/// The ticks the flight from block `n` to the next takes: each bounce is quicker, to the shortest.
+/// The ticks the hop from tile `n` to the next takes: each hop is quicker, to the shortest.
 fn flight_ticks(bounce_ms: i64, min_bounce_ms: i64, quicker_ms: i64, n: i64) -> i64 {
     (bounce_ms - quicker_ms * n).max(min_bounce_ms) / TICK_MS
 }
 
-/// The height over the block `air` ticks into a flight of `flight`: the line up to the next block
-/// and an arc over it (zero at both ends).
+/// The height over the tiles `air` ticks into a hop of `flight`: an arc, zero at both ends.
 fn height(air: i64, flight: i64) -> i64 {
-    (RISE * air * flight + 4 * ARC * air * (flight - air)) / (flight * flight)
+    4 * ARC * air * (flight - air) / (flight * flight)
 }
 
 impl Arcade for Trampbox {
@@ -124,9 +131,9 @@ impl Arcade for Trampbox {
         let first = held(s.block_w, 100, 400);
         let narrowest = held(s.min_block_w, 60, first);
         let shrink = held(s.shrink, 0, 40);
-        let steer = held(s.steer, 1_000, 4_000);
+        let steer = held(s.steer, 1_000, 8_000);
         let width = |n: i64| (first - shrink * n).max(narrowest);
-        // flights at the shortest, and a few blocks over
+        // hops at the shortest, and a few tiles over
         let count = play_s * 1_000 / min_bounce + 3;
         let mut rng = Rng::new(part_seed(seed, "trampbox.blocks", 0));
         let mut blocks = vec![Block {
@@ -136,10 +143,17 @@ impl Arcade for Trampbox {
         for n in 1..=count {
             let w = width(n);
             let x = blocks[n as usize - 1].x;
-            // as far as the ball slides in 7/10 of the flight to this block
+            if n <= STRAIGHT {
+                blocks.push(Block { x, w });
+                continue;
+            }
+            // as far as the ball slides in 7/10 of the hop to this tile
             let flight = flight_ticks(bounce, min_bounce, quicker, n - 1);
             let reach = slide_step(steer) * flight * 7 / 10;
-            let far = (GAP_START + GROW * n).min(GAP.1).min(reach).max(GAP.0);
+            let far = (GAP_START + GROW * (n - STRAIGHT))
+                .min(GAP.1)
+                .min(reach)
+                .max(GAP.0);
             // across to a random side, or to the other where there is no room
             let mut sign = if rng.below(2) == 0 { -1 } else { 1 };
             let room = |sign: i64| if sign < 0 { x - w / 2 } else { W - w / 2 - x };
@@ -177,6 +191,10 @@ impl Arcade for Trampbox {
             air: 0,
             flight: flight_ticks(p.bounce_ms, p.min_bounce_ms, p.quicker_ms, 0),
             y: 0,
+            perfects: 0,
+            combo: 0,
+            best: 0,
+            landed: 0,
         }
     }
 
@@ -185,17 +203,27 @@ impl Arcade for Trampbox {
         s.x += (s.to - s.x).clamp(-step, step);
         s.air += 1;
         if s.air >= s.flight {
-            // the landing: the ball's middle over the block, or it misses
+            // the landing: the ball's middle over the tile, near its middle a Perfect, or it misses
             let block = &p.blocks[s.bounces as usize + 1];
-            if (s.x - block.x).abs() > block.w / 2 {
-                s.y = (s.bounces + 1) * RISE;
+            let off = (s.x - block.x).abs();
+            if off > block.w / 2 {
+                s.y = 0;
                 return Some("missed");
             }
             s.bounces += 1;
+            if off * PERFECT_PART <= block.w {
+                s.perfects += 1;
+                s.combo += 1;
+                s.best = s.best.max(s.combo);
+                s.landed = 2;
+            } else {
+                s.combo = 0;
+                s.landed = 1;
+            }
             s.air = 0;
             s.flight = flight_ticks(p.bounce_ms, p.min_bounce_ms, p.quicker_ms, s.bounces);
         }
-        s.y = s.bounces * RISE + height(s.air, s.flight);
+        s.y = height(s.air, s.flight);
         None
     }
 
@@ -207,17 +235,17 @@ impl Arcade for Trampbox {
     }
 
     fn bot(p: &Puzzle, s: &State, _ms: i64) -> Option<i64> {
-        // to the middle of the block the ball is bound for, as soon as it has left the last
+        // to the middle of the tile the ball is bound for, as soon as it has left the last
         let block = p.blocks.get(s.bounces as usize + 1)?;
         (block.x != s.to).then_some(block.x)
     }
 
     fn facts(_p: &Puzzle, s: &State) -> Value {
-        json!({"bounces": s.bounces})
+        json!({"bounces": s.bounces, "perfects": s.perfects, "best": s.best})
     }
 
     fn fits(p: &Puzzle, s: &State) -> bool {
-        // a ball that missed stands at the end of its flight (`air == flight`)
+        // a ball that missed stands at the end of its hop (`air == flight`)
         p.min_bounce_ms >= TICK_MS
             && (0..W).contains(&s.x)
             && (0..W).contains(&s.to)
@@ -226,5 +254,9 @@ impl Arcade for Trampbox {
             && s.flight == flight_ticks(p.bounce_ms, p.min_bounce_ms, p.quicker_ms, s.bounces)
             && s.flight > 0
             && (0..=s.flight).contains(&s.air)
+            && (0..=s.bounces).contains(&s.perfects)
+            && (0..=s.best).contains(&s.combo)
+            && s.best <= s.perfects
+            && (0..=2).contains(&s.landed)
     }
 }

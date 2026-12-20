@@ -630,7 +630,7 @@ export interface SwordState {
 export const SWORD = { W: 1_000, H: 1_400, TIP_Y: 1_150, LEN: 760, LIMIT: 460, FINE: 1_000_000 }
 export const swordBalance = arcade<SwordPuzzle, SwordState, { tenths: number }>('sword_balance')
 
-/** A block: its middle across the field and its width (units). */
+/** A tile: its middle across the field and its width (units). */
 export interface TrampBlock {
   x: number
   w: number
@@ -645,23 +645,31 @@ export interface TrampPuzzle {
   min_bounce_ms: number
   quicker_ms: number
   steer: number
-  /** The blocks from the bottom, the ball's first one first: block `n` is `n * TRAMP.RISE` up. */
+  /** The tiles ahead, the one the ball starts on first. */
   blocks: TrampBlock[]
 }
 export interface TrampState {
   /** The ball's place across the field and where it slides to (units). */
   x: number
   to: number
-  /** The bounces made (the blocks landed on), the ticks into this flight and how many it takes. */
+  /** The hops made (the tiles landed on), the ticks into this hop and how many it takes. */
   bounces: number
   air: number
   flight: number
-  /** The ball's height above the first block's top (units). */
+  /** The ball's height over the tiles (units). */
   y: number
+  /** The Perfects, the Perfects in a row now and the most in a row. */
+  perfects: number
+  combo: number
+  best: number
+  /** The last landing: 0 none yet, 1 on the tile, 2 a Perfect. */
+  landed: number
 }
-/** The field in units, how high a bounce lifts the ball (block to block), how far its arc rises over the line between, the ball's radius and a block's thickness. */
-export const TRAMP = { W: 1_000, H: 1_400, RISE: 250, ARC: 170, BALL: 45, THICK: 40 }
-export const trampbox = arcade<TrampPuzzle, TrampState, { bounces: number }>('trampbox')
+/** The field in units, a hop's arc, the ball's radius, a tile's thickness and the tiles straight ahead at the start. */
+export const TRAMP = { W: 1_000, H: 1_400, ARC: 300, BALL: 45, THICK: 40, STRAIGHT: 3 }
+export const trampbox = arcade<TrampPuzzle, TrampState, { bounces: number; perfects: number; best: number }>(
+  'trampbox',
+)
 
 export interface RhythmPuzzle {
   seed: number

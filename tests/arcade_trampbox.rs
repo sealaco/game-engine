@@ -1,5 +1,5 @@
-//! Trampbox (src/trampbox.rs): the blocks laid from the seed, the bounces, the ball's slide, the
-//! landing and the computer's play. What every arcade game shares (the replay, the clock, the live
+//! Trampbox (src/trampbox.rs): the tiles laid from the seed, the hops, the ball's slide, the landing
+//! and its Perfects, and the computer's play. What every arcade game shares (the replay, the clock, the live
 //! calls) is in `arcade.rs`.
 #![cfg(feature = "arcade")]
 
@@ -58,7 +58,14 @@ fn the_blocks_are_laid_from_the_seed_narrower_and_each_across_within_the_balls_r
         let blocks = puzzle["blocks"].as_array().unwrap();
         // flights at the shortest (120), a few more and the one the ball starts on
         assert_eq!(blocks.len(), 124, "seed {seed}");
-        assert_eq!(block(&puzzle, 0), (W / 2, 340));
+        // the first three tiles straight ahead of the one the ball starts on
+        for n in 0..=3 {
+            assert_eq!(
+                block(&puzzle, n),
+                (W / 2, 340 - 4 * n as i64),
+                "seed {seed}"
+            );
+        }
         for n in 1..blocks.len() {
             let (x, w) = block(&puzzle, n);
             assert_eq!(w, (340 - 4 * n as i64).max(150), "seed {seed}: block {n}");
@@ -66,12 +73,15 @@ fn the_blocks_are_laid_from_the_seed_narrower_and_each_across_within_the_balls_r
                 x - w / 2 >= 0 && x + w / 2 <= W,
                 "seed {seed}: block {n} off the field"
             );
-            // across by 220 to 620 units; the ball slides 9 units a tick, 7/10 of the flight (the
-            // flights are 200 ticks, 10 ms or 2 ticks shorter each, to 100) at most
+            if n <= 3 {
+                continue;
+            }
+            // across by 90 to 560 units; the ball slides 20 units a tick, 7/10 of the hop (the hops
+            // are 200 ticks, 10 ms or 2 ticks shorter each, to 100) at most
             let across = (x - block(&puzzle, n - 1).0).abs();
             let flight = (1_000 - 10 * (n as i64 - 1)).max(500) / 5;
             assert!(
-                (220..=620).contains(&across) && across <= 9 * flight * 7 / 10,
+                (90..=560).contains(&across) && across <= 20 * flight * 7 / 10,
                 "seed {seed}: block {n} is {across} across"
             );
         }
@@ -79,24 +89,21 @@ fn the_blocks_are_laid_from_the_seed_narrower_and_each_across_within_the_balls_r
 }
 
 #[test]
-fn a_ball_nobody_steers_misses_the_first_block() {
+fn a_ball_nobody_steers_lands_the_straight_tiles_then_misses() {
     for seed in 1..=8 {
         let r = played(&make(seed, json!({})), &[], 70_000);
-        // the first flight takes 1 s
-        assert_eq!(
-            (r["ended"].as_str(), int(&r, "bounces"), int(&r, "ms")),
-            (Some("missed"), 0, 1_000),
-            "seed {seed}: {r}"
-        );
+        // straight in the middle, a Perfect each, until a tile is too far across
+        assert_eq!(r["ended"], "missed", "seed {seed}: {r}");
+        assert!(int(&r, "best") >= 3, "seed {seed}: {r}");
     }
 }
 
 #[test]
 fn the_ball_slides_to_where_it_is_sent_at_its_own_pace_and_what_is_off_the_field_is_held() {
     let puzzle = make(2, json!({}));
-    // sent at the play's 5 ms: 9 units a tick (1,800 a second), 20 ticks by 105 ms
-    let state = checked(&puzzle, &[(1_005, 800)], 1_105)["state"]["game"].clone();
-    assert_eq!((int(&state, "x"), int(&state, "to")), (680, 800));
+    // sent at the play's 5 ms: 20 units a tick (4,000 a second), 10 ticks by 55 ms
+    let state = checked(&puzzle, &[(1_005, 800)], 1_055)["state"]["game"].clone();
+    assert_eq!((int(&state, "x"), int(&state, "to")), (700, 800));
     let state = checked(&puzzle, &[(1_005, 800)], 2_000)["state"]["game"].clone();
     assert_eq!(int(&state, "x"), 800);
     // held to the field, a negative number left out
@@ -109,38 +116,42 @@ fn the_ball_slides_to_where_it_is_sent_at_its_own_pace_and_what_is_off_the_field
 }
 
 #[test]
-fn the_ball_lands_on_a_block_when_its_middle_is_over_it_and_misses_a_unit_further() {
-    for seed in 1..=10 {
-        let puzzle = make(seed, json!({}));
-        let (x, w) = block(&puzzle, 1);
-        // the block's edge on the side of the field's middle, which the ball reaches in 1 s
-        let towards = if x > W / 2 { -1 } else { 1 };
-        let edge = x + towards * (w / 2);
-        let on = played(&puzzle, &[(1_005, edge)], 2_100);
-        assert_eq!(
-            (on["ended"].as_str(), int(&on, "bounces")),
-            (Some("stopped"), 1),
-            "seed {seed}: {on}"
-        );
-        let off = played(&puzzle, &[(1_005, edge + towards)], 2_100);
-        assert_eq!(
-            (off["ended"].as_str(), int(&off, "bounces")),
-            (Some("missed"), 0),
-            "seed {seed}: {off}"
-        );
-    }
+fn the_ball_lands_when_its_middle_is_over_the_tile_and_near_its_middle_is_a_perfect() {
+    let puzzle = make(3, json!({}));
+    let (x, w) = block(&puzzle, 1);
+    let landing = |at: i64| played(&puzzle, &[(1_005, at)], 2_100);
+    let of = |r: &Value| {
+        (
+            r["ended"].as_str().map(String::from),
+            int(r, "bounces"),
+            int(r, "perfects"),
+        )
+    };
+    // a sixth of the tile's width each side of its middle is a Perfect; to its edge, a landing
+    let perfect = w / 6;
+    assert_eq!(of(&landing(x + perfect)), (Some("stopped".into()), 1, 1));
+    assert_eq!(
+        of(&landing(x - perfect - 1)),
+        (Some("stopped".into()), 1, 0)
+    );
+    assert_eq!(of(&landing(x + w / 2)), (Some("stopped".into()), 1, 0));
+    assert_eq!(of(&landing(x + w / 2 + 1)), (Some("missed".into()), 0, 0));
+    // what the last landing was, for the screen
+    let state = checked(&puzzle, &[(1_005, x)], 2_100)["state"]["game"].clone();
+    assert_eq!((int(&state, "landed"), int(&state, "combo")), (2, 1));
+    let state = checked(&puzzle, &[(1_005, x + w / 2)], 2_100)["state"]["game"].clone();
+    assert_eq!((int(&state, "landed"), int(&state, "combo")), (1, 0));
 }
 
 #[test]
-fn a_flight_lifts_the_ball_to_the_next_block_over_an_arc_and_the_next_is_quicker() {
+fn a_hop_rises_over_an_arc_to_the_next_tile_and_the_next_is_quicker() {
     let puzzle = make(4, json!({}));
-    let (x, _) = block(&puzzle, 1);
-    let at = |end: i64| checked(&puzzle, &[(1_005, x)], end)["state"]["game"].clone();
-    // 0.5 s into the 1 s flight: 125 units on the line up to the next block (250) and 170 of arc
+    let at = |end: i64| checked(&puzzle, &[], end)["state"]["game"].clone();
+    // 0.5 s into the 1 s hop: the arc's top, 300 units over the tiles
     let half = at(1_500);
     assert_eq!((int(&half, "air"), int(&half, "flight")), (100, 200));
-    assert_eq!(int(&half, "y"), 125 + 170);
-    // at the landing the ball is on the block, a bounce counted, its next flight 10 ms shorter
+    assert_eq!(int(&half, "y"), 300);
+    // at the landing the ball is on the tile, a hop counted, its next one 10 ms shorter
     let landed = at(2_000);
     assert_eq!(
         (
@@ -148,7 +159,7 @@ fn a_flight_lifts_the_ball_to_the_next_block_over_an_arc_and_the_next_is_quicker
             int(&landed, "air"),
             int(&landed, "y")
         ),
-        (1, 0, 250)
+        (1, 0, 0)
     );
     assert_eq!(int(&landed, "flight"), 198);
 }
@@ -166,6 +177,12 @@ fn the_computer_steers_the_whole_play_and_its_log_replays_to_the_same_end() {
         assert_eq!(
             (r["ended"].as_str(), int(r, "bounces")),
             (Some("time"), 94),
+            "seed {seed}: {r}"
+        );
+        // dead on each tile's middle: a Perfect every hop
+        assert_eq!(
+            (int(r, "perfects"), int(r, "best")),
+            (94, 94),
             "seed {seed}: {r}"
         );
         // one input a bounce, and the first
@@ -254,6 +271,8 @@ fn a_state_that_doesnt_fit_the_puzzle_is_refused() {
         ("air", 201),
         ("flight", 7),
         ("bounces", 9_999),
+        ("combo", 1),
+        ("landed", 3),
     ] {
         let mut state = start.clone();
         state["game"][key] = json!(value);
