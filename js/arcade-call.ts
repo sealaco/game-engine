@@ -1,7 +1,7 @@
 /**
- * How the arcade games (`arcade.ts`) reach the engine. Here (a phone, Node, the type checker): the JS build, as every
- * call (`call.ts`). Metro takes `arcade-call.web.ts` on the web and in a web view (the arcade games alone as real
- * WebAssembly, which loads in the background).
+ * How the arcade games (`arcade.ts`) reach the engine. Here (Node, the type checker): the JS build, as every call
+ * (`call.ts`). Metro takes `arcade-call.native.ts` on a phone (the native engine) and `arcade-call.web.ts` on the web
+ * (the arcade games alone as real WebAssembly, which loads in the background).
  */
 export { callJson } from './call'
 

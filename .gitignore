@@ -3,3 +3,4 @@ node_modules/
 *.tgz
 js/engine.js
 js/arcade-wasm.ts
+android/src/main/jniLibs/

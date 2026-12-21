@@ -1,7 +1,7 @@
 {
   "name": "game-engine",
   "version": "0.6.13",
-  "description": "The games' rules in Rust for the apps: JS calls (the JS build on phones, WebAssembly on the web) and the arcade games' player on a web page (js/play: rules, clock, touches; each app draws)",
+  "description": "The games' rules in Rust for the apps: JS calls (native on Android, WebAssembly on the web), the arcade games' player on a web page (js/play: rules, clock, touches; each app draws), and the Android native library as an Expo module",
   "main": "js/index.ts",
   "types": "js/index.ts",
   "files": [
@@ -10,10 +10,15 @@
     "js/index.ts",
     "js/arcade.ts",
     "js/arcade-call.ts",
+    "js/arcade-call.native.ts",
     "js/arcade-call.web.ts",
     "js/arcade-wasm.ts",
     "js/call.ts",
-    "js/play/"
+    "js/call.native.ts",
+    "js/play/",
+    "android/build.gradle",
+    "android/src/",
+    "expo-module.config.json"
   ],
   "repository": "github:sealaco/game-engine",
   "license": "UNLICENSED",
