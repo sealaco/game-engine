@@ -1,6 +1,6 @@
 {
   "name": "game-engine",
-  "version": "0.6.14",
+  "version": "0.6.15",
   "description": "The games' rules in Rust for the apps: JS calls (native on Android, WebAssembly on the web), the arcade games' player on a web page (js/play: rules, clock, touches; each app draws), and the Android native library as an Expo module",
   "main": "js/index.ts",
   "types": "js/index.ts",
