@@ -9,7 +9,7 @@ Each release on GitHub (public: no login) holds the two packages; an app names t
 - **JavaScript** (Mossgrid, La Promo's app; with Android's native engine by autolinking): `npm install https://github.com/sealaco/game-engine/releases/download/v0.6.5/game-engine-0.6.5.tgz`
 - **Python** (La Promo's server): `uv add https://github.com/sealaco/game-engine/releases/download/v0.6.5/game_engine-0.6.5-cp39-abi3-manylinux_2_31_x86_64.whl`
 
-Moving to another version changes the number in that address.
+Moving to another version changes the number in that address. Each app stays on its own version until it chooses to move, on purpose: a release never moves an app. An app whose server checks the play (La Promo) keeps its two pins on versions with the same rules for the games it plays. On Android a new version ships as a new app build (the native engine), not over the air.
 
 ## Building it
 
