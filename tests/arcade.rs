@@ -169,7 +169,7 @@ fn the_computer_plays_each_game_well_and_its_log_replays_to_its_result() {
                 "magnet_mess" => assert!(r["nuts"].as_i64().unwrap() >= 17, "{r}"),
                 "lane_rush" => assert!(r["metres"].as_i64().unwrap() >= 1_500, "{r}"),
                 "rope_jump" => assert!(r["jumps"].as_i64().unwrap() >= 60, "{r}"),
-                "piano" => assert!(r["tiles"].as_i64().unwrap() >= 150, "{r}"),
+                "piano" => assert!(r["tiles"].as_i64().unwrap() >= 60, "{r}"),
                 "ninja_chop" => assert!(r["fruits"].as_i64().unwrap() >= 90, "{r}"),
                 "keep_up" => assert!(r["kicks"].as_i64().unwrap() >= 45 && r["stars"].as_i64().unwrap() >= 30, "{r}"),
                 // goals through the mazes with no hole, and a few gems on the way

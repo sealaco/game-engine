@@ -98,6 +98,10 @@ pub struct Fruit {
     pub g: i64,
     /// The play's ms when it was sliced (0: whole); a cut fruit flies on until it is out.
     pub cut: i64,
+    /// The blade's line through it when sliced, for the pieces to part along: its way (x, y, in units)
+    /// and where it passed, from the fruit's middle along the way turned a quarter, (-y, x) (units).
+    #[serde(default)]
+    pub blade: [i64; 3],
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -140,6 +144,16 @@ fn cuts(a: (i64, i64), b: (i64, i64), c: (i64, i64), r: i64) -> bool {
     // nearest a point between: the distance to the line, squared, is cross² / len²
     let cross = i128::from(abx * acy - aby * acx);
     cross * cross <= r2 * i128::from(len2)
+}
+
+/// The blade's line `a`-`b` across a fruit at `c` (thousandths of a unit): its way (units) and where it
+/// passed, from `c` along the way turned a quarter (units, held within the radius `r`).
+fn blade(a: (i64, i64), b: (i64, i64), c: (i64, i64), r: i64) -> [i64; 3] {
+    let (dx, dy) = ((b.0 - a.0) / 1_000, (b.1 - a.1) / 1_000);
+    let len = isqrt(dx * dx + dy * dy).max(1);
+    let cross =
+        (b.0 - a.0) / 1_000 * ((c.1 - a.1) / 1_000) - (b.1 - a.1) / 1_000 * ((c.0 - a.0) / 1_000);
+    [dx, dy, (-cross / len).clamp(-r, r)]
 }
 
 /// A point of the field as an input; `start` marks the first point of a stroke.
@@ -194,6 +208,7 @@ impl NinjaChop {
                 vy,
                 g,
                 cut: 0,
+                blade: [0; 3],
             });
             s.thrown += 1;
         }
@@ -292,6 +307,7 @@ impl Arcade for NinjaChop {
                 continue;
             }
             f.cut = ms;
+            f.blade = blade(a, b, (f.x, f.y), p.r);
             if f.kind == BOMB {
                 bomb = true;
                 continue;

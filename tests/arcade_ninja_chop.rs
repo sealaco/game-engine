@@ -198,6 +198,40 @@ fn a_stroke_slices_what_its_segments_cross_and_a_tap_in_place_slices_nothing() {
 }
 
 #[test]
+fn a_cut_fruit_keeps_the_blades_line_for_its_pieces() {
+    let puzzle = make(2, json!({"bomb": 0, "misses": 9, "most": 1}));
+    let mut state = ok("ninja_chop.start", json!({"puzzle": puzzle}));
+    let mut t = 1_000;
+    let (x, y) = loop {
+        t += 50;
+        state = step(&puzzle, &state, None, t).0;
+        if let Some(&(_, x, y)) = whole(&state, false).first() {
+            break (x, y);
+        }
+        assert!(t < 5_000, "no fruit came up");
+    };
+    // left to right through its middle, then 40 units lower: the line's way, and where it passed
+    // from the middle along the way turned a quarter (down the field, here)
+    for (below, passed) in [(0, 0), (40, 40)] {
+        let (left, right) = ((x - 100).max(0), (x + 100).min(999));
+        let (started, _) = step(&puzzle, &state, Some(point(left, y + below, true)), t);
+        let (across, _) = step(&puzzle, &started, Some(point(right, y + below, false)), t);
+        let cut = flying(&across)
+            .into_iter()
+            .find(|f| f["cut"] != 0)
+            .expect("a cut fruit");
+        let blade: Vec<i64> = cut["blade"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!((blade[0], blade[1]), (right - left, 0), "{blade:?}");
+        assert!((blade[2] - passed).abs() <= 2, "{below}: {blade:?}");
+    }
+}
+
+#[test]
 fn slicing_a_bomb_ends_the_game() {
     let puzzle = make(3, json!({"bomb": 100, "misses": 9}));
     let mut state = ok("ninja_chop.start", json!({"puzzle": puzzle}));

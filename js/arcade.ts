@@ -366,20 +366,25 @@ export const ropeJump = arcade<RopePuzzle, RopeState, { jumps: number }>('rope_j
 export interface PianoPuzzle {
   seed: number
   play_s: number
-  speed: number
-  speed_up: number
-  max_speed: number
+  /** Endless: no minute (`play_s` is `PIANO.ENDLESS_S`), the tempo climbs to `PIANO.ENDLESS_TOP` until a miss. */
+  endless: boolean
+  /** The song played (its number), and its rows each time it plays. */
+  song: number
+  loop_rows: number
+  /** The scroll's speed each time the song plays, in units a second (the last one holds on). */
+  speeds: number[]
   /** The field and a row's height, in units: four lanes across, four rows high. */
   w: number
   h: number
   row_h: number
-  /** Each row's tiles, the first row first: a bit for each lane that holds one (bit 0 the left lane). */
+  /** Each row, the first first: the lane bit of the tile that starts there (bit 0 the left lane; 0: none, a rest or a
+   * long tile going on), the rows that tile takes (1, more for a long tile) and its note's MIDI pitch (60 middle C). */
   rows: number[]
-  /** Endless: no minute (`play_s` is `PIANO.ENDLESS_S`), the rows climb to `PIANO.ENDLESS_TOP` until a miss. */
-  endless: boolean
+  lens: number[]
+  pitch: number[]
 }
-/** Piano's endless play: its bound (s) and the top speed (units a second). */
-export const PIANO = { ENDLESS_S: 600, ENDLESS_TOP: 4_000 }
+/** Piano's endless play: its bound (s) and the top tempo (% of the song's). */
+export const PIANO = { ENDLESS_S: 600, ENDLESS_TOP: 260 }
 export interface PianoState {
   /** How far the rows have scrolled (thousandths of a unit): row `n`'s top is `h - 2 * row_h - n * row_h + pos / 1000`. */
   pos: number
@@ -389,6 +394,8 @@ export interface PianoState {
   /** The first row with a tile left to tap. */
   low: number
   tiles: number
+  /** The row of the tile tapped last (its note is the one to play), -1 before any. */
+  last: number
   /** The tap that found no tile (its input, `x + y * 10_000`). */
   wrong: number | null
 }
@@ -419,6 +426,9 @@ export interface NinjaFruit {
   g: number
   /** The play's ms when it was sliced (0: whole); a cut fruit flies on until it is out. */
   cut: number
+  /** The blade's line through it when sliced, for the pieces to part along: its way `[x, y]` (units) and where it
+   * passed, from the fruit's middle along the way turned a quarter, `(-y, x)` (units). */
+  blade: [number, number, number]
 }
 export interface NinjaState {
   fruits: NinjaFruit[]
