@@ -1,7 +1,7 @@
 //! Piano (src/piano.rs): the tiles are a song's notes in time (long tiles for long notes, rests after
 //! short ones), the song plays again faster each time; the computer taps every tile in time and its log
-//! replays the same; a game with no input ends when the first tile slips past the bottom; taps count in
-//! order only, a tapped tile or a later one is let be, the empty board ends it; a phone's frame-by-frame
+//! replays the same; the board waits for the first tile's tap, then a tile slipping past the bottom
+//! ends it; taps count in order only, a tapped tile or a later one is let be, the empty board ends it; a phone's frame-by-frame
 //! play and the server's replay of its log end in the same state. Endless: the tempo climbs past the
 //! minute's and the play goes on until a miss, the state as small.
 #![cfg(feature = "arcade")]
@@ -57,10 +57,10 @@ fn played(puzzle: &Value, inputs: &[(i64, i64)], end_ms: i64) -> Value {
     ok("piano.check", json!({"puzzle": puzzle, "taps": taps}))["result"].clone()
 }
 
-/// Row `n`'s top (units) `play_ms` into the play, while the song plays the first time.
-fn top_at(puzzle: &Value, n: i64, play_ms: i64) -> i64 {
+/// Row `n`'s top (units) `ms` after the first tap, while the song plays the first time.
+fn top_at(puzzle: &Value, n: i64, ms: i64) -> i64 {
     let speed = list(puzzle, "speeds")[0];
-    1_600 - 2 * 400 - n * 400 + speed * play_ms / 1_000
+    1_600 - 400 - n * 400 + speed * ms / 1_000
 }
 
 #[test]
@@ -142,17 +142,26 @@ fn the_computer_taps_every_tile_in_time_and_its_log_replays_the_same() {
 }
 
 #[test]
-fn a_game_with_no_input_ends_when_the_first_tile_slips_past_the_bottom() {
+fn the_board_waits_for_the_first_tap_then_a_tile_slipping_past_the_bottom_ends_it() {
     let puzzle = make(3);
-    let r = played(&puzzle, &[], 60_000);
+    // no tap: the first tile waits on the bottom row the whole minute
+    let r = played(&puzzle, &[], 70_000);
     assert_eq!(
         (r["tiles"].as_i64(), r["ended"].as_str()),
-        (Some(0), Some("slip"))
+        (Some(0), Some("time"))
     );
-    // the first row starts 800 units above the bottom, at the song's speed
+    // tapped 5 s in, and nothing more: the next tile, `next` rows up, slips past the bottom (its top
+    // there) once the board has moved `next + 1` rows at the song's speed
+    let rows = list(&puzzle, "rows");
+    let next = (1..rows.len()).find(|&i| rows[i] != 0).unwrap() as i64;
+    let r = played(&puzzle, &[(5_000, tap(lane_of(rows[0]), 1_400))], 60_000);
+    assert_eq!(
+        (r["tiles"].as_i64(), r["ended"].as_str()),
+        (Some(1), Some("slip"))
+    );
     let speed = list(&puzzle, "speeds")[0];
     let ms = r["ms"].as_i64().unwrap();
-    let due = 800 * 1_000 / speed;
+    let due = 5_000 - 1_000 + (next + 1) * 400 * 1_000 / speed;
     assert!((due - 10..=due + 10).contains(&ms), "{r}, due {due}");
 }
 
@@ -164,11 +173,12 @@ fn taps_count_in_order_and_the_empty_board_ends_it() {
     let second_row = (1..rows.len()).find(|&i| rows[i] != 0).unwrap() as i64;
     let second = lane_of(rows[second_row as usize]);
     let empty = (0..4).find(|&lane| lane != first).unwrap();
-    // 100 ms into the play: the first tile's middle, the second's
+    // the first tile's middle; the second's before the first tap, and 10 ms after it
     let at = 1_100;
-    let y1 = top_at(&puzzle, 0, 100) + 200;
-    let y2 = top_at(&puzzle, second_row, 100) + 200;
-    assert!(y2 > 0, "the second tile is on the board");
+    let y1 = top_at(&puzzle, 0, 0) + 200;
+    let y2 = top_at(&puzzle, second_row, 10) + 200;
+    let y2_still = top_at(&puzzle, second_row, 0) + 200;
+    assert!(y2_still > 0, "the second tile is on the board");
     let r = played(&puzzle, &[(at, tap(first, y1))], at + 50);
     assert_eq!(
         (r["tiles"].as_i64(), r["ended"].as_str()),
@@ -186,7 +196,7 @@ fn taps_count_in_order_and_the_empty_board_ends_it() {
     );
     let r = played(
         &puzzle,
-        &[(at, tap(second, y2)), (at + 10, tap(first, y1))],
+        &[(at, tap(second, y2_still)), (at + 10, tap(first, y1))],
         at + 50,
     );
     assert_eq!(
@@ -326,13 +336,12 @@ fn endless_climbs_past_the_minutes_tempo_and_goes_on() {
 #[test]
 fn endless_ends_at_the_first_miss() {
     let puzzle = endless(3);
-    let r = played(&puzzle, &[], 600_000);
+    let first = lane_of(list(&puzzle, "rows")[0]);
+    let r = played(&puzzle, &[(1_100, tap(first, 1_400))], 600_000);
     assert_eq!(
         (r["tiles"].as_i64(), r["ended"].as_str()),
-        (Some(0), Some("slip"))
+        (Some(1), Some("slip"))
     );
-    let first = lane_of(list(&puzzle, "rows")[0]);
-    let y = top_at(&puzzle, 0, 100) + 200;
-    let r = played(&puzzle, &[(1_100, tap((first + 1) % 4, y))], 600_000);
+    let r = played(&puzzle, &[(1_100, tap((first + 1) % 4, 1_400))], 600_000);
     assert_eq!(r["ended"], "wrong", "{r}");
 }

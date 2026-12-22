@@ -3,7 +3,8 @@
 //! tile, a short one a tile and the rows of its rest), and the tiles scroll down at the song's tempo, so
 //! tapping each tile as it comes plays the melody in its rhythm. Tiles are tapped in order: a tap on a
 //! tile already tapped, or on one after the next, does nothing; a tap on the empty board, or a tile
-//! slipping past the bottom, ends it. The song plays again, a little faster each time.
+//! slipping past the bottom, ends it. The first tile waits on the bottom row and the board moves from
+//! its tap on, as in Piano Tiles. The song plays again, a little faster each time.
 //! Endless (`endless`): no minute, the tempo climbs each time up to `ENDLESS_TOP` and the play goes on
 //! until a miss (or `ENDLESS_S`, which nobody reaches).
 //! The field is 1,000 × 1,600 units (four rows high); the input is a tap's place, `x + y * 10_000` in
@@ -149,7 +150,7 @@ pub struct Puzzle {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct State {
     /// How far the rows have scrolled, in thousandths of a unit: row `n`'s top is
-    /// `h - 2 * row_h - n * row_h` units down at the start, and `pos` more now.
+    /// `h - row_h - n * row_h` units down at the start (row 0 the bottom row), and `pos` more now.
     pub pos: i64,
     /// The tiles tapped in the rows from `low` on (`ahead[0]` is row `low`'s; a bit for each lane):
     /// the rows below are all tapped, the rows past its end none yet.
@@ -168,7 +169,7 @@ pub struct Piano;
 impl Piano {
     /// Row `n`'s top, in thousandths of a unit.
     fn top(p: &Puzzle, s: &State, n: usize) -> i64 {
-        (p.h - 2 * p.row_h - n as i64 * p.row_h) * 1_000 + s.pos
+        (p.h - p.row_h - n as i64 * p.row_h) * 1_000 + s.pos
     }
 
     /// The tiles tapped in row `n` (every row below `low` is done).
@@ -291,6 +292,10 @@ impl Arcade for Piano {
     }
 
     fn tick(p: &Puzzle, s: &mut State, _ms: i64) -> Option<&'static str> {
+        // the board waits for the first tile's tap
+        if s.tiles == 0 {
+            return None;
+        }
         // the speed of the time the song is playing now (by the rows scrolled), the last one after
         let time = (s.pos / (p.row_h * 1_000) / p.loop_rows) as usize;
         let speed = p.speeds.get(time).or(p.speeds.last()).copied().unwrap_or(1);
