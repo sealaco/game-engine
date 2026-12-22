@@ -7,6 +7,12 @@ Agreed to handle later. Read this before the engine goes into La Promo's app.
   rows from `low` on (`ahead[0]` is row `low`'s), every row below `low` is all tapped. La Promo's scene
   (`scenes/piano.ts`) reads `s.hit[n]`: read `n < s.low ? p.rows[n] : s.ahead[n - s.low] ?? 0` instead. TypeScript
   flags it at the bump.
+- **Piano is Piano Tiles from 0.6.15:** a tile can be long (`lens`, its rows) and has a note (`pitch`); `last` is the
+  row tapped last (the note to play). From 0.6.16 row 0 starts on the bottom row (`h - row_h - n * row_h + pos`) and
+  the board stays still until it is tapped. Mossgrid's `piano.ts` scene and its sound (`arcadeSounds/rules.ts`) show
+  how.
+- **Ninja Chop's cut fruit keeps the blade's line from 0.6.15** (`blade`: its way and where it passed the middle):
+  Mossgrid's `ninja.ts` cuts the fruit along it.
 
 ## ⚠ When La Promo's app starts using the engine
 - **The engine's size on the web.** The JavaScript build (`js/engine.js`, made by wasm2js so phones'
@@ -89,8 +95,8 @@ Tower Stack, Knife Throw, Time's Up, Snake, Brick Breaker, Zig Zag, Lane Rush, R
 Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy). Eight are close to games La
 Promo already has (Quick Maths, Telephone, Swipe Fast, Speedgolf and Hole Rush, Memory, Grid Recall, Reaction Grid,
 Trace): La Promo won't add them, nor Pí (its digits can be copied). The rest are left, to pick from. There is no
-official list: the names come from an unofficial fan practice site (github.com/byalexjaime2-debug/Play-us, no
-licence: names only, never its code), the App Store page and reviews.
+official list: the names come from an unofficial fan practice site (github.com/byalexjaime2-debug/Play-us), the App
+Store page and reviews.
 A \* marks a game whose rules that site guessed from its name: check Play Us itself before building it. A still sketch of each, on the app's own background: `design/next-arcade-games.html`.
 
 - **Timing**
