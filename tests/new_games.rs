@@ -5,7 +5,7 @@
 
 use game_engine::{
     LEVELS, block_fill, brick_jam, call, dominoes, futoshiki, hitori, kakuro, mosaic, nut_sort,
-    rectangles, skyscrapers, sudoku, tents,
+    rectangles, skyscrapers, tents,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -32,64 +32,6 @@ fn timed<T>(game: &str, make: impl Fn(u32) -> T, each: impl Fn(u32, T)) {
         each(level, made);
     }
     println!("{game}: slowest level {} in {:?}", worst.1, worst.0);
-}
-
-#[test]
-fn sudoku_levels_have_one_solution() {
-    timed("sudoku", sudoku::level, |level, (p, _)| {
-        let (n, br, bc) = (p.size, p.box_rows, p.box_cols);
-        let (count, first) = sudoku::count_solutions(n, br, bc, &p.givens, 2);
-        assert!(
-            count == 1 && first == Some(p.solution.clone()),
-            "level {level}"
-        );
-        let given = p.givens.iter().filter(|&&v| v != 0).count();
-        assert!(
-            if n == 9 {
-                (22..=40).contains(&given)
-            } else {
-                given <= 20
-            },
-            "level {level}: {given}"
-        );
-        assert!(sudoku::check(n, br, bc, &p.givens, &p.solution).solved);
-        let mut broken = p.solution.clone();
-        let k = (0..n * n).find(|&k| p.givens[k] == 0).unwrap();
-        let o = (0..n * n)
-            .find(|&o| o / n == k / n && p.givens[o] == 0 && o != k)
-            .unwrap_or(k + 1);
-        broken.swap(k, o);
-        let c = sudoku::check(n, br, bc, &p.givens, &broken);
-        assert!(!c.solved && !c.conflicts.is_empty(), "level {level} broken");
-    });
-    assert_eq!(sudoku::level(7).0.givens, sudoku::level(7).0.givens);
-    assert_eq!(sudoku::level(1).0.size, 6);
-    assert_eq!(sudoku::level(50).0.size, 9);
-}
-
-#[test]
-fn sudoku_json() {
-    let p = ok("sudoku.level", json!({"level": 12}));
-    assert_eq!(p["size"], 9);
-    let check = ok(
-        "sudoku.check",
-        json!({"size": 4, "box_rows": 2, "box_cols": 2, "givens": vec![0; 16],
-               "grid": [1,1,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0]}),
-    );
-    assert_eq!(check, json!({"conflicts": [0, 1], "solved": false}));
-    assert!(fails(
-        "sudoku.check",
-        json!({"size": 9, "box_rows": 2, "box_cols": 3, "givens": [], "grid": []})
-    ));
-    assert!(fails(
-        "sudoku.check",
-        json!({"size": 4, "box_rows": 2, "box_cols": 2, "givens": vec![0; 16], "grid": vec![5; 16]})
-    ));
-    assert!(fails("sudoku.daily", json!({"day": 20000, "like": 0})));
-    assert_eq!(
-        ok("sudoku.daily", json!({"day": 20000, "like": 30})),
-        ok("sudoku.daily", json!({"day": 20000, "like": 30}))
-    );
 }
 
 #[test]
@@ -372,7 +314,6 @@ fn dominoes_json() {
 #[test]
 fn dailies_are_fixed_per_day() {
     let games = [
-        "sudoku",
         "nut_sort",
         "arrow_escape",
         "block_fill",

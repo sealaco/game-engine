@@ -310,30 +310,87 @@ export const lightUp = {
   stars: (par_s: number, ms: number) => call<Stars>('light_up.stars', { par_s, ms }),
 }
 
-export interface SudokuLevel {
-  size: number
-  box_rows: number
-  box_cols: number
-  /** Row by row: 0 empty, else a locked number. */
+export type SudokuDifficulty = 'easy' | 'medium' | 'hard' | 'expert'
+
+export interface SudokuPuzzle {
+  /** 9 × 9, row by row: 0 empty, else a locked number. */
   givens: number[]
   solution: number[]
   par_s: number
 }
 
 export const sudoku = {
-  level: (level: number) => call<SudokuLevel>('sudoku.level', { level }),
-  /** The puzzle for a day (days since 1970), as hard as level `like`. */
-  daily: (day: number, like: number) => call<SudokuLevel>('sudoku.daily', { day, like }),
+  /** Puzzle `number` (from 1, without end) of a difficulty: the same on every phone. */
+  puzzle: (difficulty: SudokuDifficulty, number: number) => call<SudokuPuzzle>('sudoku.puzzle', { difficulty, number }),
   /** Cells clashing in their row, column or box, and whether solved (0 empty). */
-  check: (p: Pick<SudokuLevel, 'size' | 'box_rows' | 'box_cols' | 'givens'>, grid: number[]) =>
-    call<{ conflicts: number[]; solved: boolean }>('sudoku.check', {
-      size: p.size,
-      box_rows: p.box_rows,
-      box_cols: p.box_cols,
-      givens: p.givens,
-      grid,
-    }),
+  check: (givens: number[], grid: number[]) => call<{ conflicts: number[]; solved: boolean }>('sudoku.check', { givens, grid }),
   stars: (par_s: number, ms: number) => call<Stars>('sudoku.stars', { par_s, ms }),
+}
+
+export interface ChessPuzzle {
+  fen: string
+  /** The other side's move first (`e2e4`, `e7e8q`), then the player's and theirs in turn; the player's is last. */
+  moves: string[]
+}
+
+export interface ChessView {
+  /** 64 letters, a8 to h1 row by row: white in capitals, `.` empty. */
+  squares: string
+  /** White is to move. */
+  white: boolean
+  /** Every legal move. */
+  moves: string[]
+  /** The square of the king in check. */
+  check: number | null
+  /** The last move's two squares. */
+  last: [number, number] | null
+}
+
+export const chess = {
+  /** The board after `at` of the puzzle's moves. */
+  view: (puzzle: ChessPuzzle, at: number) => call<ChessView>('chess.view', { puzzle, at }),
+  /** The player's move (a legal one) after `at` moves: right when it is the puzzle's, or mates another way. */
+  move: (puzzle: ChessPuzzle, at: number, move: string) =>
+    call<{ right: boolean; solved: boolean; view: ChessView }>('chess.move', { puzzle, at, move }),
+  /** A new player's rating. */
+  start: () => call<number>('chess.start'),
+  /** The rating after a puzzle rated `puzzle`; `played`: the rated puzzles before it. */
+  rated: (rating: number, played: number, puzzle: number, won: boolean) =>
+    call<number>('chess.rated', { rating, played, puzzle, won }),
+}
+
+export interface GoPuzzle {
+  size: number
+  /** Row by row: `.` empty, `b` black, `w` white. */
+  stones: string
+  /** The point that can't be played now (a ko). */
+  ko?: number | null
+  /** One of the white stones to take. */
+  target: number
+  /** Black's moves left. */
+  left: number
+}
+
+export interface GoPlayed {
+  /** The rules allow the move. */
+  legal: boolean
+  /** It still takes the stones in time. */
+  right: boolean
+  solved: boolean
+  /** The stones after it. */
+  stones: string
+  /** Where White answers; none when solved or White passes. */
+  answer: number | null
+  /** What is left to solve after the answer. */
+  next: GoPuzzle
+}
+
+export const go = {
+  play: (puzzle: GoPuzzle, at: number) => call<GoPlayed>('go.play', { puzzle, at }),
+  /** A right point to play. */
+  hint: (puzzle: GoPuzzle) => call<number | null>('go.hint', { puzzle }),
+  /** Each wrong move or hint costs a star. */
+  stars: (misses: number) => call<Stars>('go.stars', { misses }),
 }
 
 /** A bolt lists its nuts (colours 0..8) from the bottom. */

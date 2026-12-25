@@ -27,7 +27,7 @@ jni = { version = "0.21", optional = true, default-features = false }
 # its own boards by them (La Promo's lives).
 default = ["mossgrid", "promo", "arcade"]
 # Mossgrid's own calls for its games (`level`, `daily`, `stars` and the moves its screens make: `tube_sort.pour`,
-# `light_up.check`…), and the games only Mossgrid has (Sudoku, Nut Sort, Block Fill, Kakuro, Dominoes,
+# `light_up.check`…), and the games only Mossgrid has (Sudoku, Chess, Go, Nut Sort, Block Fill, Kakuro, Dominoes,
 # Futoshiki, Skyscrapers, Hitori, Rectangles, Tents, Mosaic, Slitherlink, Nurikabe, Fillomino).
 mossgrid = []
 # The contract's calls (CONTRACT.md: La Promo's rules) for every game, and the games only La Promo has.

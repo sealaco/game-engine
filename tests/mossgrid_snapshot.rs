@@ -14,6 +14,9 @@
 //! Mossgrid's own), at the end of the plan. The 5,772 calls before them are the very requests and answers they
 //! were (checked against the old snapshot by request: the first 5,772 entries are the same).
 //!
+//! Sudoku's calls left on 25 Dec 2026: Mossgrid's small grids became full Sudokus by difficulty (`tests/sets.rs`).
+//! The calls left are the very requests and answers they were.
+//!
 //! Re-record only on purpose: `MOSSGRID_RECORD=1 cargo test --release --test mossgrid_snapshot`
 //! (a change that makes this test fail is a change of Mossgrid's answers: don't).
 
@@ -51,7 +54,7 @@ impl Rec {
     }
 }
 
-const GAMES: [&str; 32] = [
+const GAMES: [&str; 31] = [
     "arrow_escape",
     "block_fill",
     "brick_jam",
@@ -78,7 +81,6 @@ const GAMES: [&str; 32] = [
     "shape_fit",
     "skyscrapers",
     "sprint_2048",
-    "sudoku",
     "tents",
     "trail",
     "tube_sort",
@@ -128,7 +130,6 @@ fn plan(r: &mut Rec) {
     bridges(r);
     cage_maths(r);
     safe_sweep(r);
-    sudoku(r);
     nut_sort(r);
     arrow_escape(r);
     block_fill(r);
@@ -422,21 +423,6 @@ fn safe_sweep(r: &mut Rec) {
             "safe_sweep.open",
             json!({"rows": rows, "cols": cols, "mines": mines, "opened": [], "cell": 9999}),
         );
-    }
-}
-
-fn sudoku(r: &mut Rec) {
-    for level in SAMPLE {
-        let lv = r.ask("sudoku.level", json!({"level": level}));
-        let mk = |grid: Value| json!({"size": lv["size"], "box_rows": lv["box_rows"], "box_cols": lv["box_cols"], "givens": lv["givens"], "grid": grid});
-        r.ask("sudoku.check", mk(lv["solution"].clone()));
-        r.ask("sudoku.check", mk(bent(&lv["solution"], json!(9))));
-        r.ask("sudoku.check", mk(lv["givens"].clone()));
-        r.ask("sudoku.check", mk(json!([1])));
-        let par = lv["par_s"].as_u64().unwrap();
-        for ms in [1000, par * 1000, par * 3000, par * 9000] {
-            r.ask("sudoku.stars", json!({"par_s": par, "ms": ms}));
-        }
     }
 }
 

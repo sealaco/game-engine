@@ -9,10 +9,6 @@ use crate::*;
 use crate::{level_arg, like_arg};
 use serde_json::{Value, json};
 
-fn sudoku_json(p: sudoku::Puzzle, par_s: u32) -> Value {
-    json!({"size": p.size, "box_rows": p.box_rows, "box_cols": p.box_cols, "givens": p.givens, "solution": p.solution, "par_s": par_s})
-}
-
 fn nut_json((bolts, capacity, par): (nut_sort::Bolts, usize, usize)) -> Value {
     json!({"bolts": bolts, "capacity": capacity, "par": par})
 }
@@ -521,32 +517,30 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             ))
         }
         "light_up.stars" => json!(light_up::stars(arg(args, "par_s")?, arg(args, "ms")?)),
-        "sudoku.level" => {
-            let (p, par_s) = sudoku::level(level_arg(args)?);
-            sudoku_json(p, par_s)
-        }
-        "sudoku.daily" => {
-            let (p, par_s) = sudoku::daily(arg(args, "day")?, like_arg(args)?);
-            sudoku_json(p, par_s)
+        "sudoku.puzzle" => {
+            let number: u32 = arg(args, "number")?;
+            json!(sudoku::puzzle(arg(args, "difficulty")?, number))
         }
         "sudoku.check" => {
-            let size: usize = arg(args, "size")?;
-            let (br, bc): (usize, usize) = (arg(args, "box_rows")?, arg(args, "box_cols")?);
-            let givens: Vec<u8> = arg(args, "givens")?;
-            let grid: Vec<u8> = arg(args, "grid")?;
-            if !(1..=9).contains(&size) || br * bc != size || size % br != 0 {
-                return Err("size is box_rows × box_cols, at most 9".into());
-            }
-            let n = size * size;
-            if givens.len() != n
-                || grid.len() != n
-                || grid.iter().chain(&givens).any(|&v| v as usize > size)
-            {
-                return Err("givens and grid must be size × size of 0 to size".into());
-            }
-            json!(sudoku::check(size, br, bc, &givens, &grid))
+            let givens: Vec<u8> = list_arg(args, "givens", 81, 9)?;
+            json!(sudoku::check(&givens, &list_arg(args, "grid", 81, 9)?))
         }
         "sudoku.stars" => json!(sudoku::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "chess.view" => json!(chess::view_at(&arg(args, "puzzle")?, arg(args, "at")?)?),
+        "chess.move" => {
+            let text: String = arg(args, "move")?;
+            json!(chess::play(&arg(args, "puzzle")?, arg(args, "at")?, &text)?)
+        }
+        "chess.start" => json!(chess::START),
+        "chess.rated" => json!(chess::rated(
+            arg(args, "rating")?,
+            arg(args, "played")?,
+            arg(args, "puzzle")?,
+            arg(args, "won")?
+        )),
+        "go.play" => json!(go::play(&arg(args, "puzzle")?, arg(args, "at")?)?),
+        "go.hint" => json!(go::hint(&arg(args, "puzzle")?)?),
+        "go.stars" => json!(go::stars(arg(args, "misses")?)),
         "nut_sort.level" => nut_json(nut_sort::level(level_arg(args)?)),
         "nut_sort.daily" => nut_json(nut_sort::daily(arg(args, "day")?, like_arg(args)?)),
         "nut_sort.move" => {

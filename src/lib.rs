@@ -23,6 +23,8 @@ pub mod brick_breaker;
 pub mod brick_jam;
 pub mod bridges;
 pub mod cage_maths;
+#[cfg(feature = "mossgrid")]
+pub mod chess;
 #[cfg(feature = "promo")]
 pub mod chimp_test;
 pub mod code_breaker;
@@ -45,6 +47,8 @@ pub mod futoshiki;
 pub mod game;
 #[cfg(feature = "promo")]
 pub mod globle;
+#[cfg(feature = "mossgrid")]
+pub mod go;
 #[cfg(feature = "promo")]
 pub mod go_no_go;
 #[cfg(feature = "promo")]

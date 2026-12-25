@@ -18,6 +18,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | brick_jam | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | bridges | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | cage_maths | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| chess | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | chimp_test | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | code_breaker | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | color_clash | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
@@ -30,6 +31,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | flip_arrows | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | futoshiki | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | globle | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
+| go | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | go_no_go | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | groups | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | guess_major | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
