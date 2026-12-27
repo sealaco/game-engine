@@ -21,11 +21,13 @@ import {
   knifeThrow,
   laneRush,
   magnetMess,
+  marbleRun,
   ninjaChop,
   piano,
   rampRoll,
   rhythm,
   ropeJump,
+  skyCrane,
   slotSprint,
   snake,
   swordBalance,
@@ -96,6 +98,8 @@ const GAMES = {
   rhythm: { rules: rhythm, touch: 'point' },
   keep_up: { rules: keepUp, touch: 'point' },
   tilt_lab: { rules: tiltLab, touch: 'tilt' },
+  marble_run: { rules: marbleRun, touch: 'point' },
+  sky_crane: { rules: skyCrane, touch: 'tap' },
 } as const satisfies Record<string, { rules: unknown; touch: Touch }>
 
 export type ArcadeKey = keyof typeof GAMES
@@ -127,6 +131,8 @@ export const KEYS: Record<ArcadeKey, readonly string[]> = {
   rhythm: [],
   keep_up: [],
   tilt_lab: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
+  marble_run: [],
+  sky_crane: [' ', 'Enter'],
 }
 
 /** A swipe this long (CSS pixels) turns the snake. */

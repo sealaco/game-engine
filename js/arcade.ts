@@ -1,6 +1,6 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint and Jumpy. A screen plays one live: `open` it, then `step` every frame (`null`, the
+ * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run and Sky Crane. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
@@ -803,3 +803,83 @@ export const rhythm = arcade<
   RhythmState,
   { points: number; perfects: number; goods: number; misses: number; best: number }
 >('rhythm')
+
+export interface MarblePuzzle {
+  seed: number
+  play_s: number
+  /** The field, in units. */
+  w: number
+  h: number
+  speed: number
+  speed_up: number
+  max_speed: number
+  reload_ms: number
+  /** The track, a point every `MARBLES.STEP` (thousandths of a unit): from above the field to the hole. */
+  path: [number, number][]
+}
+export interface MarbleState {
+  /** The chain, the last to come in first: each one's number, colour, place along the track (thousandths of a unit; below 0 not in yet) and speed rolling back. */
+  marbles: { id: number; c: number; s: number; v: number }[]
+  /** The marbles shot and not in the chain yet (thousandths of a unit). */
+  shots: { id: number; c: number; x: number; y: number; vx: number; vy: number }[]
+  /** The shooter's marble, the one after it, and where it last aimed (units). */
+  now: number
+  next: number
+  aim: [number, number]
+  cool: number
+  waiting: number | null
+  v: number
+  points: number
+  popped: number
+  pops: number
+  /** The pops of the last shot, one bringing on the next. */
+  chain: number
+  best_chain: number
+  made: number
+  /** The marbles given to the shooter. */
+  dealt: number
+  /** Ticks since the first marble was in the hole (0: none is). */
+  lost: number
+}
+/** The shooter's place (units), a marble's width and the track's points apart (thousandths of a unit). */
+export const MARBLES = { AT: [520, 760] as const, D: 64_000, STEP: 10_000 }
+export const marbleRun = arcade<MarblePuzzle, MarbleState, { points: number; popped: number; best_chain: number }>('marble_run')
+
+export interface CranePuzzle {
+  seed: number
+  play_s: number
+  lives: number
+  perfect: number
+  streak: number
+  swing_ms: number
+  quicker_ms: number
+  min_swing_ms: number
+}
+export interface CraneState {
+  /** Each floor's middle on the tower standing still, the base first (thousandths of a unit, the field 1,000 units wide). */
+  floors: number[]
+  /** The floor on the rope or falling, and what the rope swings about. */
+  x: number
+  swing: number
+  about: number
+  /** Ticks since it was let go (0: on the rope; it lands after `CRANE.FALL`), and before the next is on the rope. */
+  falling: number
+  wait: number
+  /** How far the tower's top sways, and how far off that puts it now. */
+  lean: number
+  sway: number
+  off: number
+  lives: number
+  perfects: number
+  streak: number
+  best_streak: number
+  /** The lives given back. */
+  saved: number
+  /** The floor lost last, and the play's ms (-1: none yet); the play's ms the last one landed at (-1: none yet). */
+  lost_x: number
+  lost_ms: number
+  landed_ms: number
+}
+/** A floor's width (thousandths of a unit) and the ticks a drop takes. */
+export const CRANE = { FLOOR: 200_000, FALL: 90 }
+export const skyCrane = arcade<CranePuzzle, CraneState, { floors: number; perfects: number; best_streak: number }>('sky_crane')

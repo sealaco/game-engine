@@ -94,6 +94,8 @@ pub mod lone_tile;
 #[cfg(feature = "arcade")]
 pub mod magnet_mess;
 pub mod make_24;
+#[cfg(feature = "arcade")]
+pub mod marble_run;
 pub mod marks;
 #[cfg(feature = "promo")]
 pub mod math_sprint;
@@ -148,6 +150,8 @@ pub mod shape_fit;
 pub mod signal;
 #[cfg(feature = "arcade")]
 pub mod snake;
+#[cfg(feature = "arcade")]
+pub mod sky_crane;
 #[cfg(feature = "mossgrid")]
 pub mod skyscrapers;
 #[cfg(feature = "mossgrid")]
@@ -344,6 +348,10 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "magnet_mess" => arcade::serve::<magnet_mess::MagnetMess>(call, args),
         #[cfg(feature = "promo")]
         "make_24" => make_24::call(call, args),
+        #[cfg(feature = "arcade")]
+        "marble_run" => arcade::serve::<marble_run::MarbleRun>(call, args),
+        #[cfg(feature = "arcade")]
+        "sky_crane" => arcade::serve::<sky_crane::SkyCrane>(call, args),
         #[cfg(feature = "promo")]
         "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),
         #[cfg(feature = "promo")]

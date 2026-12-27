@@ -56,6 +56,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | lone_tile | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | magnet_mess | arcade | lab | – | ✓ | ✓ | n/a |
 | make_24 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
+| marble_run | arcade | – | ✓ | ✓ | ✓ | n/a |
 | math_sprint | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
 | mini_golf | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | mirrors | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -81,6 +82,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | safe_sweep | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | shape_fit | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |
 | signal | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
+| sky_crane | arcade | – | ✓ | ✓ | ✓ | n/a |
 | skyscrapers | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | slitherlink | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | slot_sprint | arcade | lab | – | ✓ | ✓ | n/a |
