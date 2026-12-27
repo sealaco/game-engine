@@ -148,8 +148,8 @@ const SLASH_PX = 8
 const PLACE = 10_000
 /** An arrow key moves a slid or steered piece this share of the field: 1/20. */
 const KEY_SHARE = 20
-/** A frame the page slept through (the app in the background) moves the player's own clock this much at most. */
-const MOST_FRAME_MS = 1000
+/** A frame this long after the last (ms) is one the page slept through (the app in the background): the player's own clock stood still. */
+const SLEPT_MS = 400
 /** A tilt goes to the engine at most this often (ms) and only once it changed by this much (of 100). */
 const TILT_MS = 50
 const TILT_STEP = 2
@@ -271,6 +271,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   let paused = !!options.paused
   let done = false
   let frame = 0
+  /** Held, and drawn since: nothing to draw until it goes on (or its canvas changes size). */
+  let still = false
 
   const fail = (error: unknown) => {
     stop()
@@ -284,9 +286,9 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       return
     }
     const now = performance.now()
-    const dt = Math.min(now - last, MOST_FRAME_MS)
+    const dt = now - last
     last = now
-    if (!paused) ms += dt
+    if (!paused && dt < SLEPT_MS) ms += dt
   }
 
   /** The game moved on to the clock with the input `move`, drawn and told; at its end, `onEnd`. */
@@ -328,6 +330,11 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   }
 
   const loop = () => {
+    if (paused && still && !options.clock) {
+      frame = requestAnimationFrame(loop)
+      return
+    }
+    still = paused
     advance()
     if (holding && due()) {
       given = wanted
@@ -562,7 +569,10 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }, PROBE_MS)
   }
 
-  const fit = () => scene?.resize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight))
+  const fit = () => {
+    still = false
+    scene?.resize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight))
+  }
   const sized = new ResizeObserver(fit)
 
   let stopped = false
@@ -634,7 +644,9 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     },
     pause(on) {
       if (live) advance()
+      last = performance.now()
       paused = on
+      still = false
     },
     stop,
   }
