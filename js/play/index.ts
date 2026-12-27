@@ -130,7 +130,7 @@ export const KEYS: Record<ArcadeKey, readonly string[]> = {
 }
 
 /** A swipe this long (CSS pixels) turns the snake. */
-const SWIPE = 18
+const SWIPE = 10
 /** The paddle's or piece's place goes to the engine at most this often while dragging (the log's size). */
 const SEND_MS = 40
 /** An arrow key moves the paddle this many of the engine's steps. */
@@ -348,6 +348,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   let grab = { x: 0, y: 0, paddle: 0, piece: { x: 0, y: 0 } }
   let finger = { x: 0, y: 0 }
   let held = false
+  /** The way this finger last swiped: going on the same way is no new swipe. */
+  let swiped = -1
   let sent = { value: -1, at: 0 }
   /** The paddle's or a piece's value to the engine: only if it changed, and at most every `SEND_MS` unless forced. */
   const send = (value: number, force: boolean) => {
@@ -474,6 +476,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     e.preventDefault()
     if (holding && held) return
     held = true
+    swiped = -1
     pointer = e.pointerId
     canvas.setPointerCapture?.(e.pointerId)
     from = { x: e.clientX, y: e.clientY }
@@ -519,7 +522,10 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     const dy = e.clientY - from.y
     if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return
     from = { x: e.clientX, y: e.clientY }
-    input(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0, true)
+    const way = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0
+    if (way === swiped) return
+    swiped = way
+    input(way, true)
   }
   const up = (e: PointerEvent) => {
     if (!held || (holding && e.pointerId !== pointer)) return

@@ -242,6 +242,24 @@ fn nothing_moves_while_get_ready_lasts_and_a_finished_game_takes_no_move() {
 }
 
 #[test]
+fn a_quick_snake_turns_the_moment_it_is_swiped() {
+    let turned_by = |quick: bool| {
+        let puzzle = ok("snake.make", json!({"seed": 1, "settings": {"quick": quick}}));
+        let mut state = ok("snake.start", json!({"puzzle": puzzle}));
+        let head = state["game"]["body"][0].as_i64().unwrap();
+        // 20 ms into the play, long before the first step (150 ms): up
+        for (value, at) in [(json!(0), 1_020), (Value::Null, 1_030)] {
+            let step = json!({"puzzle": puzzle, "state": state, "move": value, "elapsed_ms": at});
+            state = ok("snake.move", step)["state"].clone();
+        }
+        head - state["game"]["body"][0].as_i64().unwrap()
+    };
+    assert_eq!(turned_by(true), 15);
+    assert_eq!(turned_by(false), 0);
+    assert!(make("snake", 1).get("quick").is_none());
+}
+
+#[test]
 fn the_calls_refuse_what_doesnt_fit() {
     let puzzle = make("snake", 1);
     let mut state = ok("snake.start", json!({"puzzle": puzzle}));

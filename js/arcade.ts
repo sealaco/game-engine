@@ -178,6 +178,8 @@ export interface SnakePuzzle {
   step_ms: number
   faster_ms: number
   min_step_ms: number
+  /** A swipe turns the snake at once, not at its next step. */
+  quick?: boolean
 }
 export interface SnakeState {
   /** Cells (row by row), the head first. */

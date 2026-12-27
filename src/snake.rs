@@ -1,5 +1,6 @@
 //! Snake: steer the snake to the apples; each one makes it longer and a little faster. It dies on
-//! the wall or its own body. A swipe turns it at its next step; two swipes wait their turn, and one
+//! the wall or its own body. A swipe turns it at its next step, or at once when the puzzle is `quick`
+//! (its next step comes with the swipe); two swipes wait their turn, and one
 //! back the way it goes (or the way it already goes) is left out. Each apple lands on a free cell
 //! the seed picks. Cells are numbered row by row.
 
@@ -24,6 +25,8 @@ pub struct Settings {
     pub step_ms: i64,
     pub faster_ms: i64,
     pub min_step_ms: i64,
+    /// A swipe makes the next step come at once.
+    pub quick: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +38,7 @@ impl Default for Settings {
             step_ms: 150,
             faster_ms: 3,
             min_step_ms: 80,
+            quick: false,
         }
     }
 }
@@ -48,6 +52,8 @@ pub struct Puzzle {
     pub step_ms: i64,
     pub faster_ms: i64,
     pub min_step_ms: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quick: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -193,6 +199,7 @@ impl Arcade for Snake {
             step_ms: step,
             faster_ms: held(s.faster_ms, 0, 50),
             min_step_ms: held(s.min_step_ms, 20, step),
+            quick: s.quick,
         }
     }
 
@@ -248,7 +255,7 @@ impl Arcade for Snake {
         None
     }
 
-    fn input(_p: &Puzzle, s: &mut State, value: i64, _ms: i64) -> Option<&'static str> {
+    fn input(p: &Puzzle, s: &mut State, value: i64, ms: i64) -> Option<&'static str> {
         if !(0..4).contains(&value) || s.queue.len() >= QUEUE {
             return None;
         }
@@ -256,6 +263,9 @@ impl Arcade for Snake {
         let last = s.queue.last().copied().unwrap_or(s.dir);
         if to != last && to != (last + 2) % 4 {
             s.queue.push(to);
+            if p.quick {
+                s.next_ms = s.next_ms.min(ms);
+            }
         }
         None
     }
