@@ -370,7 +370,7 @@ export interface PianoPuzzle {
   play_s: number
   /** Endless: no minute (`play_s` is `PIANO.ENDLESS_S`), the tempo climbs to `PIANO.ENDLESS_TOP` until a miss. */
   endless: boolean
-  /** The song played (its number), and its rows each time it plays. */
+  /** The song played (its number; 255 the caller's own, `settings.song`: `{rows_a_minute, notes: [pitch, rows, tiles (1 or 2 at once)][]}`), and its rows each time it plays. */
   song: number
   loop_rows: number
   /** The scroll's speed each time the song plays, in units a second (the last one holds on). */

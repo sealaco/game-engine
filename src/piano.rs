@@ -7,6 +7,7 @@
 //! its tap on, as in Piano Tiles. The song plays again, a little faster each time.
 //! Endless (`endless`): no minute, the tempo climbs each time up to `ENDLESS_TOP` and the play goes on
 //! until a miss (or `ENDLESS_S`, which nobody reaches).
+//! A caller may give its own song (`Settings::song`): notes that ask for two tiles at once too, both to be tapped.
 //! The field is 1,000 × 1,600 units (four rows high); the input is a tap's place, `x + y * 10_000` in
 //! units (y down), judged where the rows are at the tap's clock. The state keeps only the rows still in
 //! play, so a frame stays as small at the thousandth row as at the first.
@@ -34,6 +35,18 @@ struct Song {
     rows_a_minute: i64,
     notes: &'static [(u8, u8)],
 }
+
+/// A caller's own song: its tempo and its notes, each a MIDI pitch, its length in rows and its tiles (1, or 2 at once).
+#[derive(Deserialize)]
+pub struct Given {
+    pub rows_a_minute: i64,
+    pub notes: Vec<(u8, u8, u8)>,
+}
+/// The most notes and rows a given song may have.
+const MOST_NOTES: usize = 2_000;
+const MOST_REST: u8 = 32;
+/// `song` of a play on a given song.
+pub const GIVEN: u8 = 255;
 
 /// The songs, all old enough to be free to play. A row is the song's shortest note.
 #[rustfmt::skip]
@@ -111,6 +124,8 @@ pub struct Settings {
     pub max_tempo: i64,
     /// Endless: `play_s` and `max_tempo` give way to `ENDLESS_S` and `ENDLESS_TOP`.
     pub endless: bool,
+    /// The song to play; none: one of ours, by the seed.
+    pub song: Option<Given>,
 }
 
 impl Default for Settings {
@@ -121,6 +136,7 @@ impl Default for Settings {
             tempo_up: 12,
             max_tempo: 200,
             endless: false,
+            song: None,
         }
     }
 }
@@ -209,10 +225,14 @@ struct Rows {
 }
 
 impl Rows {
-    fn lay(&mut self, song: &Song, rng: &mut Rng) {
-        for &(note, len) in song.notes {
+    fn lay(&mut self, notes: &[(u8, u8, u8)], rng: &mut Rng) {
+        for &(note, len, tiles) in notes {
             self.lane = (self.lane + 1 + rng.below(LANES - 1)) % LANES;
-            self.rows.push(1 << self.lane);
+            let mut lanes = 1 << self.lane;
+            if tiles > 1 {
+                lanes |= 1 << ((self.lane + 1 + rng.below(LANES - 1)) % LANES);
+            }
+            self.rows.push(lanes);
             self.lens
                 .push(if len >= LONG { len.min(LONGEST) } else { 1 });
             self.pitch.push(note);
@@ -232,8 +252,23 @@ impl Arcade for Piano {
 
     fn make(seed: u64, s: &Settings) -> Puzzle {
         let mut rng = Rng::new(part_seed(seed, "piano.rows", 0));
-        let number = rng.below(SONGS.len());
-        let song = &SONGS[number];
+        let (number, rows_a_minute, notes) = match &s.song {
+            Some(song) if !song.notes.is_empty() => (
+                GIVEN,
+                held(song.rows_a_minute, 30, 1_200),
+                song.notes
+                    .iter()
+                    .take(MOST_NOTES)
+                    .map(|&(note, len, tiles)| (note, len.clamp(1, MOST_REST), tiles))
+                    .collect(),
+            ),
+            _ => {
+                let number = rng.below(SONGS.len());
+                let song = &SONGS[number];
+                let notes: Vec<_> = song.notes.iter().map(|&(note, len)| (note, len, 1)).collect();
+                (number as u8, song.rows_a_minute, notes)
+            }
+        };
         let (play_s, top) = if s.endless {
             (ENDLESS_S, ENDLESS_TOP)
         } else {
@@ -241,7 +276,7 @@ impl Arcade for Piano {
         };
         let mut pct = held(s.tempo, 50, top);
         let tempo_up = held(s.tempo_up, 0, 50);
-        let loop_rows: i64 = song.notes.iter().map(|&(_, len)| i64::from(len)).sum();
+        let loop_rows: i64 = notes.iter().map(|&(_, len, _)| i64::from(len)).sum();
         // the song again and again, each time faster, until the play's time is filled; then once more,
         // for the rows above the field at the end
         let mut laid = Rows {
@@ -253,18 +288,18 @@ impl Arcade for Piano {
         let mut speeds = Vec::new();
         let mut ms = 0;
         while ms < play_s * 1_000 {
-            let speed = (song.rows_a_minute * ROW_H * pct / 100 / 60).max(1);
+            let speed = (rows_a_minute * ROW_H * pct / 100 / 60).max(1);
             speeds.push(speed);
-            laid.lay(song, &mut rng);
+            laid.lay(&notes, &mut rng);
             ms += loop_rows * ROW_H * 1_000 / speed;
             pct = (pct + pct * tempo_up / 100).min(top);
         }
-        laid.lay(song, &mut rng);
+        laid.lay(&notes, &mut rng);
         Puzzle {
             seed,
             play_s,
             endless: s.endless,
-            song: number as u8,
+            song: number,
             loop_rows,
             speeds,
             w: W,

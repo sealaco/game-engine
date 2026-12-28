@@ -1,10 +1,9 @@
 /**
  * The games' rules from the Rust engine (src/), typed for the apps. Every call is synchronous:
- * JSON in, JSON out: through the JS build's memory (`call.ts`), or on a phone through the app's native
+ * JSON in, JSON out: through WebAssembly (`call.ts`), or on a phone through the app's native
  * module, the engine compiled natively (`call.native.ts`).
  *
- * The engine is built twice (`build-js.sh`): the full build has every call below; the Mossgrid build
- * (`build-js.sh mossgrid`, what the package ships) has Mossgrid's own calls for its games (everything
+ * The package ships the Mossgrid build (`build-js.sh`): of the calls below it has Mossgrid's own calls for its games (everything
  * outside `lapromo`) and, in `lapromo`, the ten games it plays by La Promo's rules: `arrowEscape`,
  * `lightToggle`, `mirrors`, `shapeFit` (since 0.4.0) and `loneTile`, `triples`, `missingPiece`,
  * `whatComesNext`, `equation`, `trace` (since 0.5.0), and `safeSweep`'s play (since 0.5.1: Mossgrid's boards

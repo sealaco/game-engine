@@ -5,8 +5,8 @@
   "main": "js/index.ts",
   "types": "js/index.ts",
   "files": [
-    "js/engine.js",
-    "js/engine.d.ts",
+    "js/engine-wasm.ts",
+    "js/wasm.ts",
     "js/index.ts",
     "js/arcade.ts",
     "js/arcade-call.ts",

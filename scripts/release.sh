@@ -1,12 +1,12 @@
 #!/bin/sh
 # Makes a release: scripts/release.sh 0.2.0
-# Checks the tree is clean, sets the version (Cargo.toml, package.json and pyproject.toml: the Python wheel's), tests (the `fast-test` profile), builds the JS (the
-# Mossgrid build: `build-js.sh mossgrid`, and the arcade games' WebAssembly: `build-js.sh wasm`), the Android native
+# Checks the tree is clean, sets the version (Cargo.toml, package.json and pyproject.toml: the Python wheel's), tests (the `fast-test` profile), builds the
+# WebAssembly (`build-js.sh`: Mossgrid's calls, and the arcade games alone), the Android native
 # library (scripts/build-android.sh) and the Python wheel (maturin), packs game-engine-<version>.tgz, commits
 # "Release v<version>", tags it, pushes main and the tag, and makes the GitHub release with the tgz and the wheel
 # attached: the apps install them from the release's address (README: "Using it"). When no Rust changed since the
 # last release (src/, tests/, the build script, Cargo's and the wheel's settings), it neither tests nor builds again:
-# the WebAssembly, the JS build, the Android library and the wheel are the last release's (the Android library is built
+# the WebAssembly, the Android library and the wheel are the last release's (the Android library is built
 # if that release has none or scripts/build-android.sh changed; FULL=1 builds everything anyway).
 # Needs gh with a token that can write to sealaco/game-engine:
 # GH_TOKEN, or the file in SEALA_TOKEN_FILE (default: /home/dev/workspaces/charbel_d/seala_token).
@@ -49,8 +49,7 @@ rust_changed() {
 rm -f target/wheels/game_engine-*.whl
 if rust_changed; then
   cargo test --profile fast-test
-  ./build-js.sh mossgrid
-  ./build-js.sh wasm
+  ./build-js.sh
   scripts/build-android.sh
   CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" nice -n 19 maturin build --profile python
   WHEEL="$(ls target/wheels/game_engine-"$V"-*.whl)"
@@ -60,7 +59,7 @@ else
   LAST="$(mktemp -d)"
   gh release download "$PREV" --repo "$REPO" -p "game-engine-*.tgz" -p "game_engine-*.whl" -D "$LAST"
   tar -xzf "$LAST"/game-engine-*.tgz -C "$LAST"
-  cp "$LAST/package/js/engine.js" "$LAST/package/js/arcade-wasm.ts" js/
+  cp "$LAST/package/js/engine-wasm.ts" "$LAST/package/js/arcade-wasm.ts" js/
   # the Android library too, unless the last release has none or its build script changed: then it alone is built
   if [ -d "$LAST/package/android/src/main/jniLibs" ] && git diff --quiet "$PREV" HEAD -- scripts/build-android.sh; then
     rm -rf android/src/main/jniLibs
@@ -76,7 +75,7 @@ else
 fi
 rm -f game-engine-*.tgz
 npm pack --silent >/dev/null
-for f in js/engine.js js/engine.d.ts js/index.ts js/arcade.ts js/arcade-call.ts js/arcade-call.web.ts js/arcade-wasm.ts js/call.ts js/call.native.ts js/arcade-call.native.ts js/play/index.ts expo-module.config.json android/build.gradle android/src/main/jniLibs/arm64-v8a/libgame_engine.so android/src/main/jniLibs/armeabi-v7a/libgame_engine.so; do
+for f in js/engine-wasm.ts js/wasm.ts js/index.ts js/arcade.ts js/arcade-call.ts js/arcade-call.web.ts js/arcade-wasm.ts js/call.ts js/call.native.ts js/arcade-call.native.ts js/play/index.ts expo-module.config.json android/build.gradle android/src/main/jniLibs/arm64-v8a/libgame_engine.so android/src/main/jniLibs/armeabi-v7a/libgame_engine.so; do
   tar -tzf "$TGZ" | grep -qx "package/$f" || { echo "$TGZ lacks $f" >&2; exit 1; }
 done
 

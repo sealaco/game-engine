@@ -1,6 +1,6 @@
 target/
 node_modules/
 *.tgz
-js/engine.js
+js/engine-wasm.ts
 js/arcade-wasm.ts
 android/src/main/jniLibs/

@@ -345,3 +345,31 @@ fn endless_ends_at_the_first_miss() {
     let r = played(&puzzle, &[(1_100, tap((first + 1) % 4, 1_400))], 600_000);
     assert_eq!(r["ended"], "wrong", "{r}");
 }
+
+#[test]
+fn a_given_song_plays_its_notes_with_two_tiles_where_asked() {
+    let notes = json!([[60, 1, 1], [64, 2, 2], [67, 4, 1], [72, 1, 2]]);
+    let song = json!({"rows_a_minute": 240, "notes": notes});
+    let puzzle = ok(
+        "piano.make",
+        json!({"seed": 5, "settings": {"endless": true, "song": song}}),
+    );
+    assert_eq!(puzzle["loop_rows"], 8);
+    assert_eq!(puzzle["song"], 255);
+    let (rows, pitch) = (list(&puzzle, "rows"), list(&puzzle, "pitch"));
+    assert_eq!(&pitch[..9], &[60, 64, 0, 67, 0, 0, 0, 72, 60]);
+    let count: Vec<u32> = rows[..9].iter().map(|r| r.count_ones()).collect();
+    assert_eq!(count, [1, 2, 0, 1, 0, 0, 0, 2, 1]);
+
+    // both tiles of a pair are to be tapped: the computer's play goes on, one tap on the pair does not
+    let short = ok(
+        "piano.make",
+        json!({"seed": 5, "settings": {"play_s": 20, "song": song}}),
+    );
+    let solved = ok("piano.solve", json!({"puzzle": short}));
+    assert_eq!(solved["result"]["ended"], "time", "{}", solved["result"]);
+    let taps = solved["taps"].as_array().unwrap();
+    let missed: Vec<Value> = taps.iter().enumerate().filter(|(i, _)| *i != 2).map(|(_, t)| t.clone()).collect();
+    let checked = ok("piano.check", json!({"puzzle": short, "taps": missed}));
+    assert_eq!(checked["result"]["ended"], "slip");
+}
