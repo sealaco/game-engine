@@ -716,6 +716,68 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             json!(rectangles::check(n, &numbers, &rects))
         }
         "rectangles.stars" => json!(rectangles::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "pearls.level" => {
+            let (p, par_s) = pearls::level(level_arg(args)?);
+            json!({"size": p.size, "pearls": p.pearls, "solution": p.solution, "par_s": par_s})
+        }
+        "pearls.daily" => {
+            let (p, par_s) = pearls::daily(arg(args, "day")?, like_arg(args)?);
+            json!({"size": p.size, "pearls": p.pearls, "solution": p.solution, "par_s": par_s})
+        }
+        "pearls.check" => {
+            let n = size_arg(args, 12)?;
+            json!(pearls::check(n, &list_arg(args, "pearls", n * n, 2u8)?, &list_arg(args, "loops", n * n, 15u8)?))
+        }
+        "battleships.level" => {
+            let (p, par_s) = battleships::level(level_arg(args)?);
+            json!({"size": p.size, "fleet": p.fleet, "row_counts": p.row_counts, "col_counts": p.col_counts, "givens": p.givens, "solution": p.solution, "par_s": par_s})
+        }
+        "battleships.daily" => {
+            let (p, par_s) = battleships::daily(arg(args, "day")?, like_arg(args)?);
+            json!({"size": p.size, "fleet": p.fleet, "row_counts": p.row_counts, "col_counts": p.col_counts, "givens": p.givens, "solution": p.solution, "par_s": par_s})
+        }
+        "battleships.check" => {
+            let n = size_arg(args, 12)?;
+            let (rows, cols) = (list_arg(args, "row_counts", n, n as u8)?, list_arg(args, "col_counts", n, n as u8)?);
+            json!(battleships::check(n, &arg::<Vec<usize>>(args, "fleet")?, &rows, &cols, &cells_arg(args, "parts", n * n)?))
+        }
+        "galaxies.level" => {
+            let (p, par_s) = galaxies::level(level_arg(args)?);
+            json!({"size": p.size, "stars": p.stars, "solution": p.solution, "par_s": par_s})
+        }
+        "galaxies.daily" => {
+            let (p, par_s) = galaxies::daily(arg(args, "day")?, like_arg(args)?);
+            json!({"size": p.size, "stars": p.stars, "solution": p.solution, "par_s": par_s})
+        }
+        "galaxies.check" => {
+            let n = size_arg(args, 12)?;
+            let stars: Vec<galaxies::Star> = arg(args, "stars")?;
+            let owner: Vec<Option<usize>> = arg(args, "owner")?;
+            if owner.len() != n * n || owner.iter().flatten().any(|&s| s >= stars.len()) || stars.iter().any(|s| s.y > 2 * n - 2 || s.x > 2 * n - 2) {
+                return Err("stars on the board, and a star or null for each cell".into());
+            }
+            json!(galaxies::check(n, &stars, &owner))
+        }
+        "untangle.level" => {
+            let (p, par_s) = untangle::level(level_arg(args)?);
+            json!({"knots": p.knots, "strings": p.strings, "solution": p.solution, "par_s": par_s})
+        }
+        "untangle.daily" => {
+            let (p, par_s) = untangle::daily(arg(args, "day")?, like_arg(args)?);
+            json!({"knots": p.knots, "strings": p.strings, "solution": p.solution, "par_s": par_s})
+        }
+        "untangle.check" => {
+            let knots: Vec<[i64; 2]> = arg(args, "knots")?;
+            let strings: Vec<[usize; 2]> = arg(args, "strings")?;
+            if knots.iter().flatten().any(|v| !(0..=untangle::SIDE).contains(v)) || strings.iter().any(|s| s[0] == s[1] || s.iter().any(|&k| k >= knots.len())) {
+                return Err("knots are on the board, and a string joins two of them".into());
+            }
+            json!(untangle::check(&knots, &strings))
+        }
+        "reversi.start" => json!(reversi::start()),
+        "reversi.view" => json!(reversi::view(&arg(args, "state")?)?),
+        "reversi.play" => json!(reversi::play(&arg(args, "state")?, arg(args, "at")?)?),
+        "reversi.reply" => json!(reversi::reply(&arg(args, "state")?, arg(args, "level")?, arg(args, "seed")?)?),
         "train_tracks.level" => {
             let (p, par_s) = train_tracks::level(level_arg(args)?);
             train_tracks_json(p, par_s)

@@ -392,6 +392,30 @@ export const go = {
   stars: (misses: number) => call<Stars>('go.stars', { misses }),
 }
 
+/** A game of Reversi: 64 squares row by row (`.`, `d` dark, `l` light) and whose move it is. Dark begins. */
+export interface ReversiState {
+  squares: string
+  light: boolean
+}
+export interface ReversiView {
+  state: ReversiState
+  moves: { at: number; flips: number[] }[]
+  dark: number
+  light: number
+  /** The side to move has just moved: the other had no move. */
+  again: boolean
+  over: 'light' | 'dark' | 'draw' | null
+}
+
+export const reversi = {
+  start: () => call<ReversiView>('reversi.start'),
+  view: (state: ReversiState) => call<ReversiView>('reversi.view', { state }),
+  /** The game after a disc at one of the view's moves. */
+  play: (state: ReversiState, at: number) => call<ReversiView>('reversi.play', { state, at }),
+  /** The phone's move at `level` 0 to 3; `seed` chooses between moves as good. */
+  reply: (state: ReversiState, level: number, seed: number) => call<number | null>('reversi.reply', { state, level, seed }),
+}
+
 /** A game of Checkers: 64 squares row by row (`.`, men `l` and `d`, kings `L` and `D`), whose move it is, and the moves with no jump and no man moved. */
 export interface CheckersState {
   squares: string
@@ -1165,6 +1189,96 @@ export const trainTracks = {
       tracks,
     }),
   stars: (par_s: number, ms: number) => call<Stars>('train_tracks.stars', { par_s, ms }),
+}
+
+/**
+ * A level of Pearls: one closed loop through the middles of cells and through every pearl. A cell's line is the sides it
+ * leaves by, added up: 1 up, 2 right, 4 down, 8 left (0: none).
+ */
+export interface PearlsLevel {
+  size: number
+  /** Row by row: 0 none, 1 white (straight on, a turn before or after), 2 black (a turn, straight on before and after). */
+  pearls: number[]
+  solution: number[]
+  par_s: number
+}
+
+export const pearls = {
+  /** Level 1 to 50. */
+  level: (level: number) => call<PearlsLevel>('pearls.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<PearlsLevel>('pearls.daily', { day, like }),
+  /** Cells where it branches, pearls it goes wrong on, whether it is one closed loop, and whether solved. */
+  check: (b: Pick<PearlsLevel, 'size' | 'pearls'>, loops: number[]) =>
+    call<{ branches: number[]; wrong: number[]; closed: boolean; solved: boolean }>('pearls.check', { size: b.size, pearls: b.pearls, loops }),
+}
+
+/** A level of Battleships: the hidden fleet, by the parts of ships in each row and column. Ships never touch, corners too. */
+export interface BattleshipsLevel {
+  size: number
+  /** The ships' lengths, the longest first. */
+  fleet: number[]
+  row_counts: number[]
+  col_counts: number[]
+  /** The cells shown. */
+  givens: number[]
+  /** Each cell: 0 water, 1 a ship of one, 2 a top end, 3 a bottom one, 4 a left one, 5 a right one, 6 a middle. */
+  solution: number[]
+  par_s: number
+}
+
+export const battleships = {
+  /** Level 1 to 50. */
+  level: (level: number) => call<BattleshipsLevel>('battleships.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<BattleshipsLevel>('battleships.daily', { day, like }),
+  /** Lines with too many parts, parts that touch at a corner, the ships of the fleet afloat, and whether solved; `parts`: the cells with one. */
+  check: (b: Pick<BattleshipsLevel, 'size' | 'fleet' | 'row_counts' | 'col_counts'>, parts: number[]) =>
+    call<{ rows_over: number[]; cols_over: number[]; touching: number[]; afloat: boolean[]; solved: boolean }>('battleships.check', {
+      size: b.size,
+      fleet: b.fleet,
+      row_counts: b.row_counts,
+      col_counts: b.col_counts,
+      parts,
+    }),
+}
+
+/** A level of Galaxies: divide the board into pieces, one about each star, each the same turned half way round it. */
+export interface GalaxiesLevel {
+  size: number
+  /** In half cells from the middle of the first one: even on a cell, odd on the line after it. */
+  stars: { y: number; x: number }[]
+  /** Each cell's star. */
+  solution: number[]
+  par_s: number
+}
+
+export const galaxies = {
+  /** Level 1 to 50. */
+  level: (level: number) => call<GalaxiesLevel>('galaxies.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<GalaxiesLevel>('galaxies.daily', { day, like }),
+  /** The stars whose galaxy is whole in itself, the cells cut off from their star, and whether solved; `owner`: each cell's star, or null. */
+  check: (b: Pick<GalaxiesLevel, 'size' | 'stars'>, owner: (number | null)[]) =>
+    call<{ whole: boolean[]; cut: number[]; solved: boolean }>('galaxies.check', { size: b.size, stars: b.stars, owner }),
+}
+
+/** A level of Untangle: knots on a board of 1,000 × 1,000 units and the strings between them, to lay so that none cross. */
+export interface UntangleLevel {
+  knots: [number, number][]
+  strings: [number, number][]
+  /** One way with no crossing. */
+  solution: [number, number][]
+  par_s: number
+}
+
+export const untangle = {
+  /** Level 1 to 50. */
+  level: (level: number) => call<UntangleLevel>('untangle.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<UntangleLevel>('untangle.daily', { day, like }),
+  /** The strings that cross another (their places in the list), and whether none do. */
+  check: (strings: [number, number][], knots: [number, number][]) => call<{ crossed: number[]; solved: boolean }>('untangle.check', { strings, knots }),
 }
 
 /**

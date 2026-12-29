@@ -28,12 +28,12 @@ pub struct Puzzle {
     pub solution: Vec<u8>,
 }
 
-fn opposite(side: u8) -> u8 {
+pub(crate) fn opposite(side: u8) -> u8 {
     if side <= RIGHT { side << 2 } else { side >> 2 }
 }
 
 /// The cell on that side of `k`, if the board goes on there.
-fn beside(n: usize, k: usize, side: u8) -> Option<usize> {
+pub(crate) fn beside(n: usize, k: usize, side: u8) -> Option<usize> {
     match side {
         UP => k.checked_sub(n),
         RIGHT => (k % n + 1 < n).then_some(k + 1),

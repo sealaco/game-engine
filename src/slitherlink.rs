@@ -345,7 +345,7 @@ pub fn solve(
 
 /// A random loop's inside: `want` cells, one piece with no hole and no two cells meeting only at a corner,
 /// so that its edge is a single loop.
-fn random_inside(rng: &mut Rng, n: usize, want: usize) -> Vec<bool> {
+pub(crate) fn random_inside(rng: &mut Rng, n: usize, want: usize) -> Vec<bool> {
     let mut inside = vec![false; n * n];
     inside[rng.below(n * n)] = true;
     let at = |inside: &[bool], r: isize, c: isize| {
@@ -427,7 +427,7 @@ fn no_hole(inside: &[bool], n: usize) -> bool {
 }
 
 /// The lines between a cell inside the shape and one outside it (or the edge of the board).
-fn edge_of(inside: &[bool], n: usize) -> Vec<usize> {
+pub(crate) fn edge_of(inside: &[bool], n: usize) -> Vec<usize> {
     let w = n + 1;
     let across = w * n;
     let is = |r: isize, c: isize| {

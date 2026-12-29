@@ -17,6 +17,8 @@ pub mod bac_sprint;
 #[cfg(feature = "promo")]
 pub mod ballpark;
 #[cfg(feature = "mossgrid")]
+pub mod battleships;
+#[cfg(feature = "mossgrid")]
 pub mod block_fill;
 #[cfg(feature = "arcade")]
 pub mod brick_breaker;
@@ -46,6 +48,8 @@ pub mod fillomino;
 pub mod flip_arrows;
 #[cfg(feature = "arcade")]
 pub mod fruit_jar;
+#[cfg(feature = "mossgrid")]
+pub mod galaxies;
 #[cfg(feature = "mossgrid")]
 pub mod futoshiki;
 pub mod game;
@@ -129,6 +133,8 @@ pub mod nurikabe;
 pub mod nut_sort;
 #[cfg(feature = "promo")]
 pub mod odd_one_out;
+#[cfg(feature = "mossgrid")]
+pub mod pearls;
 #[cfg(feature = "promo")]
 pub mod one_to_25;
 #[cfg(feature = "arcade")]
@@ -144,6 +150,8 @@ mod quiz;
 pub mod ramp_roll;
 #[cfg(feature = "mossgrid")]
 pub mod rectangles;
+#[cfg(feature = "mossgrid")]
+pub mod reversi;
 #[cfg(feature = "arcade")]
 pub mod rhythm;
 mod rng;
@@ -194,6 +202,8 @@ pub mod tube_sort;
 #[cfg(feature = "promo")]
 pub mod two_truths;
 pub mod unjam;
+#[cfg(feature = "mossgrid")]
+pub mod untangle;
 #[cfg(feature = "promo")]
 pub mod waffle;
 pub mod waterworks;
