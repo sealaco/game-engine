@@ -392,6 +392,35 @@ export const go = {
   stars: (misses: number) => call<Stars>('go.stars', { misses }),
 }
 
+/** A game of Checkers: 64 squares row by row (`.`, men `l` and `d`, kings `L` and `D`), whose move it is, and the moves with no jump and no man moved. */
+export interface CheckersState {
+  squares: string
+  light: boolean
+  quiet: number
+}
+/** The squares a piece goes through, from where it stands, and those it takes. */
+export interface CheckersMove {
+  path: number[]
+  taken: number[]
+}
+export interface CheckersView {
+  state: CheckersState
+  /** Every move of the side to move: only the jumps when there is one. */
+  moves: CheckersMove[]
+  /** The side that won, or a draw; null while it goes on. */
+  over: 'light' | 'dark' | 'draw' | null
+}
+
+export const checkers = {
+  /** The light men move up the board. */
+  start: (lightFirst: boolean) => call<CheckersView>('checkers.start', { light_first: lightFirst }),
+  view: (state: CheckersState) => call<CheckersView>('checkers.view', { state }),
+  /** The game after one of the view's moves. */
+  play: (state: CheckersState, path: number[]) => call<CheckersView>('checkers.play', { state, path }),
+  /** The phone's move at `level` 0 to 3; `seed` chooses between moves as good. */
+  reply: (state: CheckersState, level: number, seed: number) => call<CheckersMove | null>('checkers.reply', { state, level, seed }),
+}
+
 /** A bolt lists its nuts (colours 0..8) from the bottom. */
 export type Bolts = number[][]
 
@@ -1101,6 +1130,41 @@ export interface Solved<T> {
   count: number
   solution: T | null
   done: boolean
+}
+
+/**
+ * A level of Train Tracks: one railway from the way in (the left side of row `entry`) to the way out (the bottom of
+ * column `exit`). A cell's track is the sides it leaves by, added up: 1 up, 2 right, 4 down, 8 left (0: none).
+ */
+export interface TrainTracksLevel {
+  size: number
+  entry: number
+  exit: number
+  /** The cells the railway runs through in each row, and in each column. */
+  row_counts: number[]
+  col_counts: number[]
+  /** The cells whose piece is shown (the first and the last always). */
+  givens: number[]
+  solution: number[]
+  par_s: number
+}
+
+export const trainTracks = {
+  /** Level 1 to 50: 5 × 5 up to 9 × 9. */
+  level: (level: number) => call<TrainTracksLevel>('train_tracks.level', { level }),
+  /** The board for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<TrainTracksLevel>('train_tracks.daily', { day, like }),
+  /** Rows and columns with too much track, cells where it branches, the cells joined to the way in, and whether solved. */
+  check: (b: Pick<TrainTracksLevel, 'size' | 'entry' | 'exit' | 'row_counts' | 'col_counts'>, tracks: number[]) =>
+    call<{ rows_over: number[]; cols_over: number[]; branches: number[]; way: number[]; solved: boolean }>('train_tracks.check', {
+      size: b.size,
+      entry: b.entry,
+      exit: b.exit,
+      row_counts: b.row_counts,
+      col_counts: b.col_counts,
+      tracks,
+    }),
+  stars: (par_s: number, ms: number) => call<Stars>('train_tracks.stars', { par_s, ms }),
 }
 
 /**

@@ -16,12 +16,14 @@ import {
   type TimesUpState,
   brickBreaker,
   engineReady,
+  fruitJar,
   jumpy,
   keepUp,
   knifeThrow,
   laneRush,
   magnetMess,
   marbleRun,
+  nightTrain,
   ninjaChop,
   piano,
   rampRoll,
@@ -46,6 +48,7 @@ import {
  * - `slide`: the piece's `x` moves by as much as the finger, in field units (the puzzle's `w`, `h`); the value is `x`.
  * - `steer`: the same in 2D, the piece's `x` and `y`; the value is `x + y * 10_000`.
  * - `point`: a tap at a place of the field; the value is `x + y * 10_000`.
+ * - `drop`: a finger down holds the piece over its place (the value is `x`), and up lets it go there (`x + 10_000`).
  * - `slash`: a stroke through the field, a point every 40 ms and 8 px at least (`x + y * 10_000`), its first
  *   `-(x + y * 10_000) - 1`: a negative number starts a stroke.
  * - `hold`: a finger down anywhere is 1, up (or lost) is 0 (not a tap for haptics). Keys: Space or ArrowUp.
@@ -66,6 +69,7 @@ export type Touch =
   | 'slide'
   | 'steer'
   | 'point'
+  | 'drop'
   | 'slash'
   | 'hold'
   | 'steer-hold'
@@ -100,6 +104,8 @@ const GAMES = {
   tilt_lab: { rules: tiltLab, touch: 'tilt' },
   marble_run: { rules: marbleRun, touch: 'point' },
   sky_crane: { rules: skyCrane, touch: 'tap' },
+  fruit_jar: { rules: fruitJar, touch: 'drop' },
+  night_train: { rules: nightTrain, touch: 'swipe' },
 } as const satisfies Record<string, { rules: unknown; touch: Touch }>
 
 export type ArcadeKey = keyof typeof GAMES
@@ -133,6 +139,8 @@ export const KEYS: Record<ArcadeKey, readonly string[]> = {
   tilt_lab: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
   marble_run: [],
   sky_crane: [' ', 'Enter'],
+  fruit_jar: [],
+  night_train: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
 }
 
 /** A swipe this long (CSS pixels) turns the snake. */
@@ -233,7 +241,7 @@ export interface PlayOptions<K extends ArcadeKey = ArcadeKey> {
   onInput?: (tap: Tap) => void
   /** Each frame, on the page. */
   onFrame?: (played: Played<StateOf<K>>) => void
-  /** A tap (a side or a point too) or a swipe that counted (a drag, slide, steer, slash, hold or tilt isn't one). */
+  /** A tap (a side, a point or a drop too) or a swipe that counted (a drag, slide, steer, slash, hold or tilt isn't one). */
   onTap?: () => void
   /** `tilt` games: where the tilt comes from, said as soon as it is known and again if it changes: the phone's motion or a drag. */
   onTilt?: (source: 'phone' | 'drag') => void
@@ -508,6 +516,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       input(e.clientX - rect.left < rect.width / 2 ? 0 : 1, true)
     }
     if (touch === 'point') input(placeOf(e.clientX, e.clientY), true)
+    if (touch === 'drop') send(placeOf(e.clientX, e.clientY) % PLACE, true)
     if (touch === 'slash') {
       const place = placeOf(e.clientX, e.clientY)
       input(-place - 1, false)
@@ -525,6 +534,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }
     if (touch === 'drag') return paddleTo(grab.paddle + (e.clientX - grab.x) / scale(), false)
     if (touch === 'slide' || touch === 'steer') return follow(false)
+    if (touch === 'drop') return send(placeOf(e.clientX, e.clientY) % PLACE, false)
     if (touch === 'slash') {
       const far = Math.hypot(e.clientX - stroke.x, e.clientY - stroke.y) >= SLASH_PX
       if (far && performance.now() - stroke.at >= SLASH_MS) strokeTo(placeOf(e.clientX, e.clientY))
@@ -550,6 +560,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }
     if (touch === 'drag') paddleTo(grab.paddle + (e.clientX - grab.x) / scale(), true)
     if (touch === 'slide' || touch === 'steer') follow(true)
+    // a finger the phone took away (a call, the notifications) lets nothing go
+    if (touch === 'drop' && e.type === 'pointerup') input((placeOf(e.clientX, e.clientY) % PLACE) + PLACE, true)
     if (touch === 'slash') {
       const place = placeOf(finger.x, finger.y)
       if (place !== stroke.place) strokeTo(place)

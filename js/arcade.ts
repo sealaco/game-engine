@@ -1,6 +1,6 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run and Sky Crane. A screen plays one live: `open` it, then `step` every frame (`null`, the
+ * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run, Sky Crane, Fruit Jar and Night Train. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
@@ -883,3 +883,97 @@ export interface CraneState {
 /** A floor's width (thousandths of a unit) and the ticks a drop takes. */
 export const CRANE = { FLOOR: 200_000, FALL: 90 }
 export const skyCrane = arcade<CranePuzzle, CraneState, { floors: number; perfects: number; best_streak: number }>('sky_crane')
+
+export interface JarPuzzle {
+  seed: number
+  play_s: number
+  /** The field, in units. */
+  w: number
+  h: number
+  reload_ms: number
+}
+export interface JarFruit {
+  id: number
+  /** Its kind: an index of `JAR.SIZES`. */
+  k: number
+  /** Its middle and speed (thousandths of a unit), its skin's speed, and how far it has turned (millionths of a radian). */
+  x: number
+  y: number
+  vx: number
+  vy: number
+  spin: number
+  turn: number
+  /** Ticks since it came, and over the rim. */
+  age: number
+  over: number
+  /** Made of two (else let go by the hand). */
+  made: boolean
+}
+export interface JarState {
+  fruits: JarFruit[]
+  /** The hand's place (units), its fruit and the next, and the ticks before it can let go. */
+  x: number
+  now: number
+  next: number
+  cool: number
+  points: number
+  merged: number
+  biggest: number
+  /** The pops of the run now, the longest run, and the play's ms of the last pop (-1: none yet). */
+  run: number
+  best_run: number
+  pop_ms: number
+  dealt: number
+  ids: number
+  /** The longest any fruit has been over the rim now, of `JAR.RIM_TICKS`. */
+  over: number
+}
+/** The jar's inside and its rim, the hand's height, each kind's half width (units), and the ticks one made of two takes to grow from their size to its own. */
+export const JAR = { GROW: 36, LEFT: 80, RIGHT: 920, FLOOR: 1_400, RIM: 360, HAND: 210, RIM_TICKS: 400, SIZES: [30, 40, 53, 64, 79, 95, 112, 132, 152, 176, 204] as const }
+export const fruitJar = arcade<JarPuzzle, JarState, { points: number; merged: number; biggest: number; best_run: number }>('fruit_jar')
+
+export interface TrainPuzzle {
+  seed: number
+  play_s: number
+  lives: number
+  speed: number
+  faster: number
+  max_speed: number
+  wait_ms: number
+  sooner_ms: number
+  min_wait_ms: number
+  /** The five stations, in the order they open: places in thousandths of a cell, and colours. */
+  stations: { x: number; y: number; c: number }[]
+}
+export interface TrainState {
+  /** The engine (thousandths of a cell), the way it goes (0 up, 1 right, 2 down, 3 left) and the one asked for at the next junction. */
+  x: number
+  y: number
+  way: number
+  turn: number | null
+  /** The junctions it turned at, the last first. */
+  bends: [number, number][]
+  cars: { id: number; c: number }[]
+  /** Those waiting: the ticks left, of how many. */
+  waiting: { id: number; x: number; y: number; c: number; left: number; of: number }[]
+  /** The stations open. */
+  open: number
+  lives: number
+  points: number
+  home: number
+  best: number
+  next: number
+  safe: number
+  made: number
+  /** The last arrival: how many got off, at which station, the play's ms (-1: none yet). */
+  got: number
+  got_at: number
+  got_ms: number
+  /** The last life lost: where, why, the play's ms (-1: none yet). */
+  lost: [number, number]
+  lost_why: '' | 'late' | 'crash'
+  lost_ms: number
+}
+/** The junctions across and down, a block's length and the cars' distance (thousandths of a cell). */
+export const TRAIN = { COLS: 4, ROWS: 5, BLOCK: 3_000, CAR: 820 }
+export const nightTrain = arcade<TrainPuzzle, TrainState, { points: number; home: number; best: number }>('night_train')

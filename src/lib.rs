@@ -25,6 +25,8 @@ pub mod bridges;
 pub mod cage_maths;
 #[cfg(feature = "mossgrid")]
 pub mod chess;
+#[cfg(feature = "mossgrid")]
+pub mod checkers;
 #[cfg(feature = "promo")]
 pub mod chimp_test;
 pub mod code_breaker;
@@ -42,6 +44,8 @@ pub mod equation;
 pub mod fillomino;
 #[cfg(feature = "promo")]
 pub mod flip_arrows;
+#[cfg(feature = "arcade")]
+pub mod fruit_jar;
 #[cfg(feature = "mossgrid")]
 pub mod futoshiki;
 pub mod game;
@@ -111,6 +115,8 @@ pub mod n_back;
 #[cfg(feature = "promo")]
 pub mod nerdle;
 #[cfg(feature = "arcade")]
+pub mod night_train;
+#[cfg(feature = "arcade")]
 pub mod ninja_chop;
 pub mod nonogram;
 #[cfg(feature = "promo")]
@@ -169,6 +175,8 @@ pub mod sudoku;
 pub mod sword_balance;
 #[cfg(feature = "mossgrid")]
 pub mod tents;
+#[cfg(feature = "mossgrid")]
+pub mod train_tracks;
 #[cfg(feature = "promo")]
 pub mod this_or_that;
 #[cfg(feature = "arcade")]
@@ -352,6 +360,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "marble_run" => arcade::serve::<marble_run::MarbleRun>(call, args),
         #[cfg(feature = "arcade")]
         "sky_crane" => arcade::serve::<sky_crane::SkyCrane>(call, args),
+        "fruit_jar" => arcade::serve::<fruit_jar::FruitJar>(call, args),
+        "night_train" => arcade::serve::<night_train::NightTrain>(call, args),
         #[cfg(feature = "promo")]
         "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),
         #[cfg(feature = "promo")]

@@ -1,4 +1,5 @@
-//! Marble Run and Sky Crane (src/marble_run.rs, src/sky_crane.rs): played until they are lost, with no levels.
+//! Marble Run, Sky Crane, Fruit Jar and Night Train (src/marble_run.rs, src/sky_crane.rs, src/fruit_jar.rs,
+//! src/night_train.rs): played until they are lost, with no levels.
 #![cfg(feature = "arcade")]
 
 use game_engine::call;
@@ -128,4 +129,96 @@ fn three_floors_lost_end_the_tower_and_five_perfect_give_one_back() {
     let state = on("sky_crane", &puzzle, &state, json!(0), 1_010);
     let state = on("sky_crane", &puzzle, &state, json!(null), 2_000);
     assert_eq!(state["game"]["lives"], 2, "{}", state["game"]);
+}
+
+#[test]
+fn the_jar_and_the_train_replay_to_their_own_end() {
+    for game in ["fruit_jar", "night_train"] {
+        for seed in 1..7 {
+            let puzzle = make(game, seed, json!({"play_s": 600}));
+            let start = std::time::Instant::now();
+            let solved = ok(&format!("{game}.solve"), json!({"puzzle": puzzle}));
+            println!("{game} {seed}: {} taps {} in {:?}", solved["taps"].as_array().unwrap().len(), solved["result"], start.elapsed());
+            let checked = ok(&format!("{game}.check"), json!({"puzzle": puzzle, "taps": solved["taps"]}));
+            assert_eq!(checked["result"], solved["result"], "{game} {seed}");
+            assert!(solved["result"]["points"].as_i64().unwrap() > 20, "{game} {seed}");
+        }
+    }
+}
+
+/// The fruits of a play stay in the jar, never deep in each other, and a heap left alone comes to rest.
+#[test]
+fn fruits_stay_in_the_jar_and_settle() {
+    let sizes = game_engine::fruit_jar::SIZES;
+    for seed in 1..5 {
+        let puzzle = make("fruit_jar", seed, json!({}));
+        let mut state = ok("fruit_jar.start", json!({"puzzle": puzzle}));
+        let mut ms = 1_010;
+        let mut deepest = 0;
+        let mut tight = 0;
+        for n in 0..45i64 {
+            state = on("fruit_jar", &puzzle, &state, json!(10_000 + 100 + (n * 377 + seed as i64 * 91) % 800), ms);
+            for _ in 0..8 {
+                ms += 100;
+                state = on("fruit_jar", &puzzle, &state, json!(null), ms);
+                if state["ended"] != Value::Null {
+                    break;
+                }
+                let f = state["game"]["fruits"].as_array().unwrap();
+                let of = |f: &Value| (f["x"].as_i64().unwrap(), f["y"].as_i64().unwrap(), sizes[f["k"].as_u64().unwrap() as usize] * 1_000);
+                for (i, a) in f.iter().enumerate() {
+                    let (x, y, r) = of(a);
+                    assert!(a["age"].as_i64().unwrap() < 40 || x - r > 79_000 && x + r < 921_000 && y + r < 1_401_000, "seed {seed}: out of the jar at {x} {y} ({r})");
+                    for b in &f[i + 1..] {
+                        let (bx, by, br) = of(b);
+                        let deep = r + br - (((bx - x).pow(2) + (by - y).pow(2)) as f64).sqrt() as i64;
+                        // a fruit just made is still growing
+                        if a["age"].as_i64().unwrap().min(b["age"].as_i64().unwrap()) > 60 {
+                            deepest = deepest.max(deep);
+                            tight += (deep > 8_000) as i32;
+                        }
+                    }
+                }
+            }
+            if state["ended"] != Value::Null {
+                break;
+            }
+        }
+        if state["ended"] != Value::Null {
+            continue;
+        }
+        state = on("fruit_jar", &puzzle, &state, json!(null), ms + 10_000);
+        let later = on("fruit_jar", &puzzle, &state, json!(null), ms + 11_000);
+        let fruits = later["game"]["fruits"].as_array().unwrap();
+        // how far any went in a second (thousandths of a unit)
+        let before = state["game"]["fruits"].as_array().unwrap();
+        let far = |key: &str| fruits.iter().zip(before).map(|(a, b)| (a[key].as_i64().unwrap() - b[key].as_i64().unwrap()).abs()).max().unwrap_or(0);
+        let fastest = far("x").max(far("y"));
+        println!("jar {seed}: {} fruits, {} points, ended {}, deepest overlap {deepest} ({tight} over 8 units), moved in a second {fastest}", fruits.len(), state["game"]["points"], state["ended"]);
+        assert!(deepest < 30_000, "seed {seed}: overlap {deepest}");
+        // a heap may still creep a hair, too slow to see
+        assert!(fastest < 5_000, "seed {seed}: still moving, {fastest} in a second");
+    }
+}
+
+/// Left alone the train goes round the town, never off its rails, and the passengers nobody fetches cost the lives.
+#[test]
+fn a_train_left_alone_stays_on_its_rails() {
+    for seed in 1..20 {
+        let puzzle = make("night_train", seed, json!({}));
+        let mut state = ok("night_train.start", json!({"puzzle": puzzle}));
+        let mut ms = 1_000;
+        while state["ended"] == Value::Null {
+            ms += 50;
+            // turned at random, by the seed
+            let mv = if ms % 700 == 0 { json!((ms / 700 * 7 + seed as i64) % 4) } else { json!(null) };
+            state = on("night_train", &puzzle, &state, mv, ms);
+            let g = &state["game"];
+            let (x, y) = (g["x"].as_i64().unwrap(), g["y"].as_i64().unwrap());
+            assert!((0..=9_000).contains(&x) && (0..=12_000).contains(&y) && (x % 3_000 == 0 || y % 3_000 == 0), "seed {seed}: {x} {y}");
+            assert!(ms < 3_000_000, "seed {seed}: it never ends");
+        }
+        assert_eq!((state["ended"].clone(), state["game"]["lives"].clone()), (json!("lives"), json!(0)));
+        println!("random train {seed}: {} s, {} points", ms / 1_000, state["game"]["points"]);
+    }
 }

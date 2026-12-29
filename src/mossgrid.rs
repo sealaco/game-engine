@@ -41,6 +41,10 @@ fn tents_json(p: tents::Puzzle, par_s: u32) -> Value {
     json!({"size": p.size, "trees": p.trees, "row_counts": p.row_counts, "col_counts": p.col_counts, "solution": p.solution, "par_s": par_s})
 }
 
+fn train_tracks_json(p: train_tracks::Puzzle, par_s: u32) -> Value {
+    json!({"size": p.size, "entry": p.entry, "exit": p.exit, "row_counts": p.row_counts, "col_counts": p.col_counts, "givens": p.givens, "solution": p.solution, "par_s": par_s})
+}
+
 fn mosaic_json(p: mosaic::Puzzle, par_s: u32) -> Value {
     json!({"size": p.size, "clues": p.clues, "solution": p.solution, "par_s": par_s})
 }
@@ -538,6 +542,10 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             arg(args, "puzzle")?,
             arg(args, "won")?
         )),
+        "checkers.start" => json!(checkers::start(arg(args, "light_first")?)),
+        "checkers.view" => json!(checkers::view(&arg(args, "state")?)?),
+        "checkers.play" => json!(checkers::play(&arg(args, "state")?, &arg::<Vec<u8>>(args, "path")?)?),
+        "checkers.reply" => json!(checkers::reply(&arg(args, "state")?, arg(args, "level")?, arg(args, "seed")?)?),
         "go.play" => json!(go::play(&arg(args, "puzzle")?, arg(args, "at")?)?),
         "go.hint" => json!(go::hint(&arg(args, "puzzle")?)?),
         "go.stars" => json!(go::stars(arg(args, "misses")?)),
@@ -708,6 +716,31 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             json!(rectangles::check(n, &numbers, &rects))
         }
         "rectangles.stars" => json!(rectangles::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "train_tracks.level" => {
+            let (p, par_s) = train_tracks::level(level_arg(args)?);
+            train_tracks_json(p, par_s)
+        }
+        "train_tracks.daily" => {
+            let (p, par_s) = train_tracks::daily(arg(args, "day")?, like_arg(args)?);
+            train_tracks_json(p, par_s)
+        }
+        "train_tracks.check" => {
+            let n = size_arg(args, 12)?;
+            let p = train_tracks::Puzzle {
+                size: n,
+                entry: arg(args, "entry")?,
+                exit: arg(args, "exit")?,
+                row_counts: list_arg(args, "row_counts", n, n as u8)?,
+                col_counts: list_arg(args, "col_counts", n, n as u8)?,
+                givens: vec![],
+                solution: vec![],
+            };
+            if p.entry >= n || p.exit >= n {
+                return Err("entry is a row and exit a column of the board".into());
+            }
+            json!(train_tracks::check(&p, &list_arg(args, "tracks", n * n, 15u8)?))
+        }
+        "train_tracks.stars" => json!(train_tracks::stars(arg(args, "par_s")?, arg(args, "ms")?)),
         "tents.level" => {
             let (p, par_s) = tents::level(level_arg(args)?);
             tents_json(p, par_s)
