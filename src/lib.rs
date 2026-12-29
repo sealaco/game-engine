@@ -22,6 +22,8 @@ pub mod battleships;
 pub mod block_fill;
 #[cfg(feature = "arcade")]
 pub mod brick_breaker;
+#[cfg(feature = "arcade")]
+pub mod bubbles;
 pub mod brick_jam;
 pub mod bridges;
 pub mod cage_maths;
@@ -189,6 +191,8 @@ pub mod train_tracks;
 pub mod this_or_that;
 #[cfg(feature = "arcade")]
 pub mod tilt_lab;
+#[cfg(feature = "arcade")]
+pub mod timber;
 #[cfg(feature = "arcade")]
 pub mod times_up;
 #[cfg(feature = "arcade")]
@@ -372,6 +376,8 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "sky_crane" => arcade::serve::<sky_crane::SkyCrane>(call, args),
         "fruit_jar" => arcade::serve::<fruit_jar::FruitJar>(call, args),
         "night_train" => arcade::serve::<night_train::NightTrain>(call, args),
+        "bubbles" => arcade::serve::<bubbles::Bubbles>(call, args),
+        "timber" => arcade::serve::<timber::Timber>(call, args),
         #[cfg(feature = "promo")]
         "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),
         #[cfg(feature = "promo")]

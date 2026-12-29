@@ -1,6 +1,6 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run, Sky Crane, Fruit Jar and Night Train. A screen plays one live: `open` it, then `step` every frame (`null`, the
+ * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run, Sky Crane, Fruit Jar, Night Train, Bubble Shooter and Timber. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
@@ -977,3 +977,90 @@ export interface TrainState {
 /** The junctions across and down, a block's length and the cars' distance (thousandths of a cell). */
 export const TRAIN = { COLS: 4, ROWS: 5, BLOCK: 3_000, CAR: 820 }
 export const nightTrain = arcade<TrainPuzzle, TrainState, { points: number; home: number; best: number }>('night_train')
+
+export interface BubblesPuzzle {
+  seed: number
+  play_s: number
+  w: number
+  h: number
+  rows: number
+  misses: number
+  min_misses: number
+}
+export interface BubblesState {
+  /** The rows from the ceiling: each place's colour, or null. Row `i` is a short one, half a place in, when `i + turn` is odd. */
+  rows: (number | null)[][]
+  turn: number
+  /** The bubble on its way (thousandths of a unit). */
+  shot: { c: number; x: number; y: number; vx: number; vy: number } | null
+  now: number
+  next: number
+  /** Where it aims (units). */
+  aim: [number, number]
+  /** Shots that burst nothing since the last row, and how many bring the next. */
+  missed: number
+  allowed: number
+  points: number
+  burst: number
+  best: number
+  dealt: number
+  pushed: number
+  /** What the last shot took (units), and the play's ms; the play's ms of the last row pushed in (-1: none). */
+  gone: { x: number; y: number; c: number; fell: boolean }[]
+  gone_ms: number
+  push_ms: number
+}
+/** Bubbles in a full row, their width, the rows' distance and the shooter's place (units); the last row that is no loss. */
+export const BUBBLES = { COLS: 10, D: 100, ROW: 87, AT: [500, 1_340] as const, LAST: 13 }
+export const bubbles = arcade<BubblesPuzzle, BubblesState, { points: number; burst: number; best: number }>('bubbles')
+
+export interface TimberPuzzle {
+  seed: number
+  play_s: number
+  step_ms: number
+  faster_ms: number
+  min_step_ms: number
+}
+export interface TimberPiece {
+  k: number
+  turns: number
+  x: number
+  y: number
+}
+export interface TimberState {
+  /** Row by row from the top: the kind of piece a block came from, or null. */
+  board: (number | null)[]
+  piece: TimberPiece
+  next: number
+  /** Ticks since the last step down, of how many; and at rest. */
+  since: number
+  step: number
+  rest: number
+  dealt: number
+  rows: number
+  points: number
+  laid: number
+  /** The rows sawn away last, what was in them, and the play's ms (-1: none yet). */
+  sawn: number[]
+  sawn_board: (number | null)[]
+  sawn_ms: number
+  laid_ms: number
+  dropped: number
+}
+/** The field, and the pieces: their blocks as [column, row] about the first, which they turn about (a quarter: [-row, column]). */
+export const TIMBER = {
+  COLS: 8,
+  ROWS: 13,
+  PIECES: [
+    [[0, 0], [-1, 0], [1, 0]],
+    [[0, 0], [1, 0], [0, 1]],
+    [[0, 0], [1, 0], [0, 1], [1, 1]],
+    [[0, 0], [-1, 0], [1, 0], [0, 1]],
+    [[0, 0], [0, -1], [0, 1], [1, 1]],
+    [[0, 0], [0, -1], [0, 1], [-1, 1]],
+    [[0, 0], [-1, 0], [1, 0], [0, 1], [0, -1]],
+    [[0, 0], [1, 0], [-1, 0], [1, -1], [-1, -1]],
+    [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2]],
+  ] as [number, number][][],
+}
+export const timber = arcade<TimberPuzzle, TimberState, { points: number; rows: number; laid: number }>('timber')

@@ -15,6 +15,7 @@ import {
   type TimesUpPuzzle,
   type TimesUpState,
   brickBreaker,
+  bubbles,
   engineReady,
   fruitJar,
   jumpy,
@@ -34,6 +35,7 @@ import {
   snake,
   swordBalance,
   tiltLab,
+  timber,
   timesUp,
   towerStack,
   trampbox,
@@ -49,6 +51,8 @@ import {
  * - `steer`: the same in 2D, the piece's `x` and `y`; the value is `x + y * 10_000`.
  * - `point`: a tap at a place of the field; the value is `x + y * 10_000`.
  * - `drop`: a finger down holds the piece over its place (the value is `x`), and up lets it go there (`x + 10_000`).
+ * - `aim`: a finger down points (`-(x + y * 10_000) - 1`), and up shoots there (`x + y * 10_000`).
+ * - `nudge`: a tap turns the piece (0), a drag moves it a step at a time (1 left, 2 right), a flick down drops it (3).
  * - `slash`: a stroke through the field, a point every 40 ms and 8 px at least (`x + y * 10_000`), its first
  *   `-(x + y * 10_000) - 1`: a negative number starts a stroke.
  * - `hold`: a finger down anywhere is 1, up (or lost) is 0 (not a tap for haptics). Keys: Space or ArrowUp.
@@ -70,6 +74,8 @@ export type Touch =
   | 'steer'
   | 'point'
   | 'drop'
+  | 'aim'
+  | 'nudge'
   | 'slash'
   | 'hold'
   | 'steer-hold'
@@ -106,6 +112,8 @@ const GAMES = {
   sky_crane: { rules: skyCrane, touch: 'tap' },
   fruit_jar: { rules: fruitJar, touch: 'drop' },
   night_train: { rules: nightTrain, touch: 'swipe' },
+  bubbles: { rules: bubbles, touch: 'aim' },
+  timber: { rules: timber, touch: 'nudge' },
 } as const satisfies Record<string, { rules: unknown; touch: Touch }>
 
 export type ArcadeKey = keyof typeof GAMES
@@ -141,10 +149,16 @@ export const KEYS: Record<ArcadeKey, readonly string[]> = {
   sky_crane: [' ', 'Enter'],
   fruit_jar: [],
   night_train: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
+  bubbles: [],
+  timber: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
 }
 
 /** A swipe this long (CSS pixels) turns the snake. */
 const SWIPE = 10
+/** A piece moves a step for each so many CSS pixels of a drag; a flick down is this long, this quick (ms). */
+const NUDGE = 30
+const FLICK = 60
+const FLICK_MS = 260
 /** The paddle's or piece's place goes to the engine at most this often while dragging (the log's size). */
 const SEND_MS = 40
 /** An arrow key moves the paddle this many of the engine's steps. */
@@ -493,6 +507,25 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     const axis = (minus: string, plus: string) => (keysDown.includes(plus) ? 100 : 0) - (keysDown.includes(minus) ? 100 : 0)
     tiltTo(axis('ArrowLeft', 'ArrowRight'), axis('ArrowUp', 'ArrowDown'), true)
   }
+  /** A drag of a piece: whether it did something (then it is no tap), and since when this way down goes. */
+  let nudged = { at: 0, done: false }
+  const nudge = (e: PointerEvent) => {
+    const [dx, dy] = [e.clientX - from.x, e.clientY - from.y]
+    if (Math.abs(dx) >= NUDGE && Math.abs(dx) > Math.abs(dy)) {
+      // one step for each so far, and on from there
+      for (let far = Math.abs(dx); far >= NUDGE; far -= NUDGE) input(dx < 0 ? 1 : 2, false)
+      from = { x: e.clientX, y: e.clientY }
+      nudged = { at: performance.now(), done: true }
+    } else if (dy >= FLICK) {
+      if (performance.now() - nudged.at <= FLICK_MS) {
+        input(3, true)
+        // the next piece is another finger's
+        held = false
+      }
+      from = { x: e.clientX, y: e.clientY }
+      nudged = { at: performance.now(), done: true }
+    } else if (Math.hypot(dx, dy) > SWIPE) nudged.done = true
+  }
   const down = (e: PointerEvent) => {
     e.preventDefault()
     if (holding && held) return
@@ -517,6 +550,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }
     if (touch === 'point') input(placeOf(e.clientX, e.clientY), true)
     if (touch === 'drop') send(placeOf(e.clientX, e.clientY) % PLACE, true)
+    if (touch === 'aim') send(-placeOf(e.clientX, e.clientY) - 1, true)
+    nudged = { at: performance.now(), done: false }
     if (touch === 'slash') {
       const place = placeOf(e.clientX, e.clientY)
       input(-place - 1, false)
@@ -535,6 +570,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     if (touch === 'drag') return paddleTo(grab.paddle + (e.clientX - grab.x) / scale(), false)
     if (touch === 'slide' || touch === 'steer') return follow(false)
     if (touch === 'drop') return send(placeOf(e.clientX, e.clientY) % PLACE, false)
+    if (touch === 'aim') return send(-placeOf(e.clientX, e.clientY) - 1, false)
+    if (touch === 'nudge') return nudge(e)
     if (touch === 'slash') {
       const far = Math.hypot(e.clientX - stroke.x, e.clientY - stroke.y) >= SLASH_PX
       if (far && performance.now() - stroke.at >= SLASH_MS) strokeTo(placeOf(e.clientX, e.clientY))
@@ -562,6 +599,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     if (touch === 'slide' || touch === 'steer') follow(true)
     // a finger the phone took away (a call, the notifications) lets nothing go
     if (touch === 'drop' && e.type === 'pointerup') input((placeOf(e.clientX, e.clientY) % PLACE) + PLACE, true)
+    if (touch === 'aim' && e.type === 'pointerup') input(placeOf(e.clientX, e.clientY), true)
+    if (touch === 'nudge' && e.type === 'pointerup' && !nudged.done) input(0, true)
     if (touch === 'slash') {
       const place = placeOf(finger.x, finger.y)
       if (place !== stroke.place) strokeTo(place)
@@ -637,6 +676,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       }
       if (touch === 'tap') return input(0, true)
       if (touch === 'swipe') return input(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(key), true)
+      if (touch === 'nudge') return input([0, 2, 3, 1][['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(key)]!, true)
       if (touch === 'side') return input(key === 'ArrowLeft' ? 0 : 1, true)
       if (touch === 'slide' || touch === 'steer') {
         // a step of the field's 1/20 along the arrow

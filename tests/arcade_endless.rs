@@ -1,5 +1,5 @@
 //! Marble Run, Sky Crane, Fruit Jar and Night Train (src/marble_run.rs, src/sky_crane.rs, src/fruit_jar.rs,
-//! src/night_train.rs): played until they are lost, with no levels.
+//! src/night_train.rs), Bubble Shooter and Timber (src/bubbles.rs, src/timber.rs): played until they are lost, with no levels.
 #![cfg(feature = "arcade")]
 
 use game_engine::call;
@@ -132,8 +132,8 @@ fn three_floors_lost_end_the_tower_and_five_perfect_give_one_back() {
 }
 
 #[test]
-fn the_jar_and_the_train_replay_to_their_own_end() {
-    for game in ["fruit_jar", "night_train"] {
+fn the_newer_ones_replay_to_their_own_end() {
+    for game in ["fruit_jar", "night_train", "bubbles", "timber"] {
         for seed in 1..7 {
             let puzzle = make(game, seed, json!({"play_s": 600}));
             let start = std::time::Instant::now();
@@ -220,5 +220,54 @@ fn a_train_left_alone_stays_on_its_rails() {
         }
         assert_eq!((state["ended"].clone(), state["game"]["lives"].clone()), (json!("lives"), json!(0)));
         println!("random train {seed}: {} s, {} points", ms / 1_000, state["game"]["points"]);
+    }
+}
+
+/// Shot anywhere, the bubbles stay on their places, none hang from nothing, and the line is reached in the end.
+#[test]
+fn bubbles_never_hang_from_nothing() {
+    for seed in 1..8 {
+        let puzzle = make("bubbles", seed, json!({}));
+        let mut state = ok("bubbles.start", json!({"puzzle": puzzle}));
+        let mut ms = 1_010;
+        let mut shots = 0;
+        while state["ended"] == Value::Null {
+            state = on("bubbles", &puzzle, &state, json!((shots * 379 + seed as i64 * 53) % 1_000 + (200 + shots * 97 % 900) * 10_000), ms);
+            shots += 1;
+            ms += 1_500;
+            state = on("bubbles", &puzzle, &state, json!(null), ms);
+            assert!(state["game"]["shot"].is_null(), "seed {seed}: a shot never lands");
+            assert!(shots < 2_000, "seed {seed}: it never ends");
+            let rows = state["game"]["rows"].as_array().unwrap();
+            for r in 1..rows.len() {
+                let short = (r as u64 + state["game"]["turn"].as_u64().unwrap()) % 2 == 1;
+                let row = rows[r].as_array().unwrap();
+                assert_eq!(row.len(), if short { 9 } else { 10 });
+                // each touches another somewhere
+                for c in 0..row.len() {
+                    let at = |r: usize, c: i64| c >= 0 && rows.get(r).and_then(|v| v.get(c as usize)).is_some_and(|v| !v.is_null());
+                    let lean = if short { 0 } else { -1 };
+                    let c = c as i64;
+                    assert!(!at(r, c) || at(r, c - 1) || at(r, c + 1) || at(r - 1, c + lean) || at(r - 1, c + lean + 1) || at(r + 1, c + lean) || at(r + 1, c + lean + 1), "seed {seed}: a bubble hangs alone");
+                }
+            }
+        }
+        assert_eq!(state["ended"], "line");
+        println!("bubbles {seed} shot anywhere: {shots} shots, {} points", state["game"]["points"]);
+    }
+}
+
+#[test]
+fn timber_left_alone_fills_up() {
+    for seed in 1..6 {
+        let puzzle = make("timber", seed, json!({}));
+        let start = ok("timber.start", json!({"puzzle": puzzle}));
+        let run = on("timber", &puzzle, &start, json!(null), 900_000);
+        assert_eq!(run["ended"], "full");
+        println!("timber {seed} left alone: {} pieces in {} s", run["game"]["laid"], run["tick"].as_i64().unwrap() / 200);
+        // a full row never stays
+        for row in run["game"]["board"].as_array().unwrap().chunks(8) {
+            assert!(row.iter().any(Value::is_null));
+        }
     }
 }
