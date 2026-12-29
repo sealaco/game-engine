@@ -1305,6 +1305,81 @@ export const fourColours = {
   check: (edges: [number, number][], paint: number[]) => call<{ clash: [number, number][]; full: boolean; solved: boolean }>('four_colours.check', { edges, paint }),
 }
 
+/** A level of Lighthouses: a coast of `w` × `h` cells (row by row, as cell numbers), each lighthouse's beam turned to one of eight directions. */
+export interface LighthousesLevel {
+  w: number
+  h: number
+  /** The cells with a rock: a beam stops there. */
+  rocks: number[]
+  /** Where the lighthouses stand (a beam stops at another one too). */
+  towers: number[]
+  /** Ships, to be lit, and houses, to be left dark. */
+  ships: number[]
+  houses: number[]
+  /** Each lighthouse's direction in the answer and at the start: 0 up, then clockwise, 7 up and to the left. */
+  solution: number[]
+  start: number[]
+  /** The dearest rule logic needs to finish it: 0 a house or a ship only one lighthouse reaches, 1 a direction that leaves a ship dark. */
+  grade: number
+  par_s: number
+}
+
+/** What a position of Lighthouses shows: each beam's lit cells (nearest first), what is lit, and whether it is solved. */
+export interface LighthousesCheck {
+  beams: number[][]
+  ships_lit: boolean[]
+  houses_lit: boolean[]
+  solved: boolean
+}
+
+export const lighthouses = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<LighthousesLevel>('lighthouses.level', { level }),
+  /** `dirs`: each lighthouse's direction. */
+  check: (level: LighthousesLevel, dirs: number[]) => call<LighthousesCheck>('lighthouses.check', { ...level, dirs }),
+  /** The next lighthouse to point right (as logic settles them, not yet so in `dirs`), the direction, and the ships and houses (cells) that decide it. */
+  hint: (level: LighthousesLevel, dirs: number[]) => call<{ tower: number; dir: number; cells: number[] } | null>('lighthouses.hint', { ...level, dirs }),
+}
+
+/** A thing put in a Suitcase: which (an index into `things`), how many quarter turns (0 or 1), its left column and the row of its top where it came to rest. */
+export interface SuitcasePut {
+  thing: number
+  turn: number
+  x: number
+  y: number
+}
+
+/**
+ * A level of Suitcase: an upright case `w` × `h` squares seen from the front, and the `things` to pack (a kind each, 0 to 9: compass,
+ * books, camera, binoculars, vase, boots, hat, duck, radio, teapot). Things are dropped in at a column and fall until they rest;
+ * nothing may rest on a fragile one (compass, camera, vase, teapot); they must all be inside. Any packing that keeps the rules wins:
+ * `solution` is one, in an order it can be dropped in.
+ */
+export interface SuitcaseLevel {
+  w: number
+  h: number
+  things: number[]
+  solution: SuitcasePut[]
+  par_s: number
+}
+
+export type SuitcaseRefusal = 'placed' | 'turn' | 'beside' | 'lid' | 'fragile'
+
+type SuitcaseGame = Pick<SuitcaseLevel, 'w' | 'h' | 'things'>
+
+export const suitcase = {
+  /** The ten kinds: the squares each covers (x across, y down) upright and turned a quarter (the same if it doesn't turn), whether nothing may rest on it, and whether it turns. */
+  kinds: () => call<{ cells: [number, number][][]; fragile: boolean; turns: boolean }[]>('suitcase.kinds', {}),
+  /** Level 1 to 100. */
+  level: (level: number) => call<SuitcaseLevel>('suitcase.level', { level }),
+  /** Where `thing` (turned `turn` quarters) dropped at column `x` comes to rest, or why not. */
+  drop: (b: SuitcaseGame, puts: SuitcasePut[], thing: number, turn: number, x: number) => call<{ y: number } | { refused: SuitcaseRefusal }>('suitcase.drop', { w: b.w, h: b.h, things: b.things, puts, thing, turn, x }),
+  /** `solved`: all inside; `free`: for each put, nothing rests on it (it may come out). `puts` are in the order they were dropped. */
+  check: (b: SuitcaseGame, puts: SuitcasePut[]) => call<{ valid: boolean; solved: boolean; free: boolean[] }>('suitcase.check', { w: b.w, h: b.h, things: b.things, puts }),
+  /** The next thing of a packing that still works from here with the squares resting on it, or, when none works, a thing to take out. */
+  hint: (b: SuitcaseGame, puts: SuitcasePut[]) => call<{ put: SuitcasePut | null; carries: [number, number][]; take: number | null }>('suitcase.hint', { w: b.w, h: b.h, things: b.things, puts }),
+}
+
 /**
  * A level of City Cables: a city of `w` × `h` squares seen from above, `cells` row by row. Lay cable between neighbouring
  * squares (what each costs depends on the ground under it) and light every house for no more than `budget`.
@@ -1332,6 +1407,44 @@ export const cityCables = {
   /** What the cables laid cost, which squares are cabled to a station, which houses are lit, which stations carry too many, and whether solved. */
   check: (b: Pick<CityCablesLevel, 'w' | 'h' | 'cells' | 'caps' | 'budget'>, cables: [number, number][]) =>
     call<{ cost: number; powered: boolean[]; lit: boolean[]; over: boolean[]; solved: boolean }>('city_cables.check', { w: b.w, h: b.h, cells: b.cells, caps: b.caps, budget: b.budget, cables }),
+}
+
+/**
+ * A level of Garden Water: a hillside of `cols` × `rows` terraces seen from above, `heights` row by row (0 to 8; the spring's is
+ * 8). Dig at most `budget` squares: from the spring, and from each dug square, the water runs into every dug square or plant
+ * beside it that is lower, sharing its drops equally (level ground doesn't flow); a drop that can't be shared stays as a puddle.
+ * Each plant needs exactly its drops. There is one way.
+ */
+export interface GardenWaterLevel {
+  cols: number
+  rows: number
+  heights: number[]
+  spring: number
+  /** The drops the spring gives. */
+  drops: number
+  /** The squares of the plants, and the drops each needs. */
+  plants: number[]
+  need: number[]
+  budget: number
+  /** The squares to dig. */
+  solution: number[]
+  par_s: number
+}
+
+/** One step of help: a dug square in the way (`lift`: fill it in), else a square to dig, and the plant (its place in `plants`) its water goes on to feed. */
+export interface GardenWaterHint {
+  cell: number
+  lift: boolean
+  plant: number
+}
+
+export const gardenWater = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<GardenWaterLevel>('garden_water.level', { level }),
+  /** The drops reaching each square, the puddle left in each, the drops each plant gets, and whether solved; `dug`: the squares dug. */
+  check: (b: GardenWaterLevel, dug: number[]) => call<{ water: number[]; puddle: number[]; got: number[]; dug: number; solved: boolean }>('garden_water.check', { ...b, dug }),
+  /** The next step toward the one way (null once solved). */
+  hint: (b: GardenWaterLevel, dug: number[]) => call<GardenWaterHint | null>('garden_water.hint', { ...b, dug }),
 }
 
 /**
@@ -1372,6 +1485,70 @@ export const animalRooms = {
   /** The rooms that break a clue with `put[room][kind]` animals in them, and whether every animal is housed rightly. */
   check: (b: AnimalRoomsLevel, put: number[][]) =>
     call<{ bad: boolean[]; solved: boolean }>('animal_rooms.check', { cols: b.cols, rows: b.rows, room: b.room, caps: b.caps, feats: b.feats, counts: b.counts, need: b.need, apart: b.apart, far: b.far, fixed: b.fixed, next: b.next, put }),
+}
+
+/**
+ * A level of Harbour: boats on a grid of water, stone and currents. A swipe sends a boat gliding until something stops it
+ * (stone, the edge, another boat); a current it glides over turns it along the flow. Each boat has its own dock.
+ * Cells are numbered row by row; directions are 0 up, 1 right, 2 down, 3 left.
+ */
+export interface HarbourLevel {
+  cols: number
+  rows: number
+  /** Each cell: 0 water, 1 stone (quay or rock). */
+  cells: number[]
+  /** Each cell's current: a direction, or -1 for none. */
+  flow: number[]
+  /** Where each boat starts, and its dock. */
+  boats: number[]
+  docks: number[]
+  /** The fewest swipes that bring every boat to its dock (proven by a search). */
+  best: number
+}
+
+export const harbour = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<HarbourLevel>('harbour.level', { level }),
+  /** Boat `boat` of `boats` swiped towards `dir`: the cells it passes (first and last included), all the boats' places after it, and whether each is in its dock. Null when it can't move that way. */
+  swipe: (b: HarbourLevel, boats: number[], boat: number, dir: number) =>
+    call<{ path: number[]; boats: number[]; solved: boolean } | null>('harbour.swipe', { cols: b.cols, rows: b.rows, cells: b.cells, flow: b.flow, docks: b.docks, boats, boat, dir }),
+  /** The next swipe of a shortest way to the docks, with the cell the boat comes to rest in; null when the boats are home or no way is left from here (undo). */
+  hint: (b: HarbourLevel, boats: number[]) => call<{ boat: number; dir: number; rests: number } | null>('harbour.hint', { cols: b.cols, rows: b.rows, cells: b.cells, flow: b.flow, docks: b.docks, boats }),
+  /** 3 stars at the fewest swipes, 2 within half as many again, else 1. */
+  stars: (best: number, moves: number) => call<Stars>('harbour.stars', { best, moves }),
+}
+
+/**
+ * A level of Colour Light: a bed of `w` × `h` squares (`y * w + x`) with lamps. A lamp shines along its row or column until a
+ * wall or another lamp stops it; give each lamp a colour so that every flower gets exactly the mix it needs. Lights mix as
+ * a set of the primaries: red 1, blue 2, yellow 4 (purple 3, orange 5, green 6). One solution.
+ */
+export interface ColourLightLevel {
+  w: number
+  h: number
+  /** Squares that are walls. */
+  walls: number[]
+  /** Each lamp's [x, y, dx, dy]: in the margin (x or y is -1, or the bed's size) or on a square of the bed, shining toward (dx, dy). */
+  lamps: [number, number, number, number][]
+  /** The squares each lamp lights, nearest first. */
+  beams: number[][]
+  /** Each flower's [square, the mix it needs]. */
+  flowers: [number, number][]
+  /** Lamps may stay dark (colour 0); else every lamp needs a colour 1 to 3 (red, blue, yellow). */
+  off: boolean
+  solution: number[]
+  par_s: number
+}
+
+const colourLightArgs = (b: ColourLightLevel) => ({ w: b.w, h: b.h, walls: b.walls, lamps: b.lamps, flowers: b.flowers, off: b.off })
+
+export const colourLight = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<ColourLightLevel>('colour_light.level', { level }),
+  /** What each square gets, whether each flower is open, and whether solved; `colours`: each lamp's, 0 (dark) to 3. */
+  check: (b: ColourLightLevel, colours: number[]) => call<{ mix: number[]; open: boolean[]; solved: boolean }>('colour_light.check', { ...colourLightArgs(b), colours }),
+  /** A lamp to set rightly, and the flower whose light settles it (when logic does); null when every lamp is right. */
+  hint: (b: ColourLightLevel, colours: number[]) => call<{ lamp: number; colour: number; flower: number | null } | null>('colour_light.hint', { ...colourLightArgs(b), solution: b.solution, colours }),
 }
 
 /**

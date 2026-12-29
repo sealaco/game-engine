@@ -220,6 +220,16 @@ pub mod untangle;
 pub mod city_cables;
 #[cfg(feature = "mossgrid")]
 pub mod animal_rooms;
+#[cfg(feature = "mossgrid")]
+pub mod suitcase;
+#[cfg(feature = "mossgrid")]
+pub mod garden_water;
+#[cfg(feature = "mossgrid")]
+pub mod lighthouses;
+#[cfg(feature = "mossgrid")]
+pub mod colour_light;
+#[cfg(feature = "mossgrid")]
+pub mod harbour;
 #[cfg(feature = "promo")]
 pub mod waffle;
 pub mod waterworks;

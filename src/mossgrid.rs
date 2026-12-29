@@ -24,8 +24,52 @@ fn cables_arg(args: &Value) -> Result<city_cables::Puzzle, String> {
     Ok(city_cables::Puzzle { w, h, cells, caps, budget: arg(args, "budget")?, best: 0, solution: vec![] })
 }
 
+fn water_json(p: garden_water::Puzzle, par_s: u32) -> Value {
+    json!({"cols": p.cols, "rows": p.rows, "heights": p.heights, "spring": p.spring, "drops": p.drops, "plants": p.plants, "need": p.need, "budget": p.budget, "solution": p.solution, "par_s": par_s})
+}
+
+/// A Garden Water level back from the request.
+fn water_arg(args: &Value) -> Result<garden_water::Puzzle, String> {
+    let p = garden_water::Puzzle {
+        cols: arg(args, "cols")?,
+        rows: arg(args, "rows")?,
+        heights: arg(args, "heights")?,
+        spring: arg(args, "spring")?,
+        drops: arg(args, "drops")?,
+        plants: arg(args, "plants")?,
+        need: arg(args, "need")?,
+        budget: arg(args, "budget")?,
+        solution: arg(args, "solution")?,
+        fallback: false,
+    };
+    let cells = p.cols * p.rows;
+    if cells == 0 || cells > 64 || p.heights.len() != cells || p.heights.iter().any(|&h| h > garden_water::SPRING_HEIGHT) || p.spring >= cells || p.need.len() != p.plants.len() || p.plants.iter().chain(&p.solution).any(|&c| c >= cells) {
+        return Err("a hill of at most 64 squares with a height 0 to 8 for each, a spring, and a need for each plant".into());
+    }
+    Ok(p)
+}
+
 fn rooms_json(p: animal_rooms::Puzzle, par_s: u32) -> Value {
     json!({"cols": p.cols, "rows": p.rows, "room": p.room, "caps": p.caps, "feats": p.feats, "counts": p.counts, "need": p.need, "apart": p.apart, "far": p.far, "fixed": p.fixed, "next": p.next, "solution": p.solution, "par_s": par_s})
+}
+
+fn harbour_json(p: harbour::Puzzle) -> Value {
+    json!({"cols": p.cols, "rows": p.rows, "cells": p.cells, "flow": p.flow, "boats": p.boats, "docks": p.docks, "best": p.best})
+}
+
+/// A Harbour level back from the request (what a screen holds of one), and the boats' positions it asks about.
+fn harbour_arg(args: &Value) -> Result<(harbour::Puzzle, Vec<usize>), String> {
+    let p = harbour::Puzzle { cols: arg(args, "cols")?, rows: arg(args, "rows")?, cells: arg(args, "cells")?, flow: arg(args, "flow")?, boats: vec![], docks: arg(args, "docks")?, best: 0 };
+    let n = p.cols.checked_mul(p.rows).unwrap_or(0);
+    let boats: Vec<usize> = arg(args, "boats")?;
+    let distinct = |l: &[usize]| l.iter().all(|&c| c < n) && l.iter().enumerate().all(|(i, c)| !l[..i].contains(c));
+    if n == 0 || n > harbour::MAX_CELLS || p.cells.len() != n || p.cells.iter().any(|&c| c > harbour::STONE) || p.flow.len() != n || p.flow.iter().any(|&f| !(harbour::STILL..4).contains(&f)) {
+        return Err("a grid of at most 64 cells, and for each cell its `cells` kind 0 or 1 and its `flow` -1 to 3".into());
+    }
+    if !(1..=4).contains(&boats.len()) || p.docks.len() != boats.len() || !distinct(&boats) || !distinct(&p.docks) || boats.iter().chain(&p.docks).any(|&c| p.cells[c] != harbour::WATER) {
+        return Err("1 to 4 `boats` and as many `docks`, each on its own water cell".into());
+    }
+    Ok((p, boats))
 }
 
 /// An Animal Rooms level back from the request.
@@ -56,8 +100,87 @@ fn rooms_arg(args: &Value) -> Result<animal_rooms::Puzzle, String> {
     Ok(p)
 }
 
+fn suitcase_json(p: suitcase::Puzzle, par_s: u32) -> Value {
+    json!({"w": p.w, "h": p.h, "things": p.things, "solution": p.solution, "par_s": par_s})
+}
+
+/// A Suitcase level back from the request (its size and things), and the things put in so far.
+fn suitcase_arg(args: &Value) -> Result<(suitcase::Puzzle, Vec<suitcase::Put>), String> {
+    let p = suitcase::Puzzle { w: arg(args, "w")?, h: arg(args, "h")?, things: arg(args, "things")?, solution: vec![] };
+    if !(1..=8).contains(&p.w) || !(1..=8).contains(&p.h) || p.things.len() > 16 || p.things.iter().any(|&k| k >= suitcase::KINDS.len()) {
+        return Err("a case 1 to 8 squares each way, and at most 16 things of the 10 kinds".into());
+    }
+    Ok((p, arg(args, "puts")?))
+}
+
 fn four_json(p: four_colours::Puzzle, par_s: u32) -> Value {
     json!({"n": p.n, "rows": four_colours::rows(&p), "edges": p.edges, "fixed": p.fixed, "solution": p.solution, "grade": p.grade, "par_s": par_s})
+}
+
+fn light_json(p: colour_light::Puzzle, par_s: u32) -> Value {
+    let lamps: Vec<[i32; 4]> = p.lamps.iter().map(|l| [l.x, l.y, l.dx, l.dy]).collect();
+    json!({"w": p.w, "h": p.h, "walls": p.walls, "lamps": lamps, "beams": colour_light::beams(&p), "flowers": p.flowers, "off": p.off, "solution": p.solution, "par_s": par_s})
+}
+
+/// A Colour Light level back from the request (what a screen holds of one); `solution` is read only for a hint.
+fn light_arg(args: &Value, with_solution: bool) -> Result<colour_light::Puzzle, String> {
+    let (w, h): (usize, usize) = (arg(args, "w")?, arg(args, "h")?);
+    let lamps: Vec<[i32; 4]> = arg(args, "lamps")?;
+    let p = colour_light::Puzzle {
+        w,
+        h,
+        walls: arg(args, "walls")?,
+        lamps: lamps.iter().map(|&[x, y, dx, dy]| colour_light::Lamp { x, y, dx, dy }).collect(),
+        flowers: arg(args, "flowers")?,
+        off: arg(args, "off")?,
+        solution: if with_solution { arg(args, "solution")? } else { vec![] },
+    };
+    let cells = w * h;
+    let on_bed = |l: &colour_light::Lamp| (0..w as i32).contains(&l.x) && (0..h as i32).contains(&l.y);
+    let margin = |l: &colour_light::Lamp| (-1..=w as i32).contains(&l.x) && (-1..=h as i32).contains(&l.y);
+    if !(1..=20).contains(&w) || !(1..=20).contains(&h) || p.walls.iter().any(|&c| c >= cells) || p.flowers.iter().any(|&(c, need)| c >= cells || !(1..7).contains(&need)) {
+        return Err("a bed of w × h squares, walls and flowers on it, and a mix 1 to 6 for each flower".into());
+    }
+    if p.lamps.iter().any(|l| !(on_bed(l) || margin(l)) || l.dx.abs() + l.dy.abs() != 1) || (with_solution && (p.solution.len() != p.lamps.len() || p.solution.iter().any(|&c| c >= colour_light::COLOURS as u8))) {
+        return Err("lamps on the bed or in its margin, each facing along a row or column".into());
+    }
+    Ok(p)
+}
+
+/// A Colour Light player's colours: one 0 to 3 for each lamp.
+fn light_colours(args: &Value, lamps: usize) -> Result<Vec<u8>, String> {
+    let colours: Vec<u8> = arg(args, "colours")?;
+    if colours.len() != lamps || colours.iter().any(|&c| c >= colour_light::COLOURS as u8) {
+        return Err("`colours` is a number 0 to 3 for each lamp".into());
+    }
+    Ok(colours)
+}
+
+fn lighthouses_json(p: lighthouses::Puzzle, par_s: u32) -> Value {
+    json!({"w": p.w, "h": p.h, "rocks": p.rocks, "towers": p.towers, "ships": p.ships, "houses": p.houses, "solution": p.solution, "start": p.start, "grade": p.grade, "par_s": par_s})
+}
+
+/// A Lighthouses level back from the request, with the lighthouses' directions: all that a check or a hint needs.
+fn lighthouses_arg(args: &Value) -> Result<(lighthouses::Puzzle, Vec<u8>), String> {
+    let p = lighthouses::Puzzle {
+        w: arg(args, "w")?,
+        h: arg(args, "h")?,
+        rocks: arg(args, "rocks")?,
+        towers: arg(args, "towers")?,
+        ships: arg(args, "ships")?,
+        houses: arg(args, "houses")?,
+        solution: vec![],
+        start: vec![],
+        grade: 0,
+    };
+    let dirs: Vec<u8> = arg(args, "dirs")?;
+    if !(1..=20).contains(&p.w) || !(1..=20).contains(&p.h) || p.ships.len() > 32 || p.houses.len() > 32 || dirs.len() != p.towers.len() || dirs.iter().any(|&d| d > 7) {
+        return Err("a board up to 20 × 20, up to 32 ships and 32 houses, and a direction 0 to 7 for each lighthouse".into());
+    }
+    if [&p.rocks, &p.towers, &p.ships, &p.houses].into_iter().flatten().any(|&c| c >= p.w * p.h) {
+        return Err("rocks, lighthouses, ships and houses are cells of the board".into());
+    }
+    Ok((p, dirs))
 }
 
 fn nut_json((bolts, capacity, par): (nut_sort::Bolts, usize, usize)) -> Value {
@@ -867,6 +990,46 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             let (p, par_s) = animal_rooms::daily(arg(args, "day")?, like_arg(args)?);
             rooms_json(p, par_s)
         }
+        "garden_water.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = garden_water::level(level);
+            water_json(p, par_s)
+        }
+        "garden_water.check" => json!(garden_water::check(&water_arg(args)?, &arg::<Vec<usize>>(args, "dug")?)),
+        "garden_water.hint" => json!(garden_water::hint(&water_arg(args)?, &arg::<Vec<usize>>(args, "dug")?)),
+        "suitcase.kinds" => json!(suitcase::KINDS.iter().enumerate().map(|(i, k)| json!({"cells": [suitcase::shape(i, 0), suitcase::shape(i, 1)], "fragile": k.fragile, "turns": k.turns})).collect::<Vec<_>>()),
+        "suitcase.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = suitcase::level(level);
+            suitcase_json(p, par_s)
+        }
+        "suitcase.drop" => {
+            let (p, puts) = suitcase_arg(args)?;
+            if !suitcase::check(&p, &puts).valid {
+                return Err("`puts` is a game that could be played".into());
+            }
+            match suitcase::drop(&p, &puts, arg(args, "thing")?, arg(args, "turn")?, arg(args, "x")?) {
+                Ok(y) => json!({"y": y}),
+                Err(why) => json!({"refused": why}),
+            }
+        }
+        "suitcase.check" => {
+            let (p, puts) = suitcase_arg(args)?;
+            json!(suitcase::check(&p, &puts))
+        }
+        "suitcase.hint" => {
+            let (p, puts) = suitcase_arg(args)?;
+            if !suitcase::check(&p, &puts).valid {
+                return Err("`puts` is a game that could be played".into());
+            }
+            json!(suitcase::hint(&p, &puts))
+        }
         "animal_rooms.check" => {
             let p = rooms_arg(args)?;
             let put: Vec<Vec<usize>> = arg(args, "put")?;
@@ -874,6 +1037,64 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
                 return Err("`put` is a list of numbers for each kind, for each room".into());
             }
             json!(animal_rooms::check(&p, &put))
+        }
+        "harbour.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            harbour_json(harbour::level(level))
+        }
+        "harbour.swipe" => {
+            let (p, boats) = harbour_arg(args)?;
+            let (boat, dir): (usize, usize) = (arg(args, "boat")?, arg(args, "dir")?);
+            if boat >= boats.len() || dir > 3 {
+                return Err("`boat` is one of the boats and `dir` 0 to 3".into());
+            }
+            match harbour::swipe(&p, &boats, boat, dir) {
+                Some(m) => json!({"path": m.path, "boats": m.boats, "solved": m.solved}),
+                None => Value::Null,
+            }
+        }
+        "harbour.hint" => {
+            let (p, boats) = harbour_arg(args)?;
+            json!(harbour::hint(&p, &boats).map(|(boat, dir, rests)| json!({"boat": boat, "dir": dir, "rests": rests})))
+        }
+        "harbour.stars" => json!(tube_sort::stars(arg(args, "best")?, arg(args, "moves")?)),
+        "colour_light.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = colour_light::level(level);
+            light_json(p, par_s)
+        }
+        "colour_light.check" => {
+            let p = light_arg(args, false)?;
+            let c = colour_light::check(&p, &light_colours(args, p.lamps.len())?);
+            json!({"mix": c.mix, "open": c.open, "solved": c.solved})
+        }
+        "colour_light.hint" => {
+            let p = light_arg(args, true)?;
+            let colours = light_colours(args, p.lamps.len())?;
+            json!(colour_light::hint(&p, &colours).map(|h| json!({"lamp": h.lamp, "colour": h.colour, "flower": h.flower})))
+        }
+        "lighthouses.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = lighthouses::level(level);
+            lighthouses_json(p, par_s)
+        }
+        "lighthouses.check" => {
+            let (p, dirs) = lighthouses_arg(args)?;
+            let c = lighthouses::check(p.w, p.h, &p.rocks, &p.towers, &p.ships, &p.houses, &dirs);
+            json!({"beams": c.beams, "ships_lit": c.ships_lit, "houses_lit": c.houses_lit, "solved": c.solved})
+        }
+        "lighthouses.hint" => {
+            let (p, dirs) = lighthouses_arg(args)?;
+            json!(lighthouses::hint(&p, &dirs).map(|f| json!({"tower": f.tower, "dir": f.dir, "cells": f.cells})))
         }
         "reversi.start" => json!(reversi::start()),
         "reversi.view" => json!(reversi::view(&arg(args, "state")?)?),
