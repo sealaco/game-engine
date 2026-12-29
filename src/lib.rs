@@ -51,7 +51,11 @@ pub mod flip_arrows;
 #[cfg(feature = "arcade")]
 pub mod fruit_jar;
 #[cfg(feature = "mossgrid")]
+pub mod four_colours;
+#[cfg(feature = "mossgrid")]
 pub mod galaxies;
+#[cfg(feature = "arcade")]
+pub mod garden_golf;
 #[cfg(feature = "mossgrid")]
 pub mod futoshiki;
 pub mod game;
@@ -141,6 +145,8 @@ pub mod pearls;
 pub mod one_to_25;
 #[cfg(feature = "arcade")]
 pub mod piano;
+#[cfg(feature = "arcade")]
+pub mod pinball;
 #[cfg(feature = "promo")]
 pub mod pin_it;
 pub mod pipe_pairs;
@@ -208,6 +214,10 @@ pub mod two_truths;
 pub mod unjam;
 #[cfg(feature = "mossgrid")]
 pub mod untangle;
+#[cfg(feature = "mossgrid")]
+pub mod city_cables;
+#[cfg(feature = "mossgrid")]
+pub mod animal_rooms;
 #[cfg(feature = "promo")]
 pub mod waffle;
 pub mod waterworks;
@@ -378,6 +388,9 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "night_train" => arcade::serve::<night_train::NightTrain>(call, args),
         "bubbles" => arcade::serve::<bubbles::Bubbles>(call, args),
         "timber" => arcade::serve::<timber::Timber>(call, args),
+        #[cfg(feature = "arcade")]
+        "garden_golf" => arcade::serve::<garden_golf::GardenGolf>(call, args),
+        "pinball" => arcade::serve::<pinball::Pinball>(call, args),
         #[cfg(feature = "promo")]
         "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),
         #[cfg(feature = "promo")]

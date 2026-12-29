@@ -18,6 +18,7 @@ import {
   bubbles,
   engineReady,
   fruitJar,
+  gardenGolf,
   jumpy,
   keepUp,
   knifeThrow,
@@ -27,6 +28,7 @@ import {
   nightTrain,
   ninjaChop,
   piano,
+  pinball,
   rampRoll,
   rhythm,
   ropeJump,
@@ -58,6 +60,8 @@ import {
  * - `hold`: a finger down anywhere is 1, up (or lost) is 0 (not a tap for haptics). Keys: Space or ArrowUp.
  * - `steer-hold`: a finger down on the canvas's left half is 1, on its right half 2, up is 0; moving across the middle
  *   switches. Keys: ArrowLeft (1) and ArrowRight (2).
+ * - `flip`: each finger holds the half of the canvas it is on, as many fingers as there are: the value is the halves held
+ *   (1 left, 2 right, 3 both, 0 none). Keys: ArrowLeft (1), ArrowRight (2), Space (both).
  * - `tilt`: the tilt `tx`, `ty` (-100 to 100 each, x to the right, y down the screen) as `(tx + 100) + (ty + 100) * 1000`
  *   (100100 is level), at most every 50 ms and when it changed by 2 or more, and level when a drag ends. From the
  *   phone's motion sensor, else a drag (a quarter of the canvas's width is full tilt): `onTilt` says which. Keys: the
@@ -79,6 +83,7 @@ export type Touch =
   | 'slash'
   | 'hold'
   | 'steer-hold'
+  | 'flip'
   | 'tilt'
 
 /** A field of `w` × `h` units fitted whole into a canvas, centred: its scale (pixels a unit) and its top left corner. */
@@ -114,6 +119,8 @@ const GAMES = {
   night_train: { rules: nightTrain, touch: 'swipe' },
   bubbles: { rules: bubbles, touch: 'aim' },
   timber: { rules: timber, touch: 'nudge' },
+  garden_golf: { rules: gardenGolf, touch: 'aim' },
+  pinball: { rules: pinball, touch: 'flip' },
 } as const satisfies Record<string, { rules: unknown; touch: Touch }>
 
 export type ArcadeKey = keyof typeof GAMES
@@ -151,6 +158,8 @@ export const KEYS: Record<ArcadeKey, readonly string[]> = {
   night_train: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
   bubbles: [],
   timber: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
+  garden_golf: [],
+  pinball: ['ArrowLeft', 'ArrowRight', ' '],
 }
 
 /** A swipe this long (CSS pixels) turns the snake. */
@@ -337,7 +346,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   // The touches that hold (`hold`, `steer-hold`, `tilt`) keep what the finger (or key, or phone) wants and what the engine
   // was last given: it is given the change at once, but not in "get ready" (the engine takes no input then): it goes in
   // with the first frame after.
-  const holding = touch === 'hold' || touch === 'steer-hold' || touch === 'tilt'
+  const holding = touch === 'hold' || touch === 'steer-hold' || touch === 'flip' || touch === 'tilt'
   const REST = touch === 'tilt' ? LEVEL : 0
   let given = REST
   let wanted = REST
@@ -496,8 +505,18 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       })
   }
   const keysDown: string[] = []
+  // `flip`: the side each finger on the canvas holds, and what the keys hold: the halves held, as one number
+  const fingers = new Map<number, number>()
+  const flipValue = () => {
+    let value = keysDown.includes(' ') ? 3 : 0
+    if (keysDown.includes('ArrowLeft')) value |= 1
+    if (keysDown.includes('ArrowRight')) value |= 2
+    for (const side of fingers.values()) value |= side
+    return value
+  }
   /** The held keys' wish: Space or ArrowUp (1), the last arrow of left and right (1, 2), the arrows' tilt. */
   const keysHold = () => {
+    if (touch === 'flip') return hold(flipValue())
     if (held) return
     if (touch === 'hold') return hold(keysDown.length > 0 ? 1 : 0)
     if (touch === 'steer-hold') {
@@ -528,6 +547,11 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   }
   const down = (e: PointerEvent) => {
     e.preventDefault()
+    if (touch === 'flip') {
+      canvas.setPointerCapture?.(e.pointerId)
+      fingers.set(e.pointerId, sideOf(e.clientX))
+      return hold(flipValue())
+    }
     if (holding && held) return
     held = true
     swiped = -1
@@ -559,6 +583,11 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }
   }
   const move = (e: PointerEvent) => {
+    if (touch === 'flip') {
+      if (!fingers.has(e.pointerId)) return
+      fingers.set(e.pointerId, sideOf(e.clientX))
+      return hold(flipValue())
+    }
     if (!held || (holding && e.pointerId !== pointer)) return
     finger = { x: e.clientX, y: e.clientY }
     if (touch === 'steer-hold') return hold(sideOf(e.clientX))
@@ -588,6 +617,10 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     input(way, true)
   }
   const up = (e: PointerEvent) => {
+    if (touch === 'flip') {
+      fingers.delete(e.pointerId)
+      return hold(flipValue())
+    }
     if (!held || (holding && e.pointerId !== pointer)) return
     held = false
     if (touch === 'hold' || touch === 'steer-hold') hold(0)
@@ -600,6 +633,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     // a finger the phone took away (a call, the notifications) lets nothing go
     if (touch === 'drop' && e.type === 'pointerup') input((placeOf(e.clientX, e.clientY) % PLACE) + PLACE, true)
     if (touch === 'aim' && e.type === 'pointerup') input(placeOf(e.clientX, e.clientY), true)
+    // a finger the phone took away puts the pull away: a place off the field
+    if (touch === 'aim' && e.type !== 'pointerup') input(PLACE - 1, true)
     if (touch === 'nudge' && e.type === 'pointerup' && !nudged.done) input(0, true)
     if (touch === 'slash') {
       const place = placeOf(finger.x, finger.y)

@@ -9,6 +9,53 @@ use crate::*;
 use crate::{level_arg, like_arg};
 use serde_json::{Value, json};
 
+fn cables_json(p: city_cables::Puzzle, par_s: u32) -> Value {
+    json!({"w": p.w, "h": p.h, "cells": p.cells, "caps": p.caps, "budget": p.budget, "best": p.best, "solution": p.solution, "par_s": par_s})
+}
+
+/// A City Cables level back from the request (what a screen holds of one).
+fn cables_arg(args: &Value) -> Result<city_cables::Puzzle, String> {
+    let (w, h): (usize, usize) = (arg(args, "w")?, arg(args, "h")?);
+    let cells: Vec<u8> = arg(args, "cells")?;
+    let caps: Vec<u32> = arg(args, "caps")?;
+    if !(1..=20).contains(&w) || !(1..=20).contains(&h) || cells.len() != w * h || cells.iter().any(|&c| c > city_cables::STATION) || caps.len() != cells.iter().filter(|&&c| c == city_cables::STATION).count() {
+        return Err("`cells` is w × h squares of ground 0 to 5, and `caps` a number for each station".into());
+    }
+    Ok(city_cables::Puzzle { w, h, cells, caps, budget: arg(args, "budget")?, best: 0, solution: vec![] })
+}
+
+fn rooms_json(p: animal_rooms::Puzzle, par_s: u32) -> Value {
+    json!({"cols": p.cols, "rows": p.rows, "room": p.room, "caps": p.caps, "feats": p.feats, "counts": p.counts, "need": p.need, "apart": p.apart, "far": p.far, "fixed": p.fixed, "next": p.next, "solution": p.solution, "par_s": par_s})
+}
+
+/// An Animal Rooms level back from the request.
+fn rooms_arg(args: &Value) -> Result<animal_rooms::Puzzle, String> {
+    let k = animal_rooms::KINDS;
+    let p = animal_rooms::Puzzle {
+        cols: arg(args, "cols")?,
+        rows: arg(args, "rows")?,
+        room: arg(args, "room")?,
+        caps: arg(args, "caps")?,
+        feats: arg(args, "feats")?,
+        counts: arg(args, "counts")?,
+        need: arg(args, "need")?,
+        apart: arg(args, "apart")?,
+        far: arg(args, "far")?,
+        fixed: arg(args, "fixed")?,
+        next: arg(args, "next")?,
+        solution: vec![],
+    };
+    let rooms = p.caps.len();
+    let kinds = |l: &[[usize; 2]]| l.iter().all(|a| a[0] < k && a[1] < k);
+    if p.room.len() != p.cols * p.rows || p.room.iter().any(|&r| r >= rooms) || p.feats.len() != rooms || p.counts.len() != k || p.need.len() != k || p.need.iter().any(|&n| !(-1..animal_rooms::FEATURES as i32).contains(&n)) {
+        return Err("a floor plan of rooms, each with places and features, and a count and need for each of the 6 kinds".into());
+    }
+    if !kinds(&p.apart) || !kinds(&p.far) || p.fixed.iter().any(|f| f[0] >= rooms || f[1] >= k) || p.next.iter().any(|n| n[0] >= rooms || n[1] >= rooms) {
+        return Err("clues name rooms and kinds that exist".into());
+    }
+    Ok(p)
+}
+
 fn nut_json((bolts, capacity, par): (nut_sort::Bolts, usize, usize)) -> Value {
     json!({"bolts": bolts, "capacity": capacity, "par": par})
 }
@@ -773,6 +820,35 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
                 return Err("knots are on the board, and a string joins two of them".into());
             }
             json!(untangle::check(&knots, &strings))
+        }
+        "city_cables.level" => {
+            let (p, par_s) = city_cables::level(level_arg(args)?);
+            cables_json(p, par_s)
+        }
+        "city_cables.daily" => {
+            let (p, par_s) = city_cables::daily(arg(args, "day")?, like_arg(args)?);
+            cables_json(p, par_s)
+        }
+        "city_cables.check" => {
+            let p = cables_arg(args)?;
+            let laid: Vec<[usize; 2]> = arg(args, "cables")?;
+            json!(city_cables::check(&p, &laid))
+        }
+        "animal_rooms.level" => {
+            let (p, par_s) = animal_rooms::level(level_arg(args)?);
+            rooms_json(p, par_s)
+        }
+        "animal_rooms.daily" => {
+            let (p, par_s) = animal_rooms::daily(arg(args, "day")?, like_arg(args)?);
+            rooms_json(p, par_s)
+        }
+        "animal_rooms.check" => {
+            let p = rooms_arg(args)?;
+            let put: Vec<Vec<usize>> = arg(args, "put")?;
+            if put.len() != p.caps.len() || put.iter().any(|r| r.len() != animal_rooms::KINDS) {
+                return Err("`put` is a list of numbers for each kind, for each room".into());
+            }
+            json!(animal_rooms::check(&p, &put))
         }
         "reversi.start" => json!(reversi::start()),
         "reversi.view" => json!(reversi::view(&arg(args, "state")?)?),

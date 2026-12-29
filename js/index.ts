@@ -1282,6 +1282,75 @@ export const untangle = {
 }
 
 /**
+ * A level of City Cables: a city of `w` × `h` squares seen from above, `cells` row by row. Lay cable between neighbouring
+ * squares (what each costs depends on the ground under it) and light every house for no more than `budget`.
+ */
+export interface CityCablesLevel {
+  w: number
+  h: number
+  /** Ground: 0 street (costs 1), 1 park (3), 2 river (6), 3 another building (in the way), 4 house, 5 power station. */
+  cells: number[]
+  /** What each station (in cell order) can light; 0 for any number. */
+  caps: number[]
+  budget: number
+  /** The least it can cost: proven, and the budget on the hardest levels. */
+  best: number
+  /** Cables (pairs of neighbouring squares) lighting every house for `best`. */
+  solution: [number, number][]
+  par_s: number
+}
+
+export const cityCables = {
+  /** Level 1 to 50. */
+  level: (level: number) => call<CityCablesLevel>('city_cables.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<CityCablesLevel>('city_cables.daily', { day, like }),
+  /** What the cables laid cost, which squares are cabled to a station, which houses are lit, which stations carry too many, and whether solved. */
+  check: (b: Pick<CityCablesLevel, 'w' | 'h' | 'cells' | 'caps' | 'budget'>, cables: [number, number][]) =>
+    call<{ cost: number; powered: boolean[]; lit: boolean[]; over: boolean[]; solved: boolean }>('city_cables.check', { w: b.w, h: b.h, cells: b.cells, caps: b.caps, budget: b.budget, cables }),
+}
+
+/**
+ * A level of Animal Rooms: a floor plan of `cols` × `rows` squares cut into rooms, and animals (6 kinds: cat, horse,
+ * elephant, lion, bull, whale) to put in the rooms' places, all of them.
+ */
+export interface AnimalRoomsLevel {
+  cols: number
+  rows: number
+  /** The room of each square of the plan, row by row. */
+  room: number[]
+  /** Places in each room. */
+  caps: number[]
+  /** Each room's features, a bit each: 1 window, 2 garden, 4 water. */
+  feats: number[]
+  /** How many animals of each kind. */
+  counts: number[]
+  /** The feature each kind needs in its room (0 window, 1 garden, 2 water), or -1. */
+  need: number[]
+  /** Kinds that can't share a room (a kind twice: no two of it together). */
+  apart: [number, number][]
+  /** Kinds that can't be in rooms that share a wall. */
+  far: [number, number][]
+  /** Animals in their places from the start: [room, kind]. */
+  fixed: [number, number][]
+  /** Rooms that share a wall. */
+  next: [number, number][]
+  /** How many of each kind end up in each room: the one answer. */
+  solution: number[][]
+  par_s: number
+}
+
+export const animalRooms = {
+  /** Level 1 to 50. */
+  level: (level: number) => call<AnimalRoomsLevel>('animal_rooms.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like`. */
+  daily: (day: number, like: number) => call<AnimalRoomsLevel>('animal_rooms.daily', { day, like }),
+  /** The rooms that break a clue with `put[room][kind]` animals in them, and whether every animal is housed rightly. */
+  check: (b: AnimalRoomsLevel, put: number[][]) =>
+    call<{ bad: boolean[]; solved: boolean }>('animal_rooms.check', { cols: b.cols, rows: b.rows, room: b.room, caps: b.caps, feats: b.feats, counts: b.counts, need: b.need, apart: b.apart, far: b.far, fixed: b.fixed, next: b.next, put }),
+}
+
+/**
  * A level of Slitherlink: draw one closed loop along the lines of the grid; a number in a cell says how many of its
  * four sides the loop uses. A board is `size` × `size` cells with (`size` + 1)² dots, and its lines are numbered: the
  * horizontal line under dot row `r` between columns `c` and `c + 1` is `r * size + c` (`r` 0 to `size`, `c` 0 to

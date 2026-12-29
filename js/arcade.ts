@@ -1,6 +1,6 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run, Sky Crane, Fruit Jar, Night Train, Bubble Shooter and Timber. A screen plays one live: `open` it, then `step` every frame (`null`, the
+ * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run, Sky Crane, Fruit Jar, Night Train, Bubble Shooter, Timber, Pinball and Garden Golf. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
@@ -1064,3 +1064,133 @@ export const TIMBER = {
   ] as [number, number][][],
 }
 export const timber = arcade<TimberPuzzle, TimberState, { points: number; rows: number; laid: number }>('timber')
+
+export interface PinballPuzzle {
+  seed: number
+  play_s: number
+  w: number
+  h: number
+  balls: number
+  layout: number
+  /** The table, in units: walls `[x1, y1, x2, y2]`, bumpers and rollovers `[x, y, r]`, slings and bricks as walls (their widths: `PINBALL.SLING_R`, `BRICK_R`). */
+  walls: [number, number, number, number][]
+  /** Flaps that let the ball up and not back down. */
+  gates: [number, number, number, number][]
+  bumpers: [number, number, number][]
+  slings: [number, number, number, number][]
+  bricks: [number, number, number, number][]
+  rollovers: [number, number, number][]
+  posts: [number, number, number][]
+}
+export interface PinballState {
+  /** The ball, in places (`PINBALL.FP` to the unit), and its speed in places a step. */
+  ball: { x: number; y: number; vx: number; vy: number }
+  /** On the plunger, and how long it has been pulled (ticks, of `PINBALL.CHARGE`). */
+  plunger: boolean
+  charge: number
+  /** The halves held: 1 left, 2 right. */
+  held: number
+  /** Each flipper's lift, 0 to `PINBALL.SWING` (thousandths of a radian). */
+  flip: [number, number]
+  lit: [boolean, boolean, boolean]
+  mult: number
+  points: number
+  /** Balls left, the one in play included. */
+  balls: number
+  /** The play's ms the ball save ends (-1: none). */
+  save_until: number
+  /** Each brick: 0 there, else the play's ms it went; the play's ms the bank was last built again (-1: never). */
+  bricks: number[]
+  bank_ms: number
+  /** The play's ms each bumper and sling was last hit, and the multiplier last went up (-1: never). */
+  bumper_ms: number[]
+  sling_ms: number[]
+  mult_ms: number
+  bumps: number
+  rolls: number
+  broken: number
+  banks: number
+  saves: number
+  lost: number
+  kicks: number
+  launches: number
+}
+/** The table's size (units), a place's fixed point, the ball and what is on the table, the flippers (pivot, length, radii at pivot and tip, rest angle and swing in mrad). */
+export const PINBALL = {
+  W: 1_000,
+  H: 1_900,
+  FP: 65_536,
+  BALL: 24,
+  BUMPER_R: 48,
+  BRICK_R: 15,
+  SLING_R: 9,
+  /** The arch over the top: its middle and its radius. */
+  ARCH: [505, 520, 475] as const,
+  LANE: [947, 1_766] as const,
+  CHARGE: 120,
+  FLIPPERS: [[300, 1_640], [644, 1_640]] as const,
+  FLIPPER_LEN: 140,
+  FLIPPER_R: [26, 13] as const,
+  REST_ANGLE: 490,
+  SWING: 980,
+}
+export const pinball = arcade<PinballPuzzle, PinballState, { points: number; bricks: number; banks: number; mult: number; balls: number }>('pinball')
+
+export interface GardenGolfPuzzle {
+  seed: number
+  play_s: number
+  /** The screen's field (units): the camera follows the ball, so a pull is a vector in these. */
+  w: number
+  h: number
+  strokes: number
+}
+/** Something that moves on the clock: 0 a windmill (two blades about x,y), 1 a gate and 2 a barrow (a bar sliding `amp` either way along x). */
+export interface GardenGolfMover {
+  k: number
+  x: number
+  y: number
+  len: number
+  r: number
+  amp: number
+  period: number
+  phase: number
+}
+/** One hole: its grid (`rows`, `GARDEN_GOLF.COLS` letters each, from the top at `y0`), tee, cup (units) and moving parts. */
+export interface GardenGolfHole {
+  n: number
+  par: number
+  garden: number
+  y0: number
+  rows: string[]
+  tee: [number, number]
+  cup: [number, number]
+  movers: GardenGolfMover[]
+}
+export interface GardenGolfState {
+  /** The hole before (while the camera leaves it), this one (`at`) and the next. */
+  holes: GardenGolfHole[]
+  at: number
+  /** The ball and its speed (1/`FP` units; a speed a sub-step, four to a tick) and where its last putt began. */
+  ball: [number, number]
+  vel: [number, number]
+  spot: [number, number]
+  roll: number
+  strokes: number
+  used: number
+  putts: number
+  holes_sunk: number
+  /** A finger pulling: the pull (units) the ball would go by, [0, 0] for none. */
+  aiming: boolean
+  from: [number, number]
+  pull: [number, number]
+  /** The play's ms of the last hole sunk (-1: none) and where its cup was; of the last splash and where; of the last putt. */
+  sunk_ms: number
+  sunk_at: [number, number]
+  splash_ms: number
+  splash_at: [number, number]
+  putt_ms: number
+  wait: number
+}
+/** A cell's side and the grid's size (units, cells), the ball's and the cup's radius, the fixed point, a full pull (units), the sub-steps of a tick. */
+export const GARDEN_GOLF = { CELL: 40, COLS: 15, ROWS: 26, GAP: 120, BALL: 18, CUP: 22, FP: 4096, FULL: 240, SUB: 4 }
+export const gardenGolf = arcade<GardenGolfPuzzle, GardenGolfState, { holes: number; putts: number; strokes: number }>('garden_golf')
