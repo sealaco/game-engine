@@ -74,7 +74,6 @@ fn good(name: &str, p: &fc::Puzzle) -> String {
     let all: Vec<i8> = p.solution.iter().map(|&c| c as i8).collect();
     assert!(fc::check(&p.edges, &all).solved, "{name}");
     assert!(p.fixed.iter().zip(&all).all(|(&f, &s)| f < 0 || f == s), "{name}");
-    // a wrong paint on one area clashes or is the one other way
     format!("{} areas, {} painted, grade {}", p.n, given, p.grade)
 }
 

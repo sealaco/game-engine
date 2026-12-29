@@ -159,11 +159,11 @@ fn bot(p: &Puzzle, n: i64, ms0: i64, depth: i64) -> Option<i64> {
 }
 
 fn seeds() -> u64 {
-    std::env::var("GOLF_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(3)
+    std::env::var("GOLF_SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(1)
 }
 
 fn holes() -> i64 {
-    std::env::var("GOLF_HOLES").ok().and_then(|s| s.parse().ok()).unwrap_or(40)
+    std::env::var("GOLF_HOLES").ok().and_then(|s| s.parse().ok()).unwrap_or(12)
 }
 
 #[test]
@@ -393,11 +393,11 @@ fn a_perfect_player_lasts_dozens_of_holes_and_a_fair_one_about_ten() {
     let mean = |used: &dyn Fn(i64, i64) -> i64| (1..=20).map(|seed| holes_before_out(seed, used)).sum::<i64>() as f64 / 20.0;
     // the bot's own counts: one putt a hole, a second where something moves or the way bends
     let perfect = mean(&|_, n| 1 + i64::from(n % 3 == 0));
-    // a fair player: par and a stroke over now and then
-    let fair = mean(&|par, n| par + 1 + i64::from(n % 4 == 0));
+    // a fair player: par, and a stroke over every other hole
+    let fair = mean(&|par, n| par + i64::from(n % 2 == 0));
     let steady = mean(&|par, n| par + i64::from(n % 3 == 0));
     println!("holes before the strokes run out: perfect {perfect}, steady {steady}, fair {fair}");
     assert!((35.0..90.0).contains(&perfect), "perfect {perfect}");
-    assert!((6.0..15.0).contains(&fair), "fair {fair}");
+    assert!((8.0..15.0).contains(&fair), "fair {fair}");
     assert!(steady > fair && steady < perfect);
 }

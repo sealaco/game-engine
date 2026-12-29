@@ -1281,6 +1281,30 @@ export const untangle = {
   check: (strings: [number, number][], knots: [number, number][]) => call<{ crossed: number[]; solved: boolean }>('untangle.check', { strings, knots }),
 }
 
+/** A level of Four Colours: a map of `n` areas; paint them with four colours so that no two that touch share one. */
+export interface FourColoursLevel {
+  n: number
+  /** The fine grid the map is drawn on, a row of text each: a character for the area of each cell (0-9, A-Z, a-z). */
+  rows: string[]
+  /** Pairs of areas that touch (share a border of some length; a corner alone is not touching). */
+  edges: [number, number][]
+  /** The paint each area comes with (0 to 3), or -1. */
+  fixed: number[]
+  solution: number[]
+  /** The dearest rule logic needs to finish it: 0 a single possibility, 1 pairs, 2 two steps, 3 chains. */
+  grade: number
+  par_s: number
+}
+
+export const fourColours = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<FourColoursLevel>('four_colours.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like` of 50 (twice that of the 100). */
+  daily: (day: number, like: number) => call<FourColoursLevel>('four_colours.daily', { day, like }),
+  /** The pairs that touch with one paint, whether every area is painted, and whether solved; `paint`: each area's, or -1. */
+  check: (edges: [number, number][], paint: number[]) => call<{ clash: [number, number][]; full: boolean; solved: boolean }>('four_colours.check', { edges, paint }),
+}
+
 /**
  * A level of City Cables: a city of `w` × `h` squares seen from above, `cells` row by row. Lay cable between neighbouring
  * squares (what each costs depends on the ground under it) and light every house for no more than `budget`.

@@ -56,6 +56,10 @@ fn rooms_arg(args: &Value) -> Result<animal_rooms::Puzzle, String> {
     Ok(p)
 }
 
+fn four_json(p: four_colours::Puzzle, par_s: u32) -> Value {
+    json!({"n": p.n, "rows": four_colours::rows(&p), "edges": p.edges, "fixed": p.fixed, "solution": p.solution, "grade": p.grade, "par_s": par_s})
+}
+
 fn nut_json((bolts, capacity, par): (nut_sort::Bolts, usize, usize)) -> Value {
     json!({"bolts": bolts, "capacity": capacity, "par": par})
 }
@@ -804,6 +808,27 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
                 return Err("stars on the board, and a star or null for each cell".into());
             }
             json!(galaxies::check(n, &stars, &owner))
+        }
+        "four_colours.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = four_colours::level(level);
+            four_json(p, par_s)
+        }
+        "four_colours.daily" => {
+            let (p, par_s) = four_colours::daily(arg(args, "day")?, like_arg(args)?);
+            four_json(p, par_s)
+        }
+        "four_colours.check" => {
+            let edges: Vec<[usize; 2]> = arg(args, "edges")?;
+            let paint: Vec<i8> = arg(args, "paint")?;
+            if edges.iter().any(|e| e[0] >= paint.len() || e[1] >= paint.len()) || paint.iter().any(|&c| !(-1..4).contains(&c)) {
+                return Err("edges between areas that exist, and a paint 0 to 3 (or -1) for each".into());
+            }
+            let c = four_colours::check(&edges, &paint);
+            json!({"clash": c.clash, "full": c.full, "solved": c.solved})
         }
         "untangle.level" => {
             let (p, par_s) = untangle::level(level_arg(args)?);

@@ -90,7 +90,7 @@ fn label(seeds: &[Seed], spot: &[(f64, f64)]) -> Vec<u8> {
 fn spread(rng: &mut Rng, n: usize) -> Vec<Seed> {
     let mut seeds: Vec<Seed> = (0..n).map(|_| Seed { x: 3.0 + rng.unit() * (W as f64 - 6.0), y: 3.0 + rng.unit() * (H as f64 - 6.0), weight: 0.0 }).collect();
     let plain: Vec<(f64, f64)> = (0..W * H).map(|c| ((c % W) as f64 + 0.5, (c / W) as f64 + 0.5)).collect();
-    for _ in 0..6 {
+    for _ in 0..14 {
         let owner = label(&seeds, &plain);
         let mut sum = vec![(0.0, 0.0, 0.0); n];
         for (c, &o) in owner.iter().enumerate() {
@@ -107,8 +107,9 @@ fn spread(rng: &mut Rng, n: usize) -> Vec<Seed> {
 }
 
 /// What is wrong with a map: the areas to move (one piece? big enough? no doubtful touch?), or the pairs that touch.
-fn judge(cells: &[u8], n: usize) -> Result<Vec<[usize; 2]>, Vec<usize>> {
+fn judge(cells: &[u8], n: usize) -> Result<Vec<[usize; 2]>, (Vec<usize>, f64)> {
     let mut bad = vec![];
+    let mut score = 0.0;
     let at = |x: usize, y: usize| cells[y * W + x] as usize;
     // one piece each
     let mut seen = vec![false; W * H];
@@ -131,7 +132,10 @@ fn judge(cells: &[u8], n: usize) -> Result<Vec<[usize; 2]>, Vec<usize>> {
             }
         }
     }
-    bad.extend((0..n).filter(|&a| pieces[a] != 1));
+    for a in (0..n).filter(|&a| pieces[a] != 1) {
+        bad.push(a);
+        score += 20.0;
+    }
     // room for a fingertip: some cell of the area is far from every edge cell of it
     for a in 0..n {
         let mine: Vec<usize> = (0..W * H).filter(|&c| cells[c] as usize == a).collect();
@@ -146,6 +150,7 @@ fn judge(cells: &[u8], n: usize) -> Result<Vec<[usize; 2]>, Vec<usize>> {
         let deep = mine.iter().map(|&c| edge.iter().map(|&(x, y)| (((c % W) as f64 - x).powi(2) + ((c / W) as f64 - y).powi(2)).sqrt()).fold(f64::MAX, f64::min)).fold(0.0, f64::max);
         if deep < MIN_DEPTH {
             bad.push(a);
+            score += (MIN_DEPTH - deep) * 4.0 + 1.0;
         }
     }
     // what touches what
@@ -180,35 +185,47 @@ fn judge(cells: &[u8], n: usize) -> Result<Vec<[usize; 2]>, Vec<usize>> {
                 edges.push([a, b]);
             } else if len > 0 || corner[a * n + b] {
                 bad.extend([a, b]);
+                score += 1.0 + (MIN_BORDER - len) as f64;
             }
         }
     }
-    if bad.is_empty() { Ok(edges) } else { Err(bad) }
+    if bad.is_empty() { Ok(edges) } else { Err((bad, score)) }
 }
 
 /// A map of `n` areas that passes `judge`: its cells and the pairs that touch.
 fn make_map(rng: &mut Rng, n: usize) -> (Vec<u8>, Vec<[usize; 2]>) {
     let unit = ((W * H) as f64 / n as f64).sqrt();
     for _ in 0..200 {
-        let warp = Warp::new(rng, (0.2 * unit).clamp(1.5, 3.5));
+        let warp = Warp::new(rng, (0.13 * unit).clamp(1.2, 3.0));
         let spot: Vec<(f64, f64)> = (0..W * H).map(|c| warp.at((c % W) as f64 + 0.5, (c / W) as f64 + 0.5)).collect();
         let mut seeds = spread(rng, n);
         for s in &mut seeds {
-            s.weight = (rng.unit() - 0.5) * 0.45 * unit * unit;
+            s.weight = (rng.unit() - 0.5) * 0.2 * unit * unit;
         }
-        for _ in 0..80 {
-            let cells = label(&seeds, &spot);
+        // move one area at fault a little at a time, keeping what does not make the map worse
+        let mut cells = label(&seeds, &spot);
+        let mut score = match judge(&cells, n) {
+            Ok(edges) => return (cells, edges),
+            Err((_, score)) => score,
+        };
+        let mut faults = match judge(&cells, n) {
+            Err((bad, _)) => bad,
+            Ok(_) => vec![],
+        };
+        for _ in 0..1500 {
+            let a = faults[rng.below(faults.len())];
+            let was = seeds[a];
+            let s = &mut seeds[a];
+            s.x = (s.x + (rng.unit() - 0.5) * 0.4 * unit).clamp(2.0, W as f64 - 2.0);
+            s.y = (s.y + (rng.unit() - 0.5) * 0.4 * unit).clamp(2.0, H as f64 - 2.0);
+            s.weight = (s.weight + (rng.unit() - 0.5) * 0.1 * unit * unit).clamp(-0.25 * unit * unit, 0.25 * unit * unit);
+            cells = label(&seeds, &spot);
             match judge(&cells, n) {
                 Ok(edges) => return (cells, edges),
-                Err(bad) => {
-                    // nudge the areas at fault (and those about them) and look again
-                    for a in bad {
-                        let s = &mut seeds[a];
-                        s.x = (s.x + (rng.unit() - 0.5) * 0.3 * unit).clamp(2.0, W as f64 - 2.0);
-                        s.y = (s.y + (rng.unit() - 0.5) * 0.3 * unit).clamp(2.0, H as f64 - 2.0);
-                        s.weight = (s.weight + (rng.unit() - 0.4) * 0.12 * unit * unit).clamp(-0.3 * unit * unit, 0.3 * unit * unit);
-                    }
+                Err((bad, now)) if now <= score => {
+                    (score, faults) = (now, bad);
                 }
+                Err(_) => seeds[a] = was,
             }
         }
     }
@@ -286,7 +303,7 @@ fn singles(g: &Graph, cand: &mut [u8]) -> Option<bool> {
 /// Rule 1: touching areas (two or three) with just as many possibilities between them use them up: what touches them all loses those.
 fn groups(g: &Graph, cand: &mut [u8]) -> Option<bool> {
     let mut any = false;
-    let mut act = |cand: &mut [u8], who: &[usize], union: u8| -> Option<bool> {
+    let act = |cand: &mut [u8], who: &[usize], union: u8| -> Option<bool> {
         let mut did = false;
         for v in 0..g.n {
             if !who.contains(&v) && who.iter().all(|&w| g.touch(v, w)) && cand[v] & union != 0 {
@@ -461,8 +478,8 @@ fn areas(level: u32) -> usize {
 
 /// The first levels teach: the areas left empty never touch each other, and each touches three paints, so it takes the fourth.
 fn teaching(rng: &mut Rng, g: &Graph, level: u32) -> Option<(Vec<i8>, Vec<u8>)> {
-    let want = 3 + level as usize / 3;
-    for _ in 0..400 {
+    let want = 3 + level as usize / 5;
+    for _ in 0..2000 {
         let paint = paint_all(rng, g);
         let mut order: Vec<usize> = (0..g.n).collect();
         rng.shuffle(&mut order);
@@ -482,22 +499,24 @@ fn teaching(rng: &mut Rng, g: &Graph, level: u32) -> Option<(Vec<i8>, Vec<u8>)> 
     None
 }
 
-/// Paints taken away one by one while logic with the rules up to `tier` still finishes: the most it can, or down to `keep` painted.
+/// Paints taken away one by one while logic still finishes, first with the simplest rules only, then with each dearer rule in turn:
+/// what the dearer passes take away can only be found with that rule, so the puzzle really takes it. Down to `keep` painted, at most.
 fn thin(rng: &mut Rng, g: &Graph, paint: &[u8], tier: u8, keep: usize) -> (Vec<i8>, u8) {
     let mut fixed: Vec<i8> = paint.iter().map(|&c| c as i8).collect();
-    let mut order: Vec<usize> = (0..g.n).collect();
-    rng.shuffle(&mut order);
     let mut left = g.n;
-    for v in order {
-        if left <= keep {
-            break;
-        }
-        let was = fixed[v];
-        fixed[v] = -1;
-        if logic(g, &fixed, tier).is_some() {
-            left -= 1;
-        } else {
-            fixed[v] = was;
+    for t in 0..=tier {
+        let mut order: Vec<usize> = (0..g.n).filter(|&v| fixed[v] >= 0).collect();
+        rng.shuffle(&mut order);
+        for v in order {
+            if left <= keep {
+                break;
+            }
+            let was = std::mem::replace(&mut fixed[v], -1);
+            if logic(g, &fixed, t).is_some() {
+                left -= 1;
+            } else {
+                fixed[v] = was;
+            }
         }
     }
     let grade = logic(g, &fixed, tier).map_or(0, |(_, used)| used);
@@ -515,10 +534,12 @@ fn demands(level: u32) -> (u8, f64) {
     }
 }
 
-fn made(rng: &mut Rng, level: u32) -> (Puzzle, u32) {
+/// A puzzle for `level`, its rules no dearer than `cap` (a daily one is made on a phone, in a moment).
+fn made(rng: &mut Rng, level: u32, cap: u8) -> (Puzzle, u32) {
     let level = level.clamp(1, 100);
     let n = areas(level);
     let (tier, share) = demands(level);
+    let tier = tier.min(cap);
     loop {
         let (cells, edges) = make_map(rng, n);
         let g = Graph::new(n, &edges);
@@ -527,7 +548,7 @@ fn made(rng: &mut Rng, level: u32) -> (Puzzle, u32) {
             best = teaching(rng, &g, level);
             best_grade = 0;
         } else {
-            for _ in 0..if tier >= 2 { 6 } else { 10 } {
+            for _ in 0..if tier >= 2 { 3 } else { 8 } {
                 let paint = paint_all(rng, &g);
                 let (fixed, grade) = thin(rng, &g, &paint, tier, (share * n as f64).ceil() as usize);
                 if grade as i32 > best_grade || (grade as i32 == best_grade && best.as_ref().is_some_and(|b| fixed.iter().filter(|&&c| c >= 0).count() < b.0.iter().filter(|&&c| c >= 0).count())) {
@@ -547,12 +568,12 @@ fn made(rng: &mut Rng, level: u32) -> (Puzzle, u32) {
 
 /// Level 1 to 100.
 pub fn level(level: u32) -> (Puzzle, u32) {
-    made(&mut Rng::for_level("four_colours", level), level)
+    made(&mut Rng::for_level("four_colours", level), level, MAX_GRADE)
 }
 
 /// The daily puzzle (days since 1970) as hard as level `like` of the 50 (the 2nd to the 100th).
 pub fn daily(day: u32, like: u32) -> (Puzzle, u32) {
-    made(&mut Rng::for_level("four_colours.daily", day), like.clamp(1, 50) * 2)
+    made(&mut Rng::for_level("four_colours.daily", day), like.clamp(1, 50) * 2, 1)
 }
 
 // ---------------------------------------------------------------- playing

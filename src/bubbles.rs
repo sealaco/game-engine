@@ -279,7 +279,7 @@ impl Arcade for Bubbles {
 
     /// Where it aims (`-(x + y * PLACE) - 1`), and a shot there (`x + y * PLACE`); under the shooter, its two swap.
     fn input(p: &Puzzle, g: &mut State, value: i64, _ms: i64) -> Option<&'static str> {
-        let place = if value < 0 { -value - 1 } else { value };
+        let place = if value < 0 { !value } else { value };
         let (x, y) = (place % PLACE, place / PLACE);
         if x >= W || y >= H {
             return None;

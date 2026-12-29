@@ -291,6 +291,7 @@ pub fn hole(seed: u64, n: i64) -> Hole {
         parts = vec![Part::Barrow];
     }
     parts.sort_by_key(|p| *p as u8);
+    // one of each part, except sand, which may come in several patches
     parts.dedup_by(|a, b| *a == *b && *a != Part::Sand);
     let wide = parts.contains(&Part::Mill);
     // the corridor: straight, or a dogleg
@@ -644,7 +645,7 @@ impl Arcade for GardenGolf {
     /// A finger down and moving (`-(x + y * PLACE) - 1`): the pull; up (`x + y * PLACE`): the putt. A place off the field
     /// puts the pull away (a finger the phone took).
     fn input(_p: &Puzzle, g: &mut State, value: i64, ms: i64) -> Option<&'static str> {
-        let place = if value < 0 { -value - 1 } else { value };
+        let place = if value < 0 { !value } else { value };
         let (x, y) = (place % PLACE, place / PLACE);
         if x >= W || y >= H {
             (g.aiming, g.pull) = (false, [0, 0]);

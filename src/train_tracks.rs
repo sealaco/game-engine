@@ -3,6 +3,7 @@
 //! Exactly one railway fits: pieces are given until the solver finds just one.
 
 use crate::rng::Rng;
+use crate::union_find::root;
 use serde::Serialize;
 
 /// The sides a cell's track leaves by: up, right, down, left. A piece is two of them, a loose end one.
@@ -168,13 +169,6 @@ impl Known {
     fn one_way(&mut self, p: &Puzzle, more: &mut bool) -> bool {
         let n = p.size;
         let mut piece: Vec<usize> = (0..n * n).collect();
-        fn root(piece: &mut [usize], mut k: usize) -> usize {
-            while piece[k] != k {
-                piece[k] = piece[piece[k]];
-                k = piece[k];
-            }
-            k
-        }
         for k in 0..n * n {
             for side in [RIGHT, DOWN].into_iter().filter(|s| self.on[k] & s != 0) {
                 let Some(o) = beside(n, k, side) else { continue };

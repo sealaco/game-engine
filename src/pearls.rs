@@ -4,6 +4,7 @@
 //! aren't needed.
 
 use crate::rng::Rng;
+use crate::union_find::root;
 use crate::slitherlink::{edge_of, random_inside};
 use crate::train_tracks::{SIDES, beside, opposite};
 use serde::Serialize;
@@ -134,13 +135,6 @@ impl Solver<'_> {
             }
             // pieces of the loop: one that closes must hold every pearl and all that is drawn
             let mut piece: Vec<usize> = (0..n * n).collect();
-            fn root(piece: &mut [usize], mut k: usize) -> usize {
-                while piece[k] != k {
-                    piece[k] = piece[piece[k]];
-                    k = piece[k];
-                }
-                k
-            }
             let mut closed = false;
             for k in 0..n * n {
                 for side in [SIDES[1], SIDES[2]].into_iter().filter(|s| b.on[k] & s != 0) {

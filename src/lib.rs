@@ -213,6 +213,8 @@ pub mod tube_sort;
 pub mod two_truths;
 pub mod unjam;
 #[cfg(feature = "mossgrid")]
+pub mod union_find;
+#[cfg(feature = "mossgrid")]
 pub mod untangle;
 #[cfg(feature = "mossgrid")]
 pub mod city_cables;

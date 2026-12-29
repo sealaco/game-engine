@@ -4,6 +4,7 @@
 //! with no move has lost. The player has the light men and moves up the board; the phone answers (`reply`), as well
 //! as its level lets it.
 
+use crate::reversi::squares;
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 
@@ -52,14 +53,6 @@ pub struct View {
 fn off(k: u8, rows: i8, cols: i8) -> Option<u8> {
     let (r, c) = ((k / 8) as i8 + rows, (k % 8) as i8 + cols);
     ((0..8).contains(&r) && (0..8).contains(&c)).then_some((r * 8 + c) as u8)
-}
-
-fn squares(mut set: u64) -> impl Iterator<Item = u8> {
-    std::iter::from_fn(move || {
-        let next = (set != 0).then(|| set.trailing_zeros() as u8);
-        set &= set.wrapping_sub(1);
-        next
-    })
 }
 
 impl Board {

@@ -16,6 +16,10 @@ impl Rng {
     }
 }
 
+/// The flippers' rest angle's cosine and sine, in thousandths.
+const COS_REST: i64 = 883;
+const SIN_REST: i64 = 469;
+
 fn puzzle(seed: u64) -> Puzzle {
     Pinball::make(seed, &Default::default())
 }
@@ -154,11 +158,10 @@ fn where_the_flipper_hits_the_ball_decides_how_it_goes() {
     for along in [30, 70, 110, 140] {
         let mut run = begin::<Pinball>(&p);
         // the ball laid on the resting left flipper, `along` units from its pivot
-        let (c, s) = (cos28(), sin28());
-        let [px, py] = FLIPPERS[0];
+                let [px, py] = FLIPPERS[0];
         run.game.plunger = false;
-        run.game.ball.x = (px * 65_536) + along * c * 65_536 / 1_000 + 0;
-        run.game.ball.y = (py * 65_536) + along * s * 65_536 / 1_000 - 56 * 65_536;
+        run.game.ball.x = (px * 65_536) + along * COS_REST * 65_536 / 1_000;
+        run.game.ball.y = (py * 65_536) + along * SIN_REST * 65_536 / 1_000 - 56 * 65_536;
         run.game.ball.vx = 0;
         run.game.ball.vy = 0;
         let ms0 = 1_000;
@@ -175,77 +178,4 @@ fn where_the_flipper_hits_the_ball_decides_how_it_goes() {
     let speed = |v: (i64, i64)| v.0 * v.0 + v.1 * v.1;
     assert!(speed(leaving[3]) > speed(leaving[0]) * 3 / 2, "the tip is not faster than the root: {leaving:?}");
     assert!(leaving.iter().any(|v| (v.0 - leaving[0].0).abs() > 150), "the ball goes the same way wherever it is hit: {leaving:?}");
-}
-
-fn cos28() -> i64 {
-    883
-}
-
-fn sin28() -> i64 {
-    469
-}
-
-/// Draws the table and the computer's first 40 s of play to /tmp/pinball.svg (`PINBALL_SVG=1`): to look at.
-#[test]
-fn draw_the_table() {
-    if std::env::var("PINBALL_SVG").is_err() {
-        return;
-    }
-    let p = puzzle(1);
-    let mut svg = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {} {}' width='500' height='950'><rect width='100%' height='100%' fill='#222'/>", p.w, p.h);
-    let line = |a: [i64; 4], w: i64, c: &str| format!("<line x1='{}' y1='{}' x2='{}' y2='{}' stroke='{c}' stroke-width='{w}' stroke-linecap='round'/>", a[0], a[1], a[2], a[3]);
-    for w in &p.walls {
-        svg += &line(*w, 4, "#ccc");
-    }
-    for w in &p.gates {
-        svg += &line(*w, 4, "#8f8");
-    }
-    for w in &p.slings {
-        svg += &line(*w, 18, "#f55");
-    }
-    for w in &p.bricks {
-        svg += &line(*w, 30, "#c83");
-    }
-    for b in p.bumpers.iter().chain(&p.rollovers) {
-        svg += &format!("<circle cx='{}' cy='{}' r='{}' fill='#59f' opacity='.7'/>", b[0], b[1], b[2]);
-    }
-    let mut run = begin::<Pinball>(&p);
-    let mut path = String::new();
-    let mut ms = 1_000;
-    while run.ended.is_none() && ms < 40_000 {
-        if let Some(v) = Pinball::bot(&p, &run.game, ms) {
-            input_at::<Pinball>(&p, &mut run, v, ms);
-        }
-        ms += TICK_MS;
-        run_to::<Pinball>(&p, &mut run, ms);
-        if ms % 15 == 0 {
-            let (x, y) = at(&run);
-            path += &format!("{x},{y} ");
-        }
-    }
-    svg += &format!("<polyline points='{path}' fill='none' stroke='#ff0' stroke-width='3' opacity='.8'/>");
-    for side in 0..2 {
-        let [px, py] = game_engine::pinball::FLIPPERS[side];
-        svg += &format!("<circle cx='{px}' cy='{py}' r='26' fill='#fff'/>");
-    }
-    std::fs::write("/tmp/pinball.svg", svg + "</svg>").unwrap();
-}
-
-/// The ball's way after a full pull, every 40 ms (`PINBALL_TRACE=1`): to look at.
-#[test]
-fn trace_a_launch() {
-    if std::env::var("PINBALL_TRACE").is_err() {
-        return;
-    }
-    let p = puzzle(1);
-    let mut run = begin::<Pinball>(&p);
-    input_at::<Pinball>(&p, &mut run, 1, 1_010);
-    run_to::<Pinball>(&p, &mut run, 2_000);
-    input_at::<Pinball>(&p, &mut run, 0, 2_000);
-    for ms in (2_005..6_000).step_by(5) {
-        run_to::<Pinball>(&p, &mut run, ms);
-        if ms % 40 == 0 {
-            println!("{ms}: {:?} v {},{} plunger {}", at(&run), run.game.ball.vx / 65_536, run.game.ball.vy / 65_536, run.game.plunger);
-        }
-    }
 }

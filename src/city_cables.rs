@@ -4,6 +4,7 @@
 //! the proven cheapest way (`best`, found exactly by `cheapest`) or a little over it on the first levels.
 
 use crate::rng::Rng;
+use crate::union_find::root;
 use serde::Serialize;
 use std::collections::BinaryHeap;
 
@@ -159,13 +160,6 @@ pub fn check(p: &Puzzle, laid: &[[usize; 2]]) -> Check {
     let n = p.w * p.h;
     let mut group: Vec<usize> = (0..n).collect();
     let mut cabled = vec![false; n];
-    fn root(group: &mut [usize], mut c: usize) -> usize {
-        while group[c] != c {
-            group[c] = group[group[c]];
-            c = group[c];
-        }
-        c
-    }
     for &[a, b] in laid {
         if a < n && b < n && p.cells[a] != BLOCK && p.cells[b] != BLOCK && neighbours(p.w, p.h, a).any(|x| x == b) {
             cabled[a] = true;

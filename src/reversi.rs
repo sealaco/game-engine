@@ -57,7 +57,8 @@ fn step(set: u64, (by, land): (i32, u64)) -> u64 {
     (if by > 0 { set << by } else { set >> -by }) & land
 }
 
-fn squares(mut set: u64) -> impl Iterator<Item = u8> {
+/// The squares of a set of bits, lowest first.
+pub(crate) fn squares(mut set: u64) -> impl Iterator<Item = u8> {
     std::iter::from_fn(move || {
         let next = (set != 0).then(|| set.trailing_zeros() as u8);
         set &= set.wrapping_sub(1);
