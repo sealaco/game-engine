@@ -31,11 +31,14 @@ pub const BALL: i64 = 18;
 pub const CUP: i64 = 22;
 const TOP: i64 = 7_168;
 const CAPTURE: i64 = 4 * FP / SUB;
-/// Slowing a sub-step (fixed point) on grass, a stone path, a bridge and sand.
-const GRASS: i64 = 8;
-const PATH: i64 = 4;
-const PLANK: i64 = 6;
-const SAND: i64 = 70;
+/// What slows a rolling ball each tick: a little always (of its speed a sub-step, fixed point), and one part in so many of
+/// its speed: quick at first, then a long soft roll to its stop.
+type Ground = (i64, i64);
+/// Grass, a stone path, a bridge and sand.
+const GRASS: Ground = (8, 175);
+const PATH: Ground = (4, 350);
+const PLANK: Ground = (6, 233);
+const SAND: Ground = (120, 30);
 /// What is left of a hit's speed (%): a wall, a moving thing.
 const BOUNCE: i64 = 60;
 const KNOCK: i64 = 50;
@@ -421,7 +424,7 @@ fn along(b: &Bar, s: i64) -> [i64; 2] {
 
 // ------------------------------------------------------------------------------------------------ physics
 
-fn slowing(ch: u8) -> i64 {
+fn ground(ch: u8) -> Ground {
     match ch {
         b's' => SAND,
         b'p' => PATH,
@@ -517,14 +520,11 @@ fn substep(h: &Hole, q: i64, g: &mut State_) -> Went {
     ball[0] += v[0];
     ball[1] += v[1];
     let speed = isqrt(v[0] * v[0] + v[1] * v[1]);
-    if speed > 0 {
-        let slow = slowing(zone(h, ball[0], ball[1]));
-        if speed <= slow {
-            *v = [0, 0];
-        } else {
-            v[0] -= v[0] * slow / speed;
-            v[1] -= v[1] * slow / speed;
-        }
+    if speed > 0 && q % SUB == 0 {
+        let (least, share) = ground(zone(h, ball[0], ball[1]));
+        let slow = least + speed / share;
+        // toward zero: it always stops
+        *v = if speed <= slow { [0, 0] } else { [v[0] * (speed - slow) / speed, v[1] * (speed - slow) / speed] };
     }
     for _ in 0..2 {
         off_walls(h, ball, v);

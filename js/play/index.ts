@@ -229,6 +229,9 @@ export interface Played<G = any> {
 /** What the app's scene draws each frame: the puzzle and the frame played. */
 export interface Frame<G = any> extends Played<G> {
   puzzle: unknown
+  /** `aim` games: where the finger is now while it is down (field units, not rounded). The engine hears of it only every
+   * `SEND_MS`: an aim drawn from here follows the finger at every frame. */
+  finger: { x: number; y: number } | null
 }
 
 /**
@@ -322,8 +325,10 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     if (!paused && dt < SLEPT_MS) ms += dt
   }
 
-  /** The game moved on to the clock with the input `move`, drawn and told; at its end, `onEnd`. */
-  const step = (move: number | null) => {
+  /** Where the finger aims, for the scene (`Frame.finger`). */
+  let aimed: Frame['finger'] = null
+  /** The game moved on to the clock with the input `move`, drawn and told unless the next frame will (`seen`); at its end, `onEnd`. */
+  const step = (move: number | null, seen = true) => {
     if (!live || done) return
     try {
       const at = Math.round(ms)
@@ -332,8 +337,10 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       run = out.state
       const tube = game === 'times_up' ? tubeOf(puzzle as TimesUpPuzzle, out.state.game as TimesUpState, at) : null
       const played = { run: out.state, ms: at, tube }
-      scene?.draw({ ...played, puzzle })
-      options.onFrame?.(played)
+      if (seen || out.finished) {
+        scene?.draw({ ...played, puzzle, finger: aimed })
+        options.onFrame?.(played)
+      }
       if (!out.finished) return
       done = true
       cancelAnimationFrame(frame)
@@ -407,13 +414,16 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   const scale = () => canvas.clientWidth / BRICKS.W
   /** The field as it fits the canvas now. */
   const fieldNow = () => fieldFit(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight), fieldW, fieldH)
-  /** The field's unit under a point of the page as one number (`x + y * PLACE`): rounded, held to the field. */
-  const placeOf = (clientX: number, clientY: number) => {
+  /** The field's place under a point of the page, held to the field. */
+  const spotOf = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect()
     const field = fieldNow()
-    const x = clamp(Math.round((clientX - rect.left - field.left) / field.scale), 0, fieldW - 1)
-    const y = clamp(Math.round((clientY - rect.top - field.top) / field.scale), 0, fieldH - 1)
-    return x + y * PLACE
+    return { x: clamp((clientX - rect.left - field.left) / field.scale, 0, fieldW - 1), y: clamp((clientY - rect.top - field.top) / field.scale, 0, fieldH - 1) }
+  }
+  /** The field's unit under a point of the page as one number (`x + y * PLACE`): rounded, held to the field. */
+  const placeOf = (clientX: number, clientY: number) => {
+    const { x, y } = spotOf(clientX, clientY)
+    return Math.round(x) + Math.round(y) * PLACE
   }
   /** The piece the game keeps (`x`, `y` in field units). */
   const pieceNow = () => {
@@ -574,7 +584,10 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }
     if (touch === 'point') input(placeOf(e.clientX, e.clientY), true)
     if (touch === 'drop') send(placeOf(e.clientX, e.clientY) % PLACE, true)
-    if (touch === 'aim') send(-placeOf(e.clientX, e.clientY) - 1, true)
+    if (touch === 'aim') {
+      aimed = spotOf(e.clientX, e.clientY)
+      send(-placeOf(e.clientX, e.clientY) - 1, true)
+    }
     nudged = { at: performance.now(), done: false }
     if (touch === 'slash') {
       const place = placeOf(e.clientX, e.clientY)
@@ -599,7 +612,16 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     if (touch === 'drag') return paddleTo(grab.paddle + (e.clientX - grab.x) / scale(), false)
     if (touch === 'slide' || touch === 'steer') return follow(false)
     if (touch === 'drop') return send(placeOf(e.clientX, e.clientY) % PLACE, false)
-    if (touch === 'aim') return send(-placeOf(e.clientX, e.clientY) - 1, false)
+    if (touch === 'aim') {
+      // drawn from the finger by the next frame, not here too
+      aimed = spotOf(e.clientX, e.clientY)
+      const value = -placeOf(e.clientX, e.clientY) - 1
+      const now = performance.now()
+      if (value === sent.value || now - sent.at < SEND_MS) return
+      sent = { value, at: now }
+      advance()
+      return step(value, false)
+    }
     if (touch === 'nudge') return nudge(e)
     if (touch === 'slash') {
       const far = Math.hypot(e.clientX - stroke.x, e.clientY - stroke.y) >= SLASH_PX
@@ -623,6 +645,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }
     if (!held || (holding && e.pointerId !== pointer)) return
     held = false
+    aimed = null
     if (touch === 'hold' || touch === 'steer-hold') hold(0)
     if (touch === 'tilt') {
       askMotion()
