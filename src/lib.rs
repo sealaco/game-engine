@@ -31,6 +31,10 @@ pub mod cage_maths;
 pub mod chess;
 #[cfg(feature = "mossgrid")]
 pub mod checkers;
+#[cfg(feature = "mossgrid")]
+pub mod cup_pong;
+#[cfg(feature = "mossgrid")]
+pub mod penalties;
 #[cfg(feature = "promo")]
 pub mod chimp_test;
 pub mod code_breaker;
@@ -136,6 +140,8 @@ pub mod number_recall;
 #[cfg(feature = "mossgrid")]
 pub mod nurikabe;
 #[cfg(feature = "mossgrid")]
+pub mod four_tiles;
+#[cfg(feature = "mossgrid")]
 pub mod nut_sort;
 #[cfg(feature = "promo")]
 pub mod odd_one_out;
@@ -147,6 +153,8 @@ pub mod one_to_25;
 pub mod piano;
 #[cfg(feature = "arcade")]
 pub mod pinball;
+#[cfg(feature = "mossgrid")]
+pub mod pool;
 #[cfg(feature = "promo")]
 pub mod pin_it;
 pub mod pipe_pairs;
@@ -190,6 +198,8 @@ pub mod sudoku;
 #[cfg(feature = "arcade")]
 pub mod sword_balance;
 #[cfg(feature = "mossgrid")]
+pub mod tawla;
+#[cfg(feature = "mossgrid")]
 pub mod tents;
 #[cfg(feature = "mossgrid")]
 pub mod train_tracks;
@@ -230,6 +240,12 @@ pub mod lighthouses;
 pub mod colour_light;
 #[cfg(feature = "mossgrid")]
 pub mod harbour;
+#[cfg(feature = "mossgrid")]
+pub mod rolling_block;
+#[cfg(feature = "mossgrid")]
+pub mod paper_fold;
+#[cfg(feature = "mossgrid")]
+pub mod paper_colours;
 #[cfg(feature = "promo")]
 pub mod waffle;
 pub mod waterworks;

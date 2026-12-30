@@ -8,7 +8,9 @@
 #                            web and its scripts (`js/call.ts`)
 #   ./build-js.sh arcade     js/arcade-wasm.ts: the arcade games alone, for the web and the games' web view on a phone
 #                            (`js/arcade-call.web.ts`, `js/play/`)
+#   DRAFT=1 ./build-js.sh …  quick and larger, to try a change; a release builds it whole
 set -e
+[ -z "$DRAFT" ] || export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_INCREMENTAL=true
 cd "$(dirname "$0")"
 V="$(node -p 'require("./package.json").version')"
 BUILT=target/wasm32-unknown-unknown/release/game_engine.wasm
@@ -16,7 +18,7 @@ BUILT=target/wasm32-unknown-unknown/release/game_engine.wasm
 # build <features> <file> <what it is>
 build() {
   cargo build --release --target wasm32-unknown-unknown --no-default-features --features "$1"
-  npx -y -p binaryen@latest wasm-opt "$BUILT" -Oz -o "$BUILT.small"
+  if [ -n "$DRAFT" ]; then cp "$BUILT" "$BUILT.small"; else npx -y -p binaryen@latest wasm-opt "$BUILT" -Oz -o "$BUILT.small"; fi
   {
     echo "// $3 as WebAssembly (game-engine $V, \`./build-js.sh\`), base64. Generated."
     printf "export const WASM =\n  '"

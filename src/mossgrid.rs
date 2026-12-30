@@ -72,6 +72,57 @@ fn harbour_arg(args: &Value) -> Result<(harbour::Puzzle, Vec<usize>), String> {
     Ok((p, boats))
 }
 
+/// A Paper Colours sheet back from the request: its touching pairs, its areas' colours and how many colours there are.
+fn paper_arg(args: &Value) -> Result<(Vec<[u8; 2]>, Vec<u8>, u8), String> {
+    let (edges, colours, palette): (Vec<[u8; 2]>, Vec<u8>, u8) = (arg(args, "edges")?, arg(args, "colours")?, arg(args, "palette")?);
+    let n = colours.len();
+    if !(1..=paper_colours::MAX_AREAS).contains(&n) || !(2..=paper_colours::MAX_COLOURS as u8).contains(&palette) || colours.iter().any(|&c| c >= palette) || edges.iter().any(|e| e.iter().any(|&a| a as usize >= n)) {
+        return Err("1 to 21 `colours` each below `palette` (2 to 5), and `edges` between areas".into());
+    }
+    Ok((edges, colours, palette))
+}
+
+fn paper_fold_json(p: paper_fold::Puzzle) -> Value {
+    json!({"cols": p.cols, "rows": p.rows, "paper": p.paper, "creases": p.creases, "target": p.target, "best": p.best})
+}
+
+/// A Paper Fold level back from the request (what a screen holds of one), and the folds made so far.
+fn paper_fold_arg(args: &Value) -> Result<(paper_fold::Puzzle, Vec<paper_fold::Fold>), String> {
+    let p = paper_fold::Puzzle { cols: arg(args, "cols")?, rows: arg(args, "rows")?, paper: arg(args, "paper")?, creases: arg(args, "creases")?, target: arg(args, "target")?, best: 0 };
+    let n = p.cols.checked_mul(p.rows).unwrap_or(0);
+    let t = &p.target;
+    let folds: Vec<paper_fold::Fold> = arg(args, "folds")?;
+    if n == 0 || n > paper_fold::MAX_CELLS || p.paper.len() != n || p.paper.iter().any(|&c| c > 1 + paper_fold::STRIPES) {
+        return Err("a table of at most 36 squares, and for each `paper` 0 to 4".into());
+    }
+    if p.creases.len() > 8 || p.creases.iter().any(|c| c.at == 0 || c.at >= if c.vertical { p.cols } else { p.rows }) {
+        return Err("at most 8 `creases`, each inside the table".into());
+    }
+    if t.cols > p.cols || t.rows > p.rows || t.cells.len() != t.cols * t.rows || folds.len() > 64 {
+        return Err("a `target` that fits the table, and at most 64 `folds`".into());
+    }
+    Ok((p, folds))
+}
+
+fn block_json(p: rolling_block::Puzzle) -> Value {
+    json!({"cols": p.cols, "rows": p.rows, "cells": p.cells, "group": p.group, "start": p.start, "goal": p.goal, "up": p.up, "best": p.best})
+}
+
+/// A Rolling Block level back from the request, and the block's position it asks about (x, y, how it lies, the bridges raised).
+fn block_arg(args: &Value) -> Result<(rolling_block::Puzzle, rolling_block::State), String> {
+    let p = rolling_block::Puzzle { cols: arg(args, "cols")?, rows: arg(args, "rows")?, cells: arg(args, "cells")?, group: arg(args, "group")?, start: arg(args, "start")?, goal: arg(args, "goal")?, up: arg(args, "up")?, best: 0 };
+    let n = p.cols.checked_mul(p.rows).unwrap_or(0);
+    if n == 0 || p.cols > 16 || p.rows > 16 || p.cells.len() != n || p.group.len() != n || p.cells.iter().any(|&c| c > rolling_block::BRIDGE) || p.group.iter().any(|&g| g as usize >= rolling_block::GROUPS) || p.start >= n || p.goal >= n || p.up >> rolling_block::GROUPS != 0 {
+        return Err("a floor of at most 16 × 16 tiles, with for each its `cells` kind 0 to 6 and its `group` 0 or 1".into());
+    }
+    let at: Vec<i32> = arg(args, "state")?;
+    let [x, y, o, mask] = at[..] else { return Err("`state` is [x, y, how it lies 0 to 2, bridges raised]".into()) };
+    if !(0..p.cols as i32).contains(&x) || !(0..p.rows as i32).contains(&y) || !(0..3).contains(&o) || mask < 0 || mask >> rolling_block::GROUPS != 0 {
+        return Err("`state` is [x, y, how it lies 0 to 2, bridges raised] on the floor".into());
+    }
+    Ok((p, rolling_block::State { x, y, o: o as u8, mask: mask as u8 }))
+}
+
 /// An Animal Rooms level back from the request.
 fn rooms_arg(args: &Value) -> Result<animal_rooms::Puzzle, String> {
     let k = animal_rooms::KINDS;
@@ -229,6 +280,16 @@ fn slitherlink_json(p: slitherlink::Puzzle, par_s: u32) -> Value {
 
 fn nurikabe_json(p: nurikabe::Puzzle, par_s: u32) -> Value {
     json!({"size": p.size, "clues": p.clues, "solution": p.solution, "par_s": par_s})
+}
+
+/// A Four Tiles board from the request: its side and each square's area.
+fn tiles_arg(args: &Value) -> Result<(usize, Vec<usize>), String> {
+    let n = size_arg(args, 12)?;
+    let area: Vec<usize> = arg(args, "area")?;
+    if area.len() != n * n || area.iter().any(|&a| a >= n * n) {
+        return Err("`area` is a number for each square, below size × size".into());
+    }
+    Ok((n, area))
 }
 
 fn fillomino_json(p: fillomino::Puzzle, par_s: u32) -> Value {
@@ -716,10 +777,26 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             arg(args, "puzzle")?,
             arg(args, "won")?
         )),
+        "cup_pong.start" => json!(cup_pong::start(arg(args, "seed")?, arg(args, "first")?)),
+        "cup_pong.view" => json!(cup_pong::view(&arg(args, "state")?)),
+        "cup_pong.play" => json!(cup_pong::play(&arg(args, "state")?, arg(args, "player")?, &arg(args, "move")?)?),
+        "penalties.start" => json!(penalties::start(arg(args, "seed")?, arg(args, "first")?)),
+        "penalties.view" => json!(penalties::view(&arg(args, "state")?)),
+        "penalties.commit" => json!(penalties::commit(&arg(args, "choice")?, &arg::<String>(args, "salt")?)?),
+        "penalties.spread" => json!(penalties::spread(arg(args, "power")?)),
+        "penalties.play" => json!(penalties::play(&arg(args, "state")?, arg(args, "player")?, &arg(args, "move")?)?),
         "checkers.start" => json!(checkers::start(arg(args, "light_first")?)),
         "checkers.view" => json!(checkers::view(&arg(args, "state")?)?),
         "checkers.play" => json!(checkers::play(&arg(args, "state")?, &arg::<Vec<u8>>(args, "path")?)?),
         "checkers.reply" => json!(checkers::reply(&arg(args, "state")?, arg(args, "level")?, arg(args, "seed")?)?),
+        "tawla.start" => json!(tawla::start(arg(args, "seed")?, arg(args, "first")?, arg(args, "to")?)?),
+        "tawla.view" => json!(tawla::view(&arg(args, "state")?, &arg::<Vec<tawla::Step>>(args, "steps")?)?),
+        "tawla.play" => json!(tawla::play(&arg(args, "state")?, arg(args, "player")?, &arg::<tawla::Move>(args, "move")?)?),
+        "pool.table" => json!(pool::table()),
+        "pool.start" => json!(pool::start(arg(args, "seed")?, arg(args, "first")?)),
+        "pool.view" => json!(pool::view(&arg(args, "state")?)),
+        "pool.place" => json!(pool::placed(&arg(args, "state")?, arg(args, "x")?, arg(args, "y")?)),
+        "pool.play" => json!(pool::play(&arg(args, "state")?, arg(args, "player")?, &arg::<pool::Move>(args, "move")?)?),
         "go.play" => json!(go::play(&arg(args, "puzzle")?, arg(args, "at")?)?),
         "go.hint" => json!(go::hint(&arg(args, "puzzle")?)?),
         "go.stars" => json!(go::stars(arg(args, "misses")?)),
@@ -1061,6 +1138,60 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             json!(harbour::hint(&p, &boats).map(|(boat, dir, rests)| json!({"boat": boat, "dir": dir, "rests": rests})))
         }
         "harbour.stars" => json!(tube_sort::stars(arg(args, "best")?, arg(args, "moves")?)),
+        "rolling_block.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            block_json(rolling_block::level(level))
+        }
+        "rolling_block.step" => {
+            let (p, s) = block_arg(args)?;
+            let dir: usize = arg(args, "dir")?;
+            if dir > 3 {
+                return Err("`dir` is 0 to 3".into());
+            }
+            let m = rolling_block::step(&p, &s, dir);
+            let fall = m.fall.map(|f| if f == rolling_block::Fall::Weak { "weak" } else { "off" });
+            json!({"to": [m.to.x, m.to.y, m.to.o, m.to.mask], "fall": fall, "solved": m.solved})
+        }
+        "rolling_block.hint" => {
+            let (p, s) = block_arg(args)?;
+            json!(rolling_block::hint(&p, &s))
+        }
+        "rolling_block.stars" => json!(rolling_block::stars(arg(args, "best")?, arg(args, "moves")?)),
+        "paper_fold.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            paper_fold_json(paper_fold::level(level))
+        }
+        "paper_fold.play" => {
+            let (p, folds) = paper_fold_arg(args)?;
+            json!(paper_fold::play(&p, &folds))
+        }
+        "paper_fold.hint" => {
+            let (p, folds) = paper_fold_arg(args)?;
+            json!(paper_fold::hint(&p, &folds))
+        }
+        "paper_fold.stars" => json!(tube_sort::stars(arg(args, "best")?, arg(args, "moves")?)),
+        "paper_colours.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            json!(paper_colours::level(level))
+        }
+        "paper_colours.tap" => {
+            let (edges, colours, palette) = paper_arg(args)?;
+            json!(paper_colours::tap(&edges, &colours, palette, arg(args, "area")?, arg(args, "colour")?))
+        }
+        "paper_colours.hint" => {
+            let (edges, colours, palette) = paper_arg(args)?;
+            json!(paper_colours::hint(&edges, &colours, palette))
+        }
+        "paper_colours.stars" => json!(paper_colours::stars(arg(args, "best")?, arg(args, "taps")?)),
         "colour_light.level" => {
             let level: u32 = arg(args, "level")?;
             if !(1..=100).contains(&level) {
@@ -1217,6 +1348,15 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             solved_json(&shadings, done)
         }
         "nurikabe.stars" => json!(nurikabe::stars(arg(args, "par_s")?, arg(args, "ms")?)),
+        "four_tiles.check" => {
+            let (n, area) = tiles_arg(args)?;
+            json!(four_tiles::check(n, &area, &cells_arg(args, "shaded", n * n)?))
+        }
+        "four_tiles.hint" => {
+            let (n, area) = tiles_arg(args)?;
+            let (solution, shaded, dots) = (cells_arg(args, "solution", n * n)?, cells_arg(args, "shaded", n * n)?, cells_arg(args, "dots", n * n)?);
+            json!(four_tiles::hint(n, &area, &solution, &shaded, &dots))
+        }
         "fillomino.level" => {
             let (p, par_s) = fillomino::level(level_arg(args)?);
             fillomino_json(p, par_s)

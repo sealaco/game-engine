@@ -445,6 +445,138 @@ export const checkers = {
   reply: (state: CheckersState, level: number, seed: number) => call<CheckersMove | null>('checkers.reply', { state, level, seed }),
 }
 
+/** One die played: a checker from a point to another in the mover's own numbering (24 down to 1; 25 the bar, 0 off the board). */
+export interface TawlaStep {
+  from: number
+  to: number
+  die: number
+}
+
+export interface TawlaBoard {
+  /** The checkers on each point by player 0's numbering 1 to 24: positive his, negative the other's. */
+  pts: number[]
+  bar: [number, number]
+  off: [number, number]
+}
+
+/** A match of Tawla as both phones keep it: made only from the seed and the turns played. */
+export interface TawlaState {
+  seed: number
+  /** Who played first in game 0; the games after alternate. */
+  first: 0 | 1
+  /** Points that win the match (1, 3 or 5). */
+  to: number
+  /** Games finished. */
+  game: number
+  score: [number, number]
+  turns: number
+  turn: 0 | 1
+  /** The turn's dice; 0 and 0 once the match is over. */
+  dice: [number, number]
+  board: TawlaBoard
+  winner: 0 | 1 | null
+  /** The game before: who won it and for how many points. */
+  last: { by: 0 | 1; points: number } | null
+}
+
+/** A turn: the steps of its dice (empty when none can be played). */
+export type TawlaMove = TawlaStep[]
+
+export interface TawlaView {
+  /** The board after the steps given. */
+  board: TawlaBoard
+  /** Each step that may come next; `hit` sends a lone checker of the other to the bar. */
+  steps: (TawlaStep & { hit: boolean })[]
+  /** The steps given are a whole turn. */
+  done: boolean
+  /** Nothing can be played: the turn is passed with an empty move. */
+  pass: boolean
+}
+
+export type TawlaEvent =
+  | { kind: 'step'; from: number; to: number; die: number; hit: boolean; player: 0 | 1; board: TawlaBoard }
+  | { kind: 'pass'; player: 0 | 1 }
+  | { kind: 'game'; by: 0 | 1; points: number; board: TawlaBoard }
+
+export const tawla = {
+  /** A match to 1, 3 or 5 points; `first` plays first in its first game. */
+  start: (seed: number, first: 0 | 1, to: 1 | 3 | 5) => call<TawlaState>('tawla.start', { seed, first, to }),
+  /** What the screen needs after `steps` of the turn (none at its start); throws for steps the rules don't allow. */
+  view: (state: TawlaState, steps: TawlaStep[] = []) => call<TawlaView>('tawla.view', { state, steps }),
+  /** The match after `player`'s whole turn, and what happened, for the screen to play back. */
+  play: (state: TawlaState, player: 0 | 1, move: TawlaMove) => call<{ state: TawlaState; events: TawlaEvent[] }>('tawla.play', { state, player, move }),
+}
+
+/**
+ * 8 Ball Pool: balls and table in 1/65536 mm (`PoolTable.fp` to the mm), x across the table and y down it, the break end at the bottom.
+ * `x` and `y` hold balls 0 (cue) to 15; `down` has a bit for each ball potted.
+ */
+export interface PoolState {
+  x: number[]
+  y: number[]
+  down: number
+  turn: 0 | 1
+  /** The player who has the solids, once decided. */
+  solids: 0 | 1 | null
+  /** The player to move may put the cue ball anywhere (behind the head string on the break). */
+  hand: boolean
+  breaking: boolean
+  winner: 0 | 1 | null
+  shots: number
+}
+
+/** Aim in hundredths of a degree (0 up the table, clockwise), strength 1 to 1000, spin [side, follow] (right and up, each -100 to 100, within a circle of 100), and where to put the cue ball when in hand. */
+export interface PoolMove {
+  angle: number
+  strength: number
+  spin: [number, number]
+  place: [number, number] | null
+}
+
+/** The film of a shot, in 0.1 mm and ms: balls that moved (`[ball, x, y]`), knocks (`b` 255 is the cue stick) and rail bounces at a strength 1 to 100, pots (`pocket` 0 to 5). */
+export type PoolEvent =
+  | { k: 'f'; t: number; b: [number, number, number][] }
+  | { k: 'knock'; t: number; a: number; b: number; s: number }
+  | { k: 'rail'; t: number; a: number; s: number }
+  | { k: 'pot'; t: number; ball: number; pocket: number }
+
+export interface PoolView {
+  state: PoolState
+  turn: 0 | 1
+  hand: boolean
+  breaking: boolean
+  over: 0 | 1 | null
+  /** Each player's balls still up once decided (the 8 last). */
+  left: [number[], number[]]
+  groups: [('solids' | 'stripes') | null, ('solids' | 'stripes') | null]
+}
+
+export interface PoolTable {
+  fp: number
+  w: number
+  l: number
+  /** A ball's radius. */
+  r: number
+  /** The head string's y: the break is from behind it. */
+  head: number
+  jaw_r: number
+  /** Pockets (x, y, radius) and the jaw tips (x, y). */
+  pockets: [number, number, number][]
+  tips: [number, number][]
+}
+
+export const pool = {
+  table: () => call<PoolTable>('pool.table'),
+  /** A match: the balls racked (the seed mixes them), the cue ball on the head string, `first` to break. */
+  start: (seed: number, first: 0 | 1) => call<PoolState>('pool.start', { seed, first }),
+  view: (state: PoolState) => call<PoolView>('pool.view', { state }),
+  /** The nearest place the cue ball may be put to (x, y). */
+  place: (state: PoolState, x: number, y: number) => call<[number, number]>('pool.place', { state, x, y }),
+  /** The match after `player`'s shot, its film, and the foul it was (if any). Throws for a move the rules don't allow. */
+  play: (state: PoolState, player: 0 | 1, move: PoolMove) =>
+    call<{ state: PoolState; events: PoolEvent[]; foul: string | null; potted: number[] }>('pool.play', { state, player, move }),
+}
+
 /** A bolt lists its nuts (colours 0..8) from the bottom. */
 export type Bolts = number[][]
 
@@ -1518,6 +1650,129 @@ export const harbour = {
   stars: (best: number, moves: number) => call<Stars>('harbour.stars', { best, moves }),
 }
 
+/** A crease of a Paper Fold sheet: the line before column (`vertical`) or row `at` of the table. */
+export interface PaperFoldCrease {
+  vertical: boolean
+  at: number
+}
+
+/** A fold: along crease number `crease`, the paper on the higher numbered side (right of a vertical crease, below a horizontal one) turns over when `high`, else the other side. */
+export interface PaperFoldFold {
+  crease: number
+  high: boolean
+}
+
+/**
+ * A level of Paper Fold: a sheet of paper (cream on its front, another colour on its back) lies on a `cols` × `rows` table, with creases
+ * at fixed lines. A fold turns the paper on one side of a crease over the line, on top of what lies on the other side; it must land on the
+ * table, and leave paper behind. Fold until what is seen from above is the `target`: the look of each square (a number as in
+ * `PaperFoldView.looks`), cropped to its bounding box and moved anywhere. Squares are numbered row by row.
+ */
+export interface PaperFoldLevel {
+  cols: number
+  rows: number
+  /** Each square of the table: 0 for no paper, else 1 plus the mark printed on the cream side there (0 none, 1 dot, 2 leaf, 3 stripes). */
+  paper: number[]
+  creases: PaperFoldCrease[]
+  target: { cols: number; rows: number; cells: number[] }
+  /** The fewest folds that make the target (proven by a search). */
+  best: number
+}
+
+/** What the table shows after some folds. */
+export interface PaperFoldView {
+  /** The top layer of each square, plus 1 (0: none): after taking 1, the low six bits are the square of the sheet it is, 64 means turned across a vertical crease and 128 across a horizontal one. */
+  top: number[]
+  /** What each square looks like from above: 0 none; else after taking 1, bit 0 is its back showing, bits 1-2 the mark printed there (cream side only), bit 3 a leaf turned half round. */
+  looks: number[]
+  /** How many layers lie on each square. */
+  layers: number[]
+  /** The table shows the target. */
+  solved: boolean
+}
+
+export const paperFold = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<PaperFoldLevel>('paper_fold.level', { level }),
+  /** The table after `folds` made one by one from the start; null when one of them can't be made (no paper on a side, or paper that would land off the table). */
+  play: (b: PaperFoldLevel, folds: PaperFoldFold[]) => call<PaperFoldView | null>('paper_fold.play', { cols: b.cols, rows: b.rows, paper: b.paper, creases: b.creases, target: b.target, folds }),
+  /** The next fold of a shortest way to the target from the table after `folds`; null when it shows the target or no way is left (undo). */
+  hint: (b: PaperFoldLevel, folds: PaperFoldFold[]) => call<PaperFoldFold | null>('paper_fold.hint', { cols: b.cols, rows: b.rows, paper: b.paper, creases: b.creases, target: b.target, folds }),
+  /** 3 stars at the fewest folds, 2 within half as many again, else 1. */
+  stars: (best: number, folds: number) => call<Stars>('paper_fold.stars', { best, moves: folds }),
+}
+
+/**
+ * A level of Paper Colours: a sheet of coloured paper cut into areas. Choose a colour and tap an area: all of it (and the
+ * neighbours of its colour that touch it) takes that colour and joins those that already have it. Make the sheet one colour in
+ * the fewest taps. The sheet is a grid of squares (`kind` 0) or triangles (`kind` 1: `cols` of them in a row, an up one and a
+ * down one in turn, the first row's first one up); `cells` says which area each cell belongs to, row by row.
+ */
+export interface PaperColoursLevel {
+  kind: number
+  cols: number
+  rows: number
+  cells: number[]
+  /** The pairs of areas that touch along a side. */
+  edges: [number, number][]
+  /** Each area's colour at the start, 0 to `palette` - 1. */
+  colours: number[]
+  palette: number
+  /** The fewest taps (proven by a search). */
+  best: number
+}
+
+export const paperColours = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<PaperColoursLevel>('paper_colours.level', { level }),
+  /** `area` tapped with `colour`: all the sheet's colours after it, the areas that turned, and whether the sheet is one colour. Null when it already has that colour. */
+  tap: (b: PaperColoursLevel, colours: number[], area: number, colour: number) =>
+    call<{ colours: number[]; turned: number[]; solved: boolean } | null>('paper_colours.tap', { edges: b.edges, colours, palette: b.palette, area, colour }),
+  /** The next tap of a shortest way: the area, its colour, and the areas that join it; null when the sheet is done or the search is too long. */
+  hint: (b: PaperColoursLevel, colours: number[]) => call<{ area: number; colour: number; joins: number[] } | null>('paper_colours.hint', { edges: b.edges, colours, palette: b.palette }),
+  /** 3 stars at the fewest taps, 2 within half as many again, else 1. */
+  stars: (best: number, taps: number) => call<Stars>('paper_colours.stars', { best, taps }),
+}
+
+/**
+ * A level of Rolling Block: a stone block, 1 × 1 × 2, on a floor of tiles with gaps. A swipe tips it over an edge (standing it
+ * covers one tile, lying two); off the edge it falls and is back where it was. Bring it upright into the hole. Cells are
+ * numbered row by row; directions are 0 up, 1 right, 2 down, 3 left.
+ */
+export interface RollingBlockLevel {
+  cols: number
+  rows: number
+  /** Each tile: 0 gap, 1 stone, 2 weak (breaks under a standing block), 3 the hole, 4 a plate any touch presses, 5 a plate only a standing block presses, 6 a bridge tile. */
+  cells: number[]
+  /** The group, 0 or 1, of each plate and bridge tile: a plate raises or lowers its group's bridges. */
+  group: number[]
+  /** The tile the block starts standing on, and the hole. */
+  start: number
+  goal: number
+  /** The groups raised at the start (a bit each). */
+  up: number
+  /** The fewest moves (proven by a search). */
+  best: number
+}
+
+/** The block's place: [x, y of its first tile, how it lies (0 standing, 1 along x, 2 along y), the bridges raised as bits]. */
+export type RollingBlockState = [number, number, number, number]
+
+export const rollingBlock = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<RollingBlockLevel>('rolling_block.level', { level }),
+  /** The state the level starts in. */
+  first: (b: RollingBlockLevel): RollingBlockState => [b.start % b.cols, Math.floor(b.start / b.cols), 0, b.up],
+  /** The block tipped towards `dir`: where it lies (when it falls, where it tried to), why it fell (null: it didn't), and whether it stands in the hole. */
+  step: (b: RollingBlockLevel, state: RollingBlockState, dir: number) =>
+    call<{ to: RollingBlockState; fall: 'off' | 'weak' | null; solved: boolean }>('rolling_block.step', { cols: b.cols, rows: b.rows, cells: b.cells, group: b.group, start: b.start, goal: b.goal, up: b.up, state, dir }),
+  /** The next tip of a shortest way into the hole; null when the block is home or no way is left (undo). */
+  hint: (b: RollingBlockLevel, state: RollingBlockState) =>
+    call<number | null>('rolling_block.hint', { cols: b.cols, rows: b.rows, cells: b.cells, group: b.group, start: b.start, goal: b.goal, up: b.up, state }),
+  /** 3 stars at the fewest moves, 2 within half as many again, else 1. */
+  stars: (best: number, moves: number) => call<Stars>('rolling_block.stars', { best, moves }),
+}
+
 /**
  * A level of Colour Light: a bed of `w` × `h` squares (`y * w + x`) with lamps. A lamp shines along its row or column until a
  * wall or another lamp stops it; give each lamp a colour so that every flower gets exactly the mix it needs. Lights mix as
@@ -1609,6 +1864,37 @@ export const nurikabe = {
   /** The shadings that fit the numbers (up to two are looked for), with the first. */
   solve: (b: Pick<NurikabeLevel, 'size' | 'clues'>) => call<Solved<number[]>>('nurikabe.solve', { size: b.size, clues: b.clues }),
   stars: (par_s: number, ms: number) => call<Stars>('nurikabe.stars', { par_s, ms }),
+}
+
+/**
+ * A level of Four Tiles: the board is cut into areas; in each, shade four squares that touch, in the shape of an L, an I, a T
+ * or an S. All shaded squares join, none makes a 2 × 2 block, and two pieces of one shape never touch side by side. One
+ * solution, found by reasoning alone.
+ */
+export interface FourTilesLevel {
+  size: number
+  /** The area of each square, row by row. */
+  area: number[]
+  /** The shaded squares, in order. */
+  solution: number[]
+  /** How much reasoning the level takes: more is harder. */
+  grade: number
+  par_s: number
+}
+
+/** One step toward the answer: the square, whether it is shaded, the rule that says so and the squares that show why. */
+export interface FourTilesHint {
+  cell: number
+  shade: boolean
+  why: 'only' | 'pool' | 'touch' | 'squeeze' | 'cut' | 'bridge' | 'what_if' | 'wrong'
+  because: number[]
+}
+
+export const fourTiles = {
+  /** The shape (0 L, 1 I, 2 T, 3 S, or -1) of each square of a finished piece, the squares that break a rule (`bad`: 2 × 2 blocks, same shapes touching, too many in an area), the squares cut off once every area has its piece, and whether solved. */
+  check: (b: Pick<FourTilesLevel, 'size' | 'area'>, shaded: number[]) => call<{ shape: number[]; bad: number[]; cut_off: number[]; solved: boolean }>('four_tiles.check', { size: b.size, area: b.area, shaded }),
+  /** The next step from what the player has (null once solved); `dots` are the squares marked as not shaded. */
+  hint: (b: FourTilesLevel, shaded: number[], dots: number[]) => call<FourTilesHint | null>('four_tiles.hint', { size: b.size, area: b.area, solution: b.solution, shaded, dots }),
 }
 
 /**
@@ -4254,4 +4540,101 @@ export const lapromo = {
   whatComesNext: whatComesNextRules,
   equation: equationRules,
   trace: traceRules,
+}
+
+/** A cup's place on the table (0.01 mm: x across from the middle, y along from the thrower's end). */
+export type CupPongCup = [number, number]
+/** A match of Cup Pong: the cups left at each side's end (the other side throws at them), whose turn and the throws left. */
+export interface CupPongState {
+  cups: [CupPongCup[], CupPongCup[]]
+  /** `last`: the one who threw first has cleared the cups and the other has his last turn; `overtime`: one throw each. */
+  phase: 'play' | 'last' | 'overtime'
+  turn: 0 | 1
+  left: number
+  sunk: number
+  first: 0 | 1
+  round: number
+  closed: [boolean, boolean]
+  ot_first_in: boolean
+  coin: 0 | 1
+  winner: 0 | 1 | null
+}
+/** A throw: the sideways slope of its direction (-400 to 400, per mille of forward) and its strength (0 to 1000). */
+export interface CupPongMove {
+  aim: number
+  power: number
+}
+/** What a throw did, in order: the ball's places (x, y, z in 0.01 mm) every `step_ms`, knocks at a place, a cup it dropped into, the three cups closing up, the turn again, the end. */
+export type CupPongEvent =
+  | { kind: 'fly'; points: [number, number, number][]; step_ms: number }
+  | { kind: 'knock'; at: number; on: 'table' | 'rim' | 'wall'; power: number }
+  | { kind: 'sink'; cup: number }
+  | { kind: 'close'; side: 0 | 1; cups: CupPongCup[] }
+  | { kind: 'back' }
+  | { kind: 'win'; side: 0 | 1 }
+export interface CupPongView {
+  /** Who throws; null when it is over. */
+  turn: 0 | 1 | null
+  left: number
+  winner: 0 | 1 | null
+  cups: [number, number]
+}
+
+export const cupPong = {
+  /** `first` throws first. */
+  start: (seed: number, first: 0 | 1) => call<CupPongState>('cup_pong.start', { seed, first }),
+  view: (state: CupPongState) => call<CupPongView>('cup_pong.view', { state }),
+  /** The match after `player`'s throw and the film of it; a throw that isn't allowed throws an error. */
+  play: (state: CupPongState, player: 0 | 1, move: CupPongMove) => call<{ state: CupPongState; events: CupPongEvent[] }>('cup_pong.play', { state, player, move }),
+}
+
+/** What a player picks in secret (millimetres in the goal, 0 at the middle of the line and the grass): the shooter a place (x -4500 to 4500, y 0 to 3000) and a strength (0 to 1000), the keeper where his hands go (x within the posts, y up to the bar, `power` 0). */
+export interface PenaltiesChoice {
+  x: number
+  y: number
+  power: number
+}
+/** A shootout: five kicks each, then sudden death. A kick is four moves in order (shooter's hash, keeper's hash, shooter's choice, keeper's choice). `record` is each side's kicks, true for a goal. */
+export interface PenaltiesState {
+  seed: number
+  first: 0 | 1
+  kick: number
+  record: [boolean[], boolean[]]
+  hashes: [string | null, string | null]
+  shown: [PenaltiesChoice | null, PenaltiesChoice | null]
+  winner: 0 | 1 | null
+}
+export type PenaltiesMove = { commit: { hash: string } } | { reveal: { choice: PenaltiesChoice; salt: string } }
+export type PenaltiesResult = 'goal' | 'saved' | 'post' | 'post_in' | 'wide' | 'over'
+/** A kick's film: the ball's places (x across, depth from the spot, height) every `step_ms`, the keeper's hands from where they wait to where they got to in `ms`, how it ended and where the ball came to rest, the score, the end. */
+export type PenaltiesEvent =
+  | { kind: 'shot'; shooter: 0 | 1; ball: [number, number, number][]; step_ms: number }
+  | { kind: 'dive'; keeper: 0 | 1; from: [number, number]; to: [number, number]; ms: number }
+  | { kind: 'ended'; result: PenaltiesResult; at: [number, number]; rest: [number, number, number] }
+  | { kind: 'score'; goals: [number, number] }
+  | { kind: 'win'; side: 0 | 1 }
+export interface PenaltiesView {
+  /** Who moves next; null when it is over. */
+  turn: 0 | 1 | null
+  /** What that move is: `hash` (the hash of a choice and a salt) or `choice` (the choice itself, shown). */
+  asks: 'hash' | 'choice'
+  shooter: 0 | 1
+  keeper: 0 | 1
+  kick: number
+  goals: [number, number]
+  /** The kicks each side has taken. */
+  taken: [number, number]
+  sudden_death: boolean
+  winner: 0 | 1 | null
+}
+
+export const penalties = {
+  start: (seed: number, first: 0 | 1) => call<PenaltiesState>('penalties.start', { seed, first }),
+  view: (state: PenaltiesState) => call<PenaltiesView>('penalties.view', { state }),
+  /** The hash to send first for a choice and a salt (1 to 64 letters and digits). */
+  commit: (choice: PenaltiesChoice, salt: string) => call<string>('penalties.commit', { choice, salt }),
+  /** How far a shot of this strength may miss its place, across and up (mm): the harder, the wilder. */
+  spread: (power: number) => call<[number, number]>('penalties.spread', { power }),
+  /** The match after `player`'s move (and the film when it finished a kick); an out of order move, or a choice that isn't the one sent first, throws an error. */
+  play: (state: PenaltiesState, player: 0 | 1, move: PenaltiesMove) => call<{ state: PenaltiesState; events: PenaltiesEvent[] }>('penalties.play', { state, player, move }),
 }

@@ -17,7 +17,7 @@ pub struct Puzzle {
 }
 
 /// The cells beside `k` (up, down, left, right) on an n × n board.
-fn neighbours(n: usize, k: usize) -> impl Iterator<Item = usize> {
+pub(crate) fn neighbours(n: usize, k: usize) -> impl Iterator<Item = usize> {
     let (r, c) = (k / n, k % n);
     [
         (r > 0).then(|| k.wrapping_sub(n)),
@@ -30,7 +30,7 @@ fn neighbours(n: usize, k: usize) -> impl Iterator<Item = usize> {
 }
 
 /// The 2 × 2 blocks (top-left cells) a cell is in.
-fn blocks(n: usize, k: usize) -> impl Iterator<Item = usize> {
+pub(crate) fn blocks(n: usize, k: usize) -> impl Iterator<Item = usize> {
     let (r, c) = (k / n, k % n);
     [(0, 0), (0, 1), (1, 0), (1, 1)]
         .into_iter()
@@ -470,7 +470,7 @@ fn deal(rng: &mut Rng, n: usize, grow: f64, most: usize) -> Option<(Vec<bool>, V
 }
 
 /// Whether the shaded cells stay joined (and some are left) when `gone` is no longer shaded.
-fn sea_without(n: usize, shaded: &[bool], gone: usize) -> bool {
+pub(crate) fn sea_without(n: usize, shaded: &[bool], gone: usize) -> bool {
     let cells: Vec<usize> = (0..n * n).filter(|&k| k != gone && shaded[k]).collect();
     let Some(&start) = cells.first() else {
         return false;
