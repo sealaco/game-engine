@@ -150,7 +150,7 @@ fn balls_never_overlap_or_gain_motion() {
             s = pool::start(rng.next_u64(), 0);
         }
     }
-    // pushed together a little at most (1 mm in 57)
+    // pushed together a little at most (1 mm in 76)
     assert!(worst_gap > -FP, "balls overlapped by {} mm", -worst_gap as f64 / FP as f64);
     println!("{steps} steps, worst overlap {} mm", -worst_gap as f64 / FP as f64);
 }

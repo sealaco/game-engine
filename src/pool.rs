@@ -15,8 +15,8 @@ pub const FP: i64 = 1 << 16;
 /// The cloth, 1270 × 2540 mm; ball centres stay `R` from the cushions.
 pub const W: i64 = 1270 * FP;
 pub const L: i64 = 2540 * FP;
-/// A ball's radius (57 mm across).
-pub const R: i64 = 57 * FP / 2;
+/// A ball's radius: 76 mm across, a quarter more than a real ball so it reads on a phone.
+pub const R: i64 = 38 * FP;
 const D: i64 = 2 * R;
 /// The head string: on the break the cue ball goes behind it.
 pub const HEAD: i64 = L / 4;
@@ -25,18 +25,18 @@ const FOOT: i64 = L / 4 * 3;
 const BALLS: usize = 16;
 
 /// Corner pockets' mouths: the cushion ends this far from the corner (mm); the side pockets' half-mouth.
-const CORNER_MOUTH: i64 = 85 * FP;
-const SIDE_MOUTH: i64 = 65 * FP;
+const CORNER_MOUTH: i64 = 105 * FP;
+const SIDE_MOUTH: i64 = 78 * FP;
 /// The jaws' tips are round, this wide.
 const JAW_R: i64 = 10 * FP;
 /// A pocket takes a ball whose centre comes within (x, y, radius), all outside the cushions' line.
 const POCKETS: [(i64, i64, i64); 6] = [
-    (-12 * FP, -12 * FP, 64 * FP),
-    (W + 12 * FP, -12 * FP, 64 * FP),
-    (-30 * FP, L / 2, 48 * FP),
-    (W + 30 * FP, L / 2, 48 * FP),
-    (-12 * FP, L + 12 * FP, 64 * FP),
-    (W + 12 * FP, L + 12 * FP, 64 * FP),
+    (-12 * FP, -12 * FP, 76 * FP),
+    (W + 12 * FP, -12 * FP, 76 * FP),
+    (-34 * FP, L / 2, 58 * FP),
+    (W + 34 * FP, L / 2, 58 * FP),
+    (-12 * FP, L + 12 * FP, 76 * FP),
+    (W + 12 * FP, L + 12 * FP, 76 * FP),
 ];
 /// The twelve jaw tips.
 const TIPS: [(i64, i64); 12] = [

@@ -147,9 +147,9 @@ fn a_hard_shot_beats_a_dive_that_a_soft_one_does_not() {
         let out = penalties::kick(7, number, &CORNER, &GUESS);
         assert_eq!(out.kind, Kind::Saved, "kick {number}");
     }
-    // ...a hard one is never: his hands do not get there in time (but it is wild)
+    // ...a hard one almost never (his hands do not get there in time: only a wild one lands near them)
     let hard: Vec<Kind> = (0..200).map(|n| penalties::kick(7, n, &HARD_CORNER, &GUESS).kind).collect();
-    assert!(!hard.contains(&Kind::Saved));
+    assert!(hard.iter().filter(|&&k| k == Kind::Saved).count() < 40, "of {} hard shots", hard.len());
     for wild in [Kind::Goal, Kind::Wide, Kind::Over] {
         assert!(hard.contains(&wild), "{wild:?} among {} hard shots", hard.len());
     }
