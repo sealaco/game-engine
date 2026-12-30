@@ -26,7 +26,7 @@ const HAND: [i64; 3] = [0, -2000, 25_000];
 /// What a throw may be asked for: the sideways slope (per mille of the way forward) and the strength.
 pub const MAX_AIM: i32 = 400;
 pub const MAX_POWER: i32 = 1000;
-/// The ball leaves 4 up for every 3 along (a high arc drops steeply, over the cups in front); its speed runs from `SPEED_MIN` with the strength (mm/s).
+/// The ball leaves 40° up (an arc that drops steeply over the cups in front, and stays in the camera's view); its speed runs from `SPEED_MIN` with the strength (mm/s).
 const SPEED_MIN: i64 = 3900;
 const SPEED_PER_POWER_TENTH: i64 = 14;
 /// What is kept (per mille) of the speed at the table, a rim, a cup's wall and the table's rolling each tick.
@@ -175,8 +175,8 @@ fn launch(mv: &Move) -> Ball {
     let speed = (SPEED_MIN + mv.power as i64 * SPEED_PER_POWER_TENTH / 10) * 4 / 10; // mm/s to units a tick
     let aim = mv.aim as i64;
     let norm = isqrt(aim * aim + 1_000_000);
-    let flat = speed * 3 / 5;
-    Ball { p: HAND, v: [flat * aim / norm, flat * 1000 / norm, speed * 4 / 5] }
+    let flat = speed * 77 / 100;
+    Ball { p: HAND, v: [flat * aim / norm, flat * 1000 / norm, speed * 64 / 100] }
 }
 
 fn on_table(b: &Ball) -> bool {

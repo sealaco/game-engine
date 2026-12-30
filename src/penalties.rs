@@ -12,11 +12,11 @@
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 
-/// The goal, the ball and the spot.
+/// The goal, the ball, and how far the goal line is from the penalty spot.
 const HALF_GOAL: i32 = 3660;
 const BAR: i32 = 2440;
 const BALL_R: i32 = 110;
-const SPOT: i32 = 11_000;
+const LINE: i32 = 11_000;
 /// A shot may be aimed this far outside the frame (the swipe can end beside the post).
 const AIM_X: i32 = 4500;
 const AIM_Y: i32 = 3000;
@@ -211,19 +211,19 @@ pub fn kick(seed: u64, number: u32, shot: &Choice, dive: &Choice) -> Outcome {
     };
     let rebound = rng.below(2) == 0;
     let (kind, rest) = if at[0].abs() > HALF_GOAL + BALL_R {
-        (Kind::Wide, [at[0].signum() * (HALF_GOAL + 1500), SPOT + 3000, 110])
+        (Kind::Wide, [at[0].signum() * (HALF_GOAL + 1500), LINE + 3000, 110])
     } else if at[1] > BAR + BALL_R {
-        (Kind::Over, [at[0], SPOT + 3000, BAR + 1500])
+        (Kind::Over, [at[0], LINE + 3000, BAR + 1500])
     } else if near(at, hands, SAVE_R) {
-        (Kind::Saved, [hands[0] + rng.between(-1500, 1500) as i32, SPOT - 1500, 110])
+        (Kind::Saved, [hands[0] + rng.between(-1500, 1500) as i32, LINE - 1500, 110])
     } else if at[0].abs() > HALF_GOAL - BALL_R || at[1] > BAR - BALL_R {
         if rebound {
-            (Kind::PostIn, [at[0] * 3 / 4, SPOT + 1000, 110])
+            (Kind::PostIn, [at[0] * 3 / 4, LINE + 1000, 110])
         } else {
-            (Kind::Post, [at[0].signum() * (HALF_GOAL - 500), SPOT - 2500, 110])
+            (Kind::Post, [at[0].signum() * (HALF_GOAL - 500), LINE - 2500, 110])
         }
     } else {
-        (Kind::Goal, [at[0], SPOT + 1200, (at[1] / 2).max(110)])
+        (Kind::Goal, [at[0], LINE + 1200, (at[1] / 2).max(110)])
     };
     Outcome { kind, at, ms, hands, rest }
 }
@@ -237,7 +237,7 @@ fn flight(at: [i32; 2], ms: i32, power: i32) -> Vec<[i32; 3]> {
         .map(|i| {
             let (num, den) = (i as i64, steps as i64);
             let arc = (4 * num * (den - num) * hump as i64 / (den * den)) as i32;
-            [(at[0] as i64 * num / den) as i32, (SPOT as i64 * num / den) as i32, BALL_R + ((at[1] - BALL_R) as i64 * num / den) as i32 + arc]
+            [(at[0] as i64 * num / den) as i32, (LINE as i64 * num / den) as i32, BALL_R + ((at[1] - BALL_R) as i64 * num / den) as i32 + arc]
         })
         .collect()
 }
