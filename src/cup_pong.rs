@@ -30,10 +30,10 @@ pub const MAX_POWER: i32 = 1000;
 const SPEED_MIN: i64 = 3900;
 const SPEED_PER_POWER_TENTH: i64 = 14;
 /// What is kept (per mille) of the speed at the table, a rim, a cup's wall and the table's rolling each tick.
-const TABLE_E: i64 = 750;
-const TABLE_GRIP: i64 = 950;
-const RIM_E: i64 = 600;
-const WALL_E: i64 = 500;
+const TABLE_E: i64 = 880;
+const TABLE_GRIP: i64 = 970;
+const RIM_E: i64 = 740;
+const WALL_E: i64 = 650;
 const ROLL: i64 = 994;
 /// A bounce this soft is rolling.
 const ROLL_BELOW: i64 = 3 * GRAVITY;
