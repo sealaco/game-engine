@@ -110,6 +110,9 @@ none), `check {puzzle, taps, since_ms?}` (La Promo's tap log replayed from the s
 `open {puzzle}` → `{live, state}`, then `arcade.step {live, move, elapsed_ms}` → `{state, finished}` each frame and
 `arcade.close {live}`: the puzzle and state stay in the engine, only the clock and the input cross. A fixed tick and whole numbers
 only: the same log ends the same way on a phone and on the server.
+Garden Golf also has levels: `make {seed, settings: {level: n}}`, n from 1 to 30 (0, the default, is the endless course), is one
+hand-drawn hole, the same everywhere (the seed is not read): `strokes` are all it allows and `stars` the most strokes used (`used` in the
+result, water counted) for three and for two stars. Sinking the hole ends the run `sunk`; no strokes left with the ball at rest ends it `out`.
 
 ## Never in the engine
 A clock, randomness without the seed, network, files, screens, points formulas, saving.

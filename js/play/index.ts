@@ -223,6 +223,8 @@ export function tubeOf(puzzle: TimesUpPuzzle, s: TimesUpState, ms: number): Tube
 export interface Played<G = any> {
   run: Run<G>
   ms: number
+  /** "Get ready": nothing moves yet, at the start or as a play left before goes on. */
+  ready: boolean
   tube: Tube | null
 }
 
@@ -261,6 +263,8 @@ export interface PlayOptions<K extends ArcadeKey = ArcadeKey> {
   clock?: () => number
   /** The player's own clock held from the start (the rules open). */
   paused?: boolean
+  /** A play left before, to go on with; it stands for `READY_MS` first. The log of its inputs is not kept: for a game no server replays. */
+  from?: Run<StateOf<K>>
   /** Inputs made before (a reload): replayed first, so the game goes on where it was. */
   taps?: readonly Tap[]
   /** Each new input as it goes to the engine: the log a server replays. */
@@ -300,7 +304,9 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   let live: ReturnType<typeof rules.open> | null = null
   let scene: Scene<any> | null = null
   let run: Run<any> | null = null
-  let ms = 0
+  let ms = (options.from?.tick ?? 0) * TICK_MS
+  /** A play that goes on waits this long yet (ms). */
+  let wait = options.from ? READY_MS : 0
   let last = performance.now()
   let paused = !!options.paused
   let done = false
@@ -322,7 +328,9 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     const now = performance.now()
     const dt = now - last
     last = now
-    if (!paused && dt < SLEPT_MS) ms += dt
+    if (paused || dt >= SLEPT_MS) return
+    if (wait > 0) wait -= dt
+    else ms += dt
   }
 
   /** Where the finger aims, for the scene (`Frame.finger`). */
@@ -336,7 +344,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       const out = live.step(move, at)
       run = out.state
       const tube = game === 'times_up' ? tubeOf(puzzle as TimesUpPuzzle, out.state.game as TimesUpState, at) : null
-      const played = { run: out.state, ms: at, tube }
+      const played = { run: out.state, ms: at, ready: ms < READY_MS || wait > 0, tube }
       if (seen || out.finished) {
         scene?.draw({ ...played, puzzle, finger: aimed })
         options.onFrame?.(played)
@@ -386,6 +394,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   const input = (value: number, tapped: boolean) => {
     if (!live || done) return
     advance()
+    if (wait > 0) return
     if (tapped) options.onTap?.()
     step(value)
   }
@@ -710,7 +719,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       scene = options.scene(canvas)
       fit()
       sized.observe(canvas)
-      live = rules.open(puzzle)
+      live = rules.open(puzzle, options.from)
       run = live.first
       for (const tap of options.taps ?? []) {
         if (tap.cell !== 0) continue

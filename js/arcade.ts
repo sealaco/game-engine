@@ -48,7 +48,7 @@ export interface Checked<G, F> {
 
 /** A game played live: its puzzle and state stay in the engine between frames. */
 export interface Live<G> {
-  /** The state at the clock's 0. */
+  /** The state it begins with: at the clock's 0, or as it was left. */
   first: Run<G>
   /** The game run on to `elapsedMs` (the game's clock), then the input `move` (null: none). */
   step: (move: number | null, elapsedMs: number) => { state: Run<G>; finished: boolean }
@@ -58,7 +58,8 @@ export interface Live<G> {
 
 /** One arcade game's calls. */
 export interface Arcade<P, G, F> {
-  open: (puzzle: P) => Live<G>
+  /** `from`: a play left before, to go on with (it must be this puzzle's: else it throws). */
+  open: (puzzle: P, from?: Run<G>) => Live<G>
   make: (seed: number, settings?: object) => P
   start: (puzzle: P) => Run<G>
   /** The game run on to `elapsedMs` (the game's clock), then the input `move` (null: none). */
@@ -71,8 +72,8 @@ export interface Arcade<P, G, F> {
 
 function arcade<P, G, F>(key: string): Arcade<P, G, F> {
   return {
-    open: (puzzle) => {
-      const { live, state } = call<{ live: number; state: Run<G> }>(`${key}.open`, { puzzle })
+    open: (puzzle, from) => {
+      const { live, state } = call<{ live: number; state: Run<G> }>(`${key}.open`, { puzzle, state: from ?? null })
       return {
         first: state,
         step: (move, elapsedMs) =>
@@ -816,10 +817,16 @@ export interface MarblePuzzle {
   reload_ms: number
   /** The track, a point every `MARBLES.STEP` (thousandths of a unit): from above the field to the hole. */
   path: [number, number][]
+  /** A level (1 to 30; the seed is not read), the most shots used for three and for two stars, the chain's marbles in the order they roll in (a colour 0 to 5, `MARBLES.STONE`, `MARBLES.BOMB`, or `MARBLES.ICE` + a colour), the stretches of the track under a tunnel (places along it, thousandths of a unit) and the shooter's place (units; `MARBLES.AT` when left out). Left out of the endless game's puzzle. */
+  level?: number
+  stars?: [number, number]
+  chain?: number[]
+  tunnels?: [number, number][]
+  at?: [number, number]
 }
 export interface MarbleState {
-  /** The chain, the last to come in first: each one's number, colour, place along the track (thousandths of a unit; below 0 not in yet) and speed rolling back. */
-  marbles: { id: number; c: number; s: number; v: number }[]
+  /** The chain, the last to come in first: each one's number, colour (0 to 5, or `MARBLES.STONE` or `MARBLES.BOMB`), place along the track (thousandths of a unit; below 0 not in yet) and speed rolling back; frozen (left out when not); for a stone, the sides whose neighbour has burst (1 the one nearer the track's start, 2 the other; left out when none). */
+  marbles: { id: number; c: number; s: number; v: number; ice?: boolean; crack?: number }[]
   /** The marbles shot and not in the chain yet (thousandths of a unit). */
   shots: { id: number; c: number; x: number; y: number; vx: number; vy: number }[]
   /** The shooter's marble, the one after it, and where it last aimed (units). */
@@ -840,10 +847,18 @@ export interface MarbleState {
   dealt: number
   /** Ticks since the first marble was in the hole (0: none is). */
   lost: number
+  /** The shots fired (a swap costs nothing), and the marbles rolled in (a level has `chain.length`). */
+  used: number
+  fed: number
 }
-/** The shooter's place (units), a marble's width and the track's points apart (thousandths of a unit). */
-export const MARBLES = { AT: [520, 760] as const, D: 64_000, STEP: 10_000 }
-export const marbleRun = arcade<MarblePuzzle, MarbleState, { points: number; popped: number; best_chain: number }>('marble_run')
+/**
+ * The shooter's place (units), a marble's width and the track's points apart (thousandths of a unit); what a marble is besides a colour:
+ * a stone matches nothing and goes when both its neighbours have burst, a bomb blows up all around it when a shot lands beside it, and
+ * ice (`ICE` + a colour in a level's `chain`; `ice` on the marble) takes no part until a burst beside it thaws it.
+ * A level ends "clear" when the whole chain is gone, "hole" when it reaches the end of the track; the result's `used` (levels only) is the shots fired.
+ */
+export const MARBLES = { AT: [520, 760] as const, D: 64_000, STEP: 10_000, STONE: 6, BOMB: 7, ICE: 8 }
+export const marbleRun = arcade<MarblePuzzle, MarbleState, { points: number; popped: number; best_chain: number; used?: number }>('marble_run')
 
 export interface CranePuzzle {
   seed: number
@@ -854,6 +869,31 @@ export interface CranePuzzle {
   swing_ms: number
   quicker_ms: number
   min_swing_ms: number
+  /**
+   * A level (1 to `CRANE.LEVELS`, `settings.level`; the fields below are left out of the endless game's puzzle): a tower of `goal` floors to
+   * build with at most `drops` blocks, the same everywhere (the seed is not read). A miss costs only its block (no lives). The play ends `clear`
+   * (won) once the floor that reaches the goal has landed, or `out` (lost) when the last block is spent. `stars`: the most blocks used
+   * (`CraneState.used`) for three stars and for two.
+   */
+  level?: number
+  goal?: number
+  drops?: number
+  stars?: [number, number]
+  /** The blocks in order, over and over: one letter each, `n` plain, `w` wide, `t` thin, `h` heavy, `g` golden (`CRANE.KINDS`, `CRANE.WIDTH`). */
+  blocks?: string
+  /** How near (units) to the top's middle a golden floor must land, else it falls away although it is on the roof. */
+  gold?: number
+  /** How much quicker (%) the rope swings on its right than on its left (and as much slower on its left); 0: evenly. */
+  uneven?: number
+  /** The wind: how far a falling block is pushed each tick (thousandths of a unit, below 0 to the left). */
+  wind?: number
+  /** The base, in a level: how far its middle is off the field's (thousandths), and how wide it is. */
+  base_x?: number
+  base_w?: number
+  /** Floors already built on the base, bottom first: each one's middle off the base's (thousandths); they may lean. */
+  start?: number[]
+  /** A bird that crosses the field and knocks off a block falling through its lane: its speed (thousandths a tick, below 0 flying left), how long it is away between crossings (ms) and where in them the play's clock 0 is (ms). */
+  bird?: { speed: number; gap_ms: number; phase_ms: number }
 }
 export interface CraneState {
   /** Each floor's middle on the tower standing still, the base first (thousandths of a unit, the field 1,000 units wide). */
@@ -879,10 +919,33 @@ export interface CraneState {
   lost_x: number
   lost_ms: number
   landed_ms: number
+  /** The blocks let go (a level's stars count these). */
+  used: number
+  /**
+   * In a level: the kind (`CRANE.KINDS`) of the block on the rope or falling (left out when plain), and of each floor, the base first. A heavy
+   * floor sways the tower more when it lands.
+   */
+  kind?: number
+  kinds?: number[]
+  /** The falling tick (within `CRANE.LANE`) a bird knocked the lost block off at; left out when it fell off the tower at its landing. */
+  lost_at?: number
+  /** Where the bird is (thousandths across, outside the field as it comes and goes); left out while it is away or the level has none. */
+  bird?: number
 }
-/** A floor's width (thousandths of a unit) and the ticks a drop takes. */
-export const CRANE = { FLOOR: 200_000, FALL: 90 }
-export const skyCrane = arcade<CranePuzzle, CraneState, { floors: number; perfects: number; best_streak: number }>('sky_crane')
+/**
+ * A floor's width (thousandths of a unit), the ticks a drop takes, the levels there are, the kinds of block and each one's width, and the
+ * falling ticks (first, last) a bird can knock a block off at.
+ */
+export const CRANE = {
+  FLOOR: 200_000,
+  FALL: 90,
+  LEVELS: 30,
+  KINDS: { PLAIN: 0, WIDE: 1, THIN: 2, HEAVY: 3, GOLD: 4 },
+  WIDTH: [200_000, 300_000, 130_000, 200_000, 200_000] as const,
+  LANE: [35, 65] as const,
+}
+/** A level's facts have `used` (the blocks let go), from which the app scores the stars against `CranePuzzle.stars`. */
+export const skyCrane = arcade<CranePuzzle, CraneState, { floors: number; perfects: number; best_streak: number; used?: number }>('sky_crane')
 
 export interface JarPuzzle {
   seed: number
@@ -986,9 +1049,25 @@ export interface BubblesPuzzle {
   rows: number
   misses: number
   min_misses: number
+  /**
+   * A level (1 to 30, `settings.level`; left out of the endless game's puzzle): a fixed picture to clear, the same everywhere (the seed is
+   * not read), with no new rows. A level ends `clear` (won) when nothing that must go is left (the chicks not freed in a level that has
+   * chicks, else every bubble but the stones), `out` (lost) when its last shot has landed and some must still go, or `line` (lost).
+   */
+  level?: number
+  /** A level's shots allowed (`BubblesState.used` counts them), and the most shots used for three stars and for two. */
+  shots?: number
+  stars?: [number, number]
+  /** The chicks in a level (0: the whole picture must go). */
+  chicks?: number
 }
 export interface BubblesState {
-  /** The rows from the ceiling: each place's colour, or null. Row `i` is a short one, half a place in, when `i + turn` is odd. */
+  /**
+   * The rows from the ceiling: each place's kind, or null. A kind is a colour (0 to 5) or, only in a level, `BUBBLES.STONE` (no colour, never
+   * bursts, falls with what holds it), `BOMB` (a shot that touches it blows up itself, the bomb and all around it, bombs and stones too),
+   * `RAINBOW` (counts as any colour in a burst), `CHICK` (freed when a burst or blast is beside it, or when it falls) or `FROZEN` + a colour
+   * (takes no part in a burst; thaws into that colour when a burst beside it happens). Row `i` is a short one, half a place in, when `i + turn` is odd.
+   */
   rows: (number | null)[][]
   turn: number
   /** The bubble on its way (thousandths of a unit). */
@@ -1005,14 +1084,25 @@ export interface BubblesState {
   best: number
   dealt: number
   pushed: number
-  /** What the last shot took (units), and the play's ms; the play's ms of the last row pushed in (-1: none). */
-  gone: { x: number; y: number; c: number; fell: boolean }[]
+  /**
+   * What the last shot took (units): each one's kind, whether it fell (nothing held it), and whether it was blown up; the colour and place of
+   * each ice it thawed; and the play's ms of both. The play's ms of the last row pushed in (-1: none).
+   */
+  gone: { x: number; y: number; c: number; fell: boolean; blast: boolean }[]
+  thawed: [number, number, number][]
   gone_ms: number
   push_ms: number
+  /** Shots fired (a swap costs nothing), and the chicks freed so far. */
+  used: number
+  freed: number
 }
-/** Bubbles in a full row, their width, the rows' distance and the shooter's place (units); the last row that is no loss. */
-export const BUBBLES = { COLS: 10, D: 100, ROW: 87, AT: [500, 1_340] as const, LAST: 13 }
-export const bubbles = arcade<BubblesPuzzle, BubblesState, { points: number; burst: number; best: number }>('bubbles')
+/**
+ * Bubbles in a full row, their width, the rows' distance and the shooter's place (units); the last row that is no loss; the kinds of bubble
+ * besides the colours (`FROZEN` + a colour is a frozen one); the levels there are.
+ */
+export const BUBBLES = { COLS: 10, D: 100, ROW: 87, AT: [500, 1_340] as const, LAST: 13, STONE: 6, BOMB: 7, RAINBOW: 8, CHICK: 9, FROZEN: 10, LEVELS: 30 }
+/** A level's facts have `used` (the shots fired), from which the app scores the stars against `BubblesPuzzle.stars`. */
+export const bubbles = arcade<BubblesPuzzle, BubblesState, { points: number; burst: number; best: number; used?: number }>('bubbles')
 
 export interface TimberPuzzle {
   seed: number
@@ -1142,7 +1232,15 @@ export interface GardenGolfPuzzle {
   /** The screen's field (units): the camera follows the ball, so a pull is a vector in these. */
   w: number
   h: number
+  /** The strokes to start with; for a level, the strokes it allows. */
   strokes: number
+  /**
+   * The level (1 to 30, `settings.level`), one hole that is the same everywhere (the seed is not read): sinking it ends the run `sunk`
+   * (won), no strokes left with the ball at rest ends it `out`. Left out for the endless course (level 0).
+   */
+  level?: number
+  /** A level's stars: the most strokes used (`GardenGolfState.used`, water counted) for three stars and for two. */
+  stars?: [number, number]
 }
 /** Something that moves on the clock: 0 a windmill (two blades about x,y), 1 a gate and 2 a barrow (a bar sliding `amp` either way along x). */
 export interface GardenGolfMover {
@@ -1155,7 +1253,13 @@ export interface GardenGolfMover {
   period: number
   phase: number
 }
-/** One hole: its grid (`rows`, `GARDEN_GOLF.COLS` letters each, from the top at `y0`), tee, cup (units) and moving parts. */
+/**
+ * One hole: its grid (`rows`, `GARDEN_GOLF.COLS` letters each, from the top at `y0`), tee, cup (units) and moving parts. The letters:
+ * `h` hedge, `f` flower bed, `r` bridge rail (walls); `.` grass, `s` sand, `p` stone path, `~` water, `=` bridge planks, `i` ice (hardly
+ * slows), `^ v < >` a booster (a strip that pushes a rolling ball up, down, left or right), `N S W E` a slope (a steady push to the
+ * north, south, west or east), `o` a bumper (round, `GARDEN_GOLF.BUMP` units of radius: it knocks the ball away faster than it came), `1` to
+ * `6` a tunnel's mouth (the two with one number are a pair: in at one, out of the other at the same speed). A level's `par` is its three-star strokes.
+ */
 export interface GardenGolfHole {
   n: number
   par: number
@@ -1175,6 +1279,7 @@ export interface GardenGolfState {
   vel: [number, number]
   spot: [number, number]
   roll: number
+  /** Strokes left, and used on this hole (water counted: a level's `stars` count these). */
   strokes: number
   used: number
   putts: number
@@ -1190,7 +1295,9 @@ export interface GardenGolfState {
   splash_at: [number, number]
   putt_ms: number
   wait: number
+  /** The tunnel mouth the ball came out of, as its cell (row * COLS + col) + 1, 0 for none: it stays out of that one until it has left it. */
+  warp: number
 }
-/** A cell's side and the grid's size (units, cells), the ball's and the cup's radius, the fixed point, a full pull (units), the sub-steps of a tick. */
-export const GARDEN_GOLF = { CELL: 40, COLS: 15, ROWS: 26, GAP: 120, BALL: 18, CUP: 22, FP: 4096, FULL: 240, SUB: 4 }
-export const gardenGolf = arcade<GardenGolfPuzzle, GardenGolfState, { holes: number; putts: number; strokes: number }>('garden_golf')
+/** A cell's side and the grid's size (units, cells), the ball's, the cup's and a bumper's radius, the levels there are, the fixed point, a full pull (units), the sub-steps of a tick. */
+export const GARDEN_GOLF = { CELL: 40, COLS: 15, ROWS: 26, GAP: 120, BALL: 18, CUP: 22, BUMP: 17, LEVELS: 30, FP: 4096, FULL: 240, SUB: 4 }
+export const gardenGolf = arcade<GardenGolfPuzzle, GardenGolfState, { holes: number; putts: number; strokes: number; used?: number }>('garden_golf')

@@ -296,8 +296,15 @@ where
     G::Puzzle: Send + 'static,
     G::State: Send + 'static,
 {
-    let puzzle: G::Puzzle = arg(args, "puzzle")?;
-    let run = begin::<G>(&puzzle);
+    // a play left before goes on from its `state`
+    let (puzzle, run) = match args.get("state") {
+        None | Some(Value::Null) => {
+            let puzzle: G::Puzzle = arg(args, "puzzle")?;
+            let run = begin::<G>(&puzzle);
+            (puzzle, run)
+        }
+        Some(_) => both::<G>(args)?,
+    };
     let state = json!(run);
     let mut live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
     live.0 = live.0.wrapping_add(1);

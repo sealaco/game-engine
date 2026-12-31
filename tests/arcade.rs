@@ -387,11 +387,19 @@ fn a_live_game_plays_as_the_moves_do_and_closes() {
     for game in GAMES {
         let puzzle = make(game, 11);
         let opened = ok(&format!("{game}.open"), json!({"puzzle": puzzle}));
-        let live = opened["live"].clone();
+        let mut live = opened["live"].clone();
         let mut state = ok(&format!("{game}.start"), json!({"puzzle": puzzle}));
         assert_eq!(opened["state"], state);
-        let (mut dice, mut t) = (Dice(77), 0);
+        let (mut dice, mut t, mut steps) = (Dice(77), 0, 0);
         loop {
+            steps += 1;
+            // left and opened again from its state, it goes on as if it had not been
+            if steps == 300 {
+                ok("arcade.close", json!({"live": live}));
+                let again = ok(&format!("{game}.open"), json!({"puzzle": puzzle, "state": state}));
+                assert_eq!(again["state"], state);
+                live = again["live"].clone();
+            }
             t += 16 + dice.below(2) as i64;
             let mv = input(game, &mut dice);
             let by_moves = ok(

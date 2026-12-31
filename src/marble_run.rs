@@ -3,10 +3,17 @@
 //! What a pop leaves behind a gap waits there, and rolls back when both sides of the gap are one colour: a new pop
 //! where they meet counts more (`chain`). A tap on the shooter swaps its marble with the next one. The marbles never
 //! end: they come faster, and in more colours, the more have popped. The first to reach the hole ends the game.
+//! Beside that endless game, 30 levels (`levels.rs`): a chain of a fixed length on a track of its own, to clear with as few
+//! shots as you can (the whole chain gone ends "clear"). A level's chain may hold marbles the endless game never has: a
+//! stone matches nothing and goes when both its neighbours have burst, ice takes no part until a burst beside it thaws it,
+//! a bomb blows up all around it when a shot lands beside it, and a tunnel hides a stretch of the track from the shots.
 //! The field is `W` × `H` units; places are kept in thousandths of a unit, and along the track from its start.
+
+pub mod levels;
 
 use crate::arcade::{Arcade, TICK_MS, aim, held, isqrt, part_seed};
 use crate::rng::Rng;
+use levels::{LEVELS, TRACKS};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::ops::Range;
@@ -25,8 +32,8 @@ const HIT: i64 = 58_000;
 const SLACK: i64 = 500;
 /// The track's points stand this far apart.
 const STEP: i64 = 10_000;
-/// The corners of the track, its start (above the field) first and the hole last (units); each is rounded.
-const CORNERS: [[i64; 2]; 9] = [
+/// The endless game's track: its corners, the start (above the field) first and the hole last (units); each is rounded.
+const CORNERS: [[i64; 2]; 10] = [
     [60, -80],
     [60, 1_440],
     [940, 1_440],
@@ -36,8 +43,8 @@ const CORNERS: [[i64; 2]; 9] = [
     [805, 1_305],
     [805, 200],
     [340, 200],
+    [340, 940],
 ];
-const HOLE: [i64; 2] = [340, 940];
 /// How far from a corner its bend begins, at most (units).
 const BEND: i64 = 300;
 /// A shot's way in a tick, and how quickly the chain and a part rolling back gain speed (thousandths a tick).
@@ -54,6 +61,13 @@ const FALL_TICKS: i64 = 240;
 /// The marbles popped before the fourth, fifth and sixth colour come.
 const MORE: [i64; 3] = [40, 130, 280];
 pub const COLOURS: usize = 6;
+/// What a marble is besides a colour (0 to 5): a stone or a bomb. A level's chain is listed in these and, for ice,
+/// `ICE` + the colour.
+pub const STONE: usize = 6;
+pub const BOMB: usize = 7;
+pub const ICE: usize = 8;
+/// The time between two shots.
+const RELOAD_MS: i64 = 220;
 
 #[derive(Deserialize)]
 #[serde(default)]
@@ -66,6 +80,8 @@ pub struct Settings {
     pub max_speed: i64,
     /// The time between two shots.
     pub reload_ms: i64,
+    /// 0 the endless game, or a level (1 to `LEVELS.len()`).
+    pub level: i64,
 }
 
 impl Default for Settings {
@@ -75,7 +91,8 @@ impl Default for Settings {
             speed: 45,
             speed_up: 12,
             max_speed: 170,
-            reload_ms: 220,
+            reload_ms: RELOAD_MS,
+            level: 0,
         }
     }
 }
@@ -92,6 +109,31 @@ pub struct Puzzle {
     pub reload_ms: i64,
     /// The track, a point every 10 units (thousandths of a unit): the first above the field, the last the hole.
     pub path: Vec<[i64; 2]>,
+    /// A level (the seed is not read: the same everywhere), the most shots used for three and for two stars, the chain's
+    /// marbles in the order they roll in (`STONE`, `BOMB`, a colour, or `ICE` + a colour), the stretches of the track under a
+    /// tunnel (places along it, thousandths of a unit) and the shooter's place (units). Left out of the endless game's puzzle.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub level: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stars: Option<[i64; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tunnels: Vec<[i64; 2]>,
+    #[serde(default = "home", skip_serializing_if = "is_home")]
+    pub at: [i64; 2],
+}
+
+fn zero(n: &i64) -> bool {
+    *n == 0
+}
+
+fn home() -> [i64; 2] {
+    AT
+}
+
+fn is_home(at: &[i64; 2]) -> bool {
+    *at == AT
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -103,6 +145,22 @@ pub struct Marble {
     pub s: i64,
     /// The first of a part rolling back: how fast (thousandths a tick).
     pub v: i64,
+    /// Frozen: it takes no part until a burst beside it thaws it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ice: bool,
+    /// A stone: the sides whose neighbour has burst (1 the one nearer the start of the track, 2 the other).
+    #[serde(default, skip_serializing_if = "zero_u8")]
+    pub crack: u8,
+}
+
+fn zero_u8(n: &u8) -> bool {
+    *n == 0
+}
+
+impl Marble {
+    fn new(id: i64, c: usize, s: i64) -> Marble {
+        Marble { id, c, s, v: 0, ice: false, crack: 0 }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -141,14 +199,17 @@ pub struct State {
     pub dealt: i64,
     /// Ticks since the first marble was in the hole (0: none is).
     pub lost: i64,
+    /// The shots fired (a swap costs nothing), and the marbles rolled in.
+    #[serde(default)]
+    pub used: i64,
+    #[serde(default)]
+    pub fed: i64,
 }
 
 pub struct MarbleRun;
 
-/// The track's points, from its corners: straight runs, each corner a bend.
-fn track() -> Vec<[i64; 2]> {
-    let mut all = CORNERS.to_vec();
-    all.push(HOLE);
+/// The track's points, from its corners (the hole last): straight runs, each corner a bend.
+pub fn track(all: &[[i64; 2]]) -> Vec<[i64; 2]> {
     let mut line = vec![[all[0][0] * 1_000, all[0][1] * 1_000]];
     for k in 1..all.len() - 1 {
         let (a, c, b) = (all[k - 1], all[k], all[k + 1]);
@@ -169,7 +230,8 @@ fn track() -> Vec<[i64; 2]> {
             line.push([on(0), on(1)]);
         }
     }
-    line.push([HOLE[0] * 1_000, HOLE[1] * 1_000]);
+    let hole = all[all.len() - 1];
+    line.push([hole[0] * 1_000, hole[1] * 1_000]);
     // the same line, a point every `STEP`
     let mut path = vec![line[0]];
     let mut need = STEP;
@@ -213,23 +275,50 @@ fn colours(popped: i64) -> usize {
     3 + MORE.iter().filter(|&&n| popped >= n).count()
 }
 
-/// The next marble to roll in behind the chain, at `s`: often the colour of the one before.
-fn roll_in(p: &Puzzle, g: &mut State, s: i64) {
-    let mut rng = Rng::new(part_seed(p.seed, "marble_run.marble", g.made as u64));
-    let c = match g.marbles.first() {
-        Some(m) if rng.below(100) < 42 => m.c,
-        _ => rng.below(colours(g.popped)),
-    };
-    let id = g.made;
-    g.made += 1;
-    g.marbles.insert(0, Marble { id, c, s, v: 0 });
+/// A level's chain as its letters list it, in the order the marbles roll in, as the codes `Puzzle::chain` holds: `rbygvw` a
+/// marble of that colour (red, blue, yellow, green, violet, white), the same in capitals frozen, `#` a stone, `*` a bomb.
+pub fn codes(letters: &str) -> Vec<usize> {
+    letters
+        .chars()
+        .filter_map(|letter| match letter {
+            '#' => Some(STONE),
+            '*' => Some(BOMB),
+            _ => "rbygvw".find(letter).or_else(|| "RBYGVW".find(letter).map(|c| ICE + c)),
+        })
+        .collect()
 }
 
-/// A colour for the shooter: one of those on the track.
+/// What a level's chain lists at `code`: the marble's colour (or kind) and whether it is frozen.
+fn made(code: usize) -> (usize, bool) {
+    if code >= ICE { (code - ICE, true) } else { (code, false) }
+}
+
+/// The next marble to roll in behind the chain, at `s`: in the endless game often the colour of the one before; in a level
+/// the next of its chain, and none once all are in (false).
+fn roll_in(p: &Puzzle, g: &mut State, s: i64) -> bool {
+    let id = g.made;
+    let mut marble = Marble::new(id, 0, s);
+    if p.level > 0 {
+        let Some(&code) = p.chain.get(g.fed as usize) else { return false };
+        (marble.c, marble.ice) = made(code);
+    } else {
+        let mut rng = Rng::new(part_seed(p.seed, "marble_run.marble", g.made as u64));
+        marble.c = match g.marbles.first() {
+            Some(m) if rng.below(100) < 42 => m.c,
+            _ => rng.below(colours(g.popped)),
+        };
+    }
+    g.made += 1;
+    g.fed += 1;
+    g.marbles.insert(0, marble);
+    true
+}
+
+/// A colour for the shooter: one of those still in the chain.
 fn deal(p: &Puzzle, g: &mut State) -> usize {
     let mut rng = Rng::new(part_seed(p.seed, "marble_run.shot", g.dealt as u64));
     g.dealt += 1;
-    let on: Vec<usize> = (0..COLOURS).filter(|&c| shown(g, c)).collect();
+    let on: Vec<usize> = (0..COLOURS).filter(|&c| alive(p, g, c)).collect();
     if on.is_empty() {
         rng.below(colours(g.popped))
     } else {
@@ -237,9 +326,14 @@ fn deal(p: &Puzzle, g: &mut State) -> usize {
     }
 }
 
-/// Whether the colour is on the track.
-fn shown(g: &State, c: usize) -> bool {
-    g.marbles.iter().any(|m| m.c == c && m.s >= 0)
+/// Whether the colour is on the track, or in the part of a level's chain still to come.
+fn alive(p: &Puzzle, g: &State, c: usize) -> bool {
+    g.marbles.iter().any(|m| m.c == c && m.s >= 0) || p.chain.iter().skip(g.fed as usize).any(|&code| made(code).0 == c)
+}
+
+/// Whether a marble is under a tunnel: the shots fly over it.
+fn hidden(p: &Puzzle, m: &Marble) -> bool {
+    p.tunnels.iter().any(|t| (t[0]..t[1]).contains(&m.s))
 }
 
 /// Whether marble `i` touches the one behind it.
@@ -257,13 +351,18 @@ fn push(m: &mut [Marble], i: usize) {
     }
 }
 
+/// Whether two marbles match: one colour, and neither frozen (a stone or a bomb has no colour).
+fn same(a: &Marble, b: &Marble) -> bool {
+    a.c == b.c && a.c < COLOURS && !a.ice && !b.ice
+}
+
 /// The marbles of one colour together around `i`.
 fn run(m: &[Marble], i: usize) -> Range<usize> {
     let (mut a, mut b) = (i, i + 1);
-    while a > 0 && m[a - 1].c == m[i].c && touches(m, a) {
+    while a > 0 && same(&m[a - 1], &m[i]) && touches(m, a) {
         a -= 1;
     }
-    while b < m.len() && m[b].c == m[i].c && touches(m, b) {
+    while b < m.len() && same(&m[b], &m[i]) && touches(m, b) {
         b += 1;
     }
     a..b
@@ -276,37 +375,91 @@ fn pop(p: &Puzzle, g: &mut State, i: usize, chain: i64) -> bool {
         return false;
     }
     let n = gone.len() as i64;
+    let at = gone.start;
     g.marbles.drain(gone);
     g.chain = chain;
     g.best_chain = g.best_chain.max(chain);
     g.points += n * 10 * chain;
     g.popped += n;
     g.pops += 1;
-    // a colour gone from the track is no use in the shooter
-    if !shown(g, g.now) {
+    settle(p, g, at, chain);
+    true
+}
+
+/// A marble that joined at `i` beside a bomb sets it off: the bomb and the two marbles each side of it go, and the bombs
+/// among them go off too; whether one did.
+fn blast(p: &Puzzle, g: &mut State, i: usize) -> bool {
+    let bomb = |g: &State, k: usize| g.marbles.get(k).is_some_and(|m| m.c == BOMB);
+    let mut fuse: Vec<usize> = [i.wrapping_sub(1), i + 1].into_iter().filter(|&k| bomb(g, k)).collect();
+    if fuse.is_empty() {
+        return false;
+    }
+    let (mut lo, mut hi) = (i, i + 1);
+    while let Some(b) = fuse.pop() {
+        let (from, to) = (b.saturating_sub(2), (b + 3).min(g.marbles.len()));
+        fuse.extend((from..to).filter(|&k| !(lo..hi).contains(&k) && bomb(g, k)));
+        (lo, hi) = (lo.min(from), hi.max(to));
+    }
+    let n = (hi - lo) as i64;
+    g.marbles.drain(lo..hi);
+    g.chain = 1;
+    g.best_chain = g.best_chain.max(1);
+    g.points += n * 10;
+    g.popped += n;
+    g.pops += 1;
+    settle(p, g, lo, 1);
+    true
+}
+
+/// After marbles went from `at` on: the ice beside the gap thaws (and pops on, if it now makes three) and a stone beside it
+/// cracks, going when both its neighbours have burst (a stone at an end of the chain has none on that side); a colour gone
+/// from the chain is no use in the shooter.
+fn settle(p: &Puzzle, g: &mut State, at: usize, chain: i64) {
+    let mut thawed = vec![];
+    for (k, side) in [(at.checked_sub(1), 2), (Some(at), 1)] {
+        if let Some(m) = k.and_then(|k| g.marbles.get_mut(k)) {
+            if m.ice {
+                m.ice = false;
+                thawed.push(m.id);
+            } else if m.c == STONE {
+                m.crack |= side;
+            }
+        }
+    }
+    let (len, all_in, mut k) = (g.marbles.len(), g.fed >= p.chain.len() as i64, 0);
+    g.marbles.retain(|m| {
+        k += 1;
+        !(m.c == STONE && (m.crack & 1 != 0 || k == 1 && all_in) && (m.crack & 2 != 0 || k == len))
+    });
+    for id in thawed {
+        if let Some(i) = g.marbles.iter().position(|m| m.id == id) {
+            pop(p, g, i, chain + 1);
+        }
+    }
+    if !alive(p, g, g.now) {
         g.now = deal(p, g);
     }
-    if !shown(g, g.next) {
+    if !alive(p, g, g.next) {
         g.next = deal(p, g);
     }
-    true
 }
 
 /// The shooter's marble off toward the tap `value` (`x + y * 10,000`).
 fn shoot(p: &Puzzle, g: &mut State, value: i64) {
     let (x, y) = (value % 10_000, value / 10_000);
-    let (vx, vy) = aim((x - AT[0]) * 1_000, (y - AT[1]) * 1_000, SHOT);
+    let (vx, vy) = aim((x - p.at[0]) * 1_000, (y - p.at[1]) * 1_000, SHOT);
     if vx == 0 && vy == 0 {
         return;
     }
     let id = g.made;
     g.made += 1;
     g.aim = [x, y];
+    g.used += 1;
     g.shots.push(Shot {
         id,
         c: g.now,
-        x: AT[0] * 1_000,
-        y: AT[1] * 1_000,
+        x: p.at[0] * 1_000,
+        y: p.at[1] * 1_000,
         vx,
         vy,
     });
@@ -315,13 +468,27 @@ fn shoot(p: &Puzzle, g: &mut State, value: i64) {
     g.cool = p.reload_ms / TICK_MS;
 }
 
+/// Whether a shot at marble `i`'s middle hits it first.
+fn sees(p: &Puzzle, g: &State, i: usize) -> bool {
+    let to = place(p, g.marbles[i].s);
+    let (dx, dy) = (to[0] - p.at[0] * 1_000, to[1] - p.at[1] * 1_000);
+    let steps = isqrt(dx * dx + dy * dy) / (HIT / 2) + 1;
+    (1..=steps).find_map(|t| hit(p, g, [p.at[0] * 1_000 + dx * t / steps, p.at[1] * 1_000 + dy * t / steps])) == Some(i)
+}
+
+/// The input that shoots at the place `s` along the track.
+fn at_s(p: &Puzzle, s: i64) -> i64 {
+    let to = place(p, s);
+    (to[0] / 1_000).clamp(0, p.w - 1) + (to[1] / 1_000).clamp(0, p.h - 1) * 10_000
+}
+
 /// The marble a shot at `at` has hit: the nearest within reach.
 fn hit(p: &Puzzle, g: &State, at: [i64; 2]) -> Option<usize> {
     let end = length(p);
     g.marbles
         .iter()
         .enumerate()
-        .filter(|(_, m)| m.s > 0 && m.s < end)
+        .filter(|(_, m)| m.s > 0 && m.s < end && !hidden(p, m))
         .map(|(i, m)| (far2(place(p, m.s), at), i))
         .filter(|&(far, _)| far < HIT * HIT)
         .min()
@@ -347,9 +514,9 @@ fn fly(p: &Puzzle, g: &mut State) {
             } else {
                 (i, m[i].s - D)
             };
-            m.insert(to, Marble { id: shot.id, c: shot.c, s, v: 0 });
+            m.insert(to, Marble::new(shot.id, shot.c, s));
             push(m, to);
-            if !pop(p, g, to, 1) {
+            if !blast(p, g, to) && !pop(p, g, to, 1) {
                 g.chain = 0;
             }
             continue;
@@ -373,7 +540,7 @@ fn pull(p: &Puzzle, g: &mut State) {
             i += 1;
             continue;
         }
-        if m[i].c != m[i - 1].c {
+        if !same(&m[i], &m[i - 1]) {
             m[i].v = 0;
             i += 1;
             continue;
@@ -399,6 +566,104 @@ fn pull(p: &Puzzle, g: &mut State) {
     }
 }
 
+/// What a level's chain is worth to clear: each marble by how hard it is to take (ice twice, a stone little) and how near the
+/// hole it is.
+fn worth(p: &Puzzle, g: &State) -> i64 {
+    if g.lost > 0 {
+        return LOST;
+    }
+    g.marbles
+        .iter()
+        .map(|m| {
+            let each = match (m.ice, m.c) {
+                (true, _) => 160,
+                (_, STONE) => 50,
+                (_, BOMB) => 30,
+                _ => 100,
+            };
+            let along = 100 * m.s.max(0) / length(p);
+            each * (100 + 3 * along * along / 100) / 100
+        })
+        .sum()
+}
+
+/// What a level is worth when the chain has reached the hole.
+const LOST: i64 = 1_000_000;
+/// The ticks a shot is followed, at most, and the ticks after it lands for what it sets going.
+const FLIGHT: i64 = 250;
+const AFTER: i64 = 50;
+/// What a pair that the shooter can complete takes off.
+const PAIR: i64 = 40;
+
+/// The shot `at` played out on a copy: the state once it has landed and what it set going has run, and what the chain is worth then.
+fn tried(p: &Puzzle, g: &State, at: i64) -> (i64, State) {
+    let mut t = g.clone();
+    MarbleRun::input(p, &mut t, at, 0);
+    let mut landed = 0;
+    for _ in 0..FLIGHT + AFTER {
+        if t.shots.is_empty() {
+            landed += 1;
+        }
+        if landed > AFTER {
+            break;
+        }
+        match MarbleRun::tick(p, &mut t, 0) {
+            Some("clear") => return (0, t),
+            Some(_) => return (LOST, t),
+            None => {}
+        }
+    }
+    let pairs = (1..t.marbles.len())
+        .filter(|&i| same(&t.marbles[i], &t.marbles[i - 1]) && touches(&t.marbles, i) && [t.now, t.next].contains(&t.marbles[i].c))
+        .count() as i64;
+    (worth(p, &t) - PAIR * pairs, t)
+}
+
+/// The shots to try from `g` (the swap before one, or not), each played out on a copy: what the chain is worth after it, the
+/// input that starts it and the state it leaves. Onto the marbles of the shooter's colour and the bombs, or anywhere when none of
+/// those takes anything off.
+fn options(p: &Puzzle, g: &State) -> Vec<(i64, i64, State)> {
+    let swap = p.at[0] + p.at[1] * 10_000;
+    let mut swapped = g.clone();
+    MarbleRun::input(p, &mut swapped, swap, 0);
+    let base = worth(p, g);
+    let mut all = vec![];
+    for anywhere in [false, true] {
+        for (first, from) in [(None, g), (Some(swap), &swapped)] {
+            for (i, m) in from.marbles.iter().enumerate().rev() {
+                let wanted = anywhere || m.c == BOMB || m.c == from.now && !m.ice;
+                if m.s <= 0 || hidden(p, m) || !wanted || !sees(p, from, i) {
+                    continue;
+                }
+                for off in [-D / 3, 0, D / 3] {
+                    let at = at_s(p, m.s + off);
+                    let (w, t) = tried(p, from, at);
+                    all.push((w, first.unwrap_or(at), t));
+                }
+            }
+        }
+        if all.iter().any(|o| o.0 < base - 50) {
+            break;
+        }
+    }
+    all
+}
+
+/// The best few shots, each followed by the best shot after it: a level's next input is the first of the pair that leaves the
+/// chain worth least.
+const LOOK: usize = 8;
+
+fn look(p: &Puzzle, g: &State) -> Option<i64> {
+    let mut first = options(p, g);
+    first.sort_by_key(|o| o.0);
+    first.truncate(LOOK);
+    first
+        .into_iter()
+        .map(|(w, at, t)| (options(p, &t).iter().map(|o| o.0).min().unwrap_or(w), w, at))
+        .min()
+        .map(|(_, _, at)| at)
+}
+
 impl Arcade for MarbleRun {
     type Settings = Settings;
     type Puzzle = Puzzle;
@@ -406,17 +671,35 @@ impl Arcade for MarbleRun {
 
     fn make(seed: u64, s: &Settings) -> Puzzle {
         let speed = held(s.speed, 10, 400);
-        Puzzle {
+        let mut p = Puzzle {
             seed,
-            play_s: held(s.play_s, 10, 3_600),
+            play_s: held(s.play_s, 10, 100_000),
             w: W,
             h: H,
             speed,
             speed_up: held(s.speed_up, 0, 200),
             max_speed: held(s.max_speed, speed, 600),
             reload_ms: held(s.reload_ms, 50, 2_000),
-            path: track(),
+            path: track(&CORNERS),
+            level: held(s.level, 0, LEVELS.len() as i64),
+            stars: None,
+            chain: vec![],
+            tunnels: vec![],
+            at: AT,
+        };
+        if p.level > 0 {
+            // a level is the same everywhere: its own seed and speed, and the track and chain it lists
+            let level = &LEVELS[p.level as usize - 1];
+            let shape = &TRACKS[level.track];
+            p.seed = p.level as u64;
+            (p.speed, p.speed_up, p.max_speed, p.reload_ms) = (level.speed, 0, level.speed, RELOAD_MS);
+            p.path = track(shape.corners);
+            p.stars = Some(level.stars);
+            p.chain = codes(level.chain);
+            p.tunnels = level.tunnels.iter().map(|t| t.map(|n| length(&p) * n / 1_000)).collect();
+            p.at = shape.at;
         }
+        p
     }
 
     fn play_ms(p: &Puzzle) -> i64 {
@@ -429,7 +712,7 @@ impl Arcade for MarbleRun {
             shots: vec![],
             now: 0,
             next: 0,
-            aim: [AT[0], 0],
+            aim: [p.at[0], 0],
             cool: 0,
             waiting: None,
             v: RUSH,
@@ -441,11 +724,18 @@ impl Arcade for MarbleRun {
             made: 0,
             dealt: 0,
             lost: 0,
+            used: 0,
+            fed: 0,
         };
         roll_in(p, &mut g, 0);
-        let mut rng = Rng::new(part_seed(p.seed, "marble_run.first", 0));
-        g.now = rng.below(3);
-        g.next = rng.below(3);
+        if p.level > 0 {
+            g.now = deal(p, &mut g);
+            g.next = deal(p, &mut g);
+        } else {
+            let mut rng = Rng::new(part_seed(p.seed, "marble_run.first", 0));
+            g.now = rng.below(3);
+            g.next = rng.below(3);
+        }
         g
     }
 
@@ -484,13 +774,17 @@ impl Arcade for MarbleRun {
         push(&mut g.marbles, 0);
         while g.marbles.first().is_none_or(|m| m.s > 0) {
             let s = g.marbles.first().map_or(0, |m| m.s - D);
-            roll_in(p, g, s);
+            if !roll_in(p, g, s) {
+                break;
+            }
         }
 
         pull(p, g);
         fly(p, g);
         if g.marbles.last().is_some_and(|m| m.s >= end) {
             g.lost = 1;
+        } else if p.level > 0 && g.marbles.is_empty() && g.fed >= p.chain.len() as i64 {
+            return Some("clear");
         }
         None
     }
@@ -499,7 +793,7 @@ impl Arcade for MarbleRun {
         if value < 0 || g.lost > 0 {
             return None;
         }
-        let (dx, dy) = (value % 10_000 - AT[0], value / 10_000 - AT[1]);
+        let (dx, dy) = (value % 10_000 - p.at[0], value / 10_000 - p.at[1]);
         if dx * dx + dy * dy <= SWAP * SWAP {
             (g.now, g.next) = (g.next, g.now);
         } else if g.cool > 0 {
@@ -510,42 +804,40 @@ impl Arcade for MarbleRun {
         None
     }
 
-    /// Shoots at the longest run of its colour it can see, the nearest the hole first; else swaps, else anywhere.
+    /// Shoots at the longest run of its colour it can see, the nearest the hole first; else swaps, else anywhere. In a level
+    /// it plays each shot out on a copy, and takes the one after which the chain is worth least to clear.
     fn bot(p: &Puzzle, g: &State, ms: i64) -> Option<i64> {
         if g.cool > 0 || g.lost > 0 || !g.shots.is_empty() || ms % 100 != 0 {
             return None;
         }
-        let seen = |i: usize| {
-            let to = place(p, g.marbles[i].s);
-            let (dx, dy) = (to[0] - AT[0] * 1_000, to[1] - AT[1] * 1_000);
-            let steps = isqrt(dx * dx + dy * dy) / (HIT / 2) + 1;
-            (1..=steps).find_map(|t| hit(p, g, [AT[0] * 1_000 + dx * t / steps, AT[1] * 1_000 + dy * t / steps]))
-                == Some(i)
-        };
-        let value = |i: usize| {
-            let to = place(p, g.marbles[i].s);
-            (to[0] / 1_000).clamp(0, p.w - 1) + (to[1] / 1_000).clamp(0, p.h - 1) * 10_000
-        };
+        if p.level > 0 {
+            // not while the chain still rushes in
+            return if g.v <= 2 * p.speed * TICK_MS { look(p, g) } else { None };
+        }
         let best = |c: usize| {
             (0..g.marbles.len())
                 .rev()
-                .filter(|&i| g.marbles[i].s > 0 && g.marbles[i].c == c && seen(i))
+                .filter(|&i| g.marbles[i].s > 0 && g.marbles[i].c == c && sees(p, g, i))
                 .map(|i| (run(&g.marbles, i).len().min(2), i))
                 .max()
         };
         match (best(g.now), best(g.next)) {
-            (Some((2, i)), _) => Some(value(i)),
-            (_, Some((2, _))) => Some(AT[0] + AT[1] * 10_000),
-            (Some((_, i)), _) => Some(value(i)),
-            _ => (0..g.marbles.len()).rev().find(|&i| g.marbles[i].s > 0 && seen(i)).map(value),
+            (Some((2, i)), _) => Some(at_s(p, g.marbles[i].s)),
+            (_, Some((2, _))) => Some(p.at[0] + p.at[1] * 10_000),
+            (Some((_, i)), _) => Some(at_s(p, g.marbles[i].s)),
+            _ => (0..g.marbles.len()).rev().find(|&i| g.marbles[i].s > 0 && sees(p, g, i)).map(|i| at_s(p, g.marbles[i].s)),
         }
     }
 
-    fn facts(_p: &Puzzle, g: &State) -> Value {
-        json!({"points": g.points, "popped": g.popped, "best_chain": g.best_chain})
+    fn facts(p: &Puzzle, g: &State) -> Value {
+        let mut facts = json!({"points": g.points, "popped": g.popped, "best_chain": g.best_chain});
+        if p.level > 0 {
+            facts["used"] = json!(g.used);
+        }
+        facts
     }
 
     fn fits(p: &Puzzle, g: &State) -> bool {
-        p.path.len() > 1 && g.now < COLOURS && g.next < COLOURS && g.marbles.iter().all(|m| m.c < COLOURS)
+        p.path.len() > 1 && g.now < COLOURS && g.next < COLOURS && p.chain.iter().all(|&k| k < ICE + COLOURS) && g.marbles.iter().all(|m| m.c < ICE)
     }
 }
