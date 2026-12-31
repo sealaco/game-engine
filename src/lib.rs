@@ -55,6 +55,8 @@ pub mod flip_arrows;
 #[cfg(feature = "arcade")]
 pub mod fruit_jar;
 #[cfg(feature = "mossgrid")]
+pub mod cats;
+#[cfg(feature = "mossgrid")]
 pub mod four_colours;
 #[cfg(feature = "mossgrid")]
 pub mod galaxies;
@@ -138,6 +140,8 @@ pub mod number_chain;
 #[cfg(feature = "promo")]
 pub mod number_recall;
 #[cfg(feature = "mossgrid")]
+pub mod night_flight;
+#[cfg(feature = "mossgrid")]
 pub mod nurikabe;
 #[cfg(feature = "mossgrid")]
 pub mod four_tiles;
@@ -180,6 +184,8 @@ pub mod shape_fit;
 pub mod signal;
 #[cfg(feature = "arcade")]
 pub mod snake;
+#[cfg(feature = "mossgrid")]
+pub mod snakes;
 #[cfg(feature = "arcade")]
 pub mod sky_crane;
 #[cfg(feature = "mossgrid")]

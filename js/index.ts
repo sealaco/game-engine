@@ -1437,6 +1437,41 @@ export const fourColours = {
   check: (edges: [number, number][], paint: number[]) => call<{ clash: [number, number][]; full: boolean; solved: boolean }>('four_colours.check', { edges, paint }),
 }
 
+/** A level of Night Flight: cities on a map `w` wide and `h` tall (thousandths of its width). Open flights between them: a short one counts 1, one longer
+ * than `long` counts 2; each city's number is the sum of its flights; all cities are linked, no flights cross, none passes over a city. */
+export interface NightFlightLevel {
+  w: number
+  h: number
+  /** A flight longer than this counts 2. */
+  long: number
+  pts: [number, number][]
+  /** Each city's number. */
+  need: number[]
+  /** The flights that may be opened (the others pass over a city): its two cities and what it counts (1 or 2). */
+  pairs: [number, number, number][]
+  /** Which flights cross, as hex text: a bit for each two flights i < j (`pairs` places), row by row, 1 where they cross. */
+  cross: string
+  /** The stored answer (only for hints): its flights as pairs of cities. */
+  solution: [number, number][]
+  /** How hard: 0 the numbers settle it, 1 it takes looking ahead (trying a flight and seeing its clash). And the size of the search that proves one answer. */
+  grade: number
+  effort: number
+  par_s: number
+}
+
+export const nightFlight = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<NightFlightLevel>('night_flight.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like` of 50 (twice that of the 100). */
+  daily: (day: number, like: number) => call<NightFlightLevel>('night_flight.daily', { day, like }),
+  /** Each city's count, whether all are linked, the flights that cross another or pass over a city, and whether solved. `flights`: pairs of cities, each once. */
+  check: (level: NightFlightLevel, flights: [number, number][]) =>
+    call<{ sum: number[]; linked: boolean; clash: [number, number][]; solved: boolean }>('night_flight.check', { pts: level.pts, need: level.need, flights }),
+  /** The next right step from any state: open that flight, or take it back (`open` false); null when solved. */
+  hint: (level: NightFlightLevel, flights: [number, number][]) =>
+    call<{ a: number; b: number; open: boolean } | null>('night_flight.hint', { pts: level.pts, need: level.need, solution: level.solution, flights }),
+}
+
 /** A level of Lighthouses: a coast of `w` × `h` cells (row by row, as cell numbers), each lighthouse's beam turned to one of eight directions. */
 export interface LighthousesLevel {
   w: number
@@ -1471,6 +1506,78 @@ export const lighthouses = {
   check: (level: LighthousesLevel, dirs: number[]) => call<LighthousesCheck>('lighthouses.check', { ...level, dirs }),
   /** The next lighthouse to point right (as logic settles them, not yet so in `dirs`), the direction, and the ships and houses (cells) that decide it. */
   hint: (level: LighthousesLevel, dirs: number[]) => call<{ tower: number; dir: number; cells: number[] } | null>('lighthouses.hint', { ...level, dirs }),
+}
+
+/** A level of Snakes: a board of snakes lying along their own bends; tap one, and it slithers out if nothing is in front of its head. */
+export interface SnakesLevel {
+  cols: number
+  rows: number
+  /** Cells the board leaves out (a picture's shape), as cell numbers (row * cols + column); a snake's way passes over them. */
+  holes: number[]
+  /** Each snake's cells, the head first; it looks along the line from its second cell to its first, and its way is that line to the edge. */
+  snakes: number[][]
+  /** How many snakes can leave at the start, and the longest chain of "this one first". */
+  free: number
+  depth: number
+  par_s: number
+}
+
+/** What a board of Snakes holds: `gone` says for each snake whether it has left. */
+export interface SnakesCheck {
+  /** The snake each would bump into (the nearest in its way), or null: it is free, or has left. */
+  by: (number | null)[]
+  /** The empty cells before that snake (before the edge, for a free one): how far a tap runs. */
+  reach: number[]
+  /** The snakes that can leave now. */
+  free: number[]
+  solved: boolean
+}
+
+export const snakes = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<SnakesLevel>('snakes.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like` of 50 (twice that of the 100). */
+  daily: (day: number, like: number) => call<SnakesLevel>('snakes.daily', { day, like }),
+  check: (level: SnakesLevel, gone: boolean[]) => call<SnakesCheck>('snakes.check', { ...level, gone }),
+  /** A snake that can leave, the one at the head of the longest chain (from any state), or null when all have left. */
+  hint: (level: SnakesLevel, gone: boolean[]) => call<number | null>('snakes.hint', { ...level, gone }),
+  /** 3 stars for a clear with no heart lost and no hint, a star off for each of them, one at the least. */
+  stars: (misses: number) => call<Stars>('snakes.stars', { misses }),
+}
+
+/**
+ * A level of Cats: a lawn of `cols` × `rows` cells (row by row), some of them hedges no garden may cover. Each cat has a number: grow a
+ * garden from every cat over neighbouring cells that holds the cat alone and exactly that many flowers, with no lawn left over. Any division
+ * that keeps the rules wins; `solution` is one (each cell's cat, -1 under a hedge), read only for hints.
+ */
+export interface CatsLevel {
+  cols: number
+  rows: number
+  walls: number[]
+  /** Where each cat sits and its number. */
+  cats: number[]
+  need: number[]
+  flowers: number[]
+  solution: number[]
+  par_s: number
+}
+
+/** What a position of Cats shows: the flowers in each cat's garden, the lawn cells no garden covers, and whether it is solved. */
+export interface CatsCheck {
+  counts: number[]
+  grass: number
+  solved: boolean
+}
+
+export const cats = {
+  /** Level 1 to 100. */
+  level: (level: number) => call<CatsLevel>('cats.level', { level }),
+  /** The one for a day (days since 1970), as hard as level `like` of 50 (twice that of the 100). */
+  daily: (day: number, like: number) => call<CatsLevel>('cats.daily', { day, like }),
+  /** `own`: each cell's garden (its cat's number), or -1 for lawn; cells that don't hang together with their cat count as lawn. */
+  check: (level: CatsLevel, own: number[]) => call<CatsCheck>('cats.check', { ...level, own }),
+  /** The next right step from any position: a cell to give back to the lawn (`garden` -1), else a cell the garden beside it takes; null when solved. */
+  hint: (level: CatsLevel, own: number[]) => call<{ cell: number; garden: number } | null>('cats.hint', { ...level, own }),
 }
 
 /** A thing put in a Suitcase: which (an index into `things`), how many quarter turns (0 or 1), its left column and the row of its top where it came to rest. */

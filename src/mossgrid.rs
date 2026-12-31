@@ -168,6 +168,79 @@ fn four_json(p: four_colours::Puzzle, par_s: u32) -> Value {
     json!({"n": p.n, "rows": four_colours::rows(&p), "edges": p.edges, "fixed": p.fixed, "solution": p.solution, "grade": p.grade, "par_s": par_s})
 }
 
+/// A Night Flight level for the board: the map's size and the length that makes a flight long, the cities, the flights that may be opened
+/// (`pairs`: the two cities and what it counts) and which of them cross (`cross`: hex text, a bit for each two flights, `night_flight::cross_hex`).
+fn night_json(p: night_flight::Puzzle, par_s: u32) -> Value {
+    let pairs: Vec<[usize; 3]> = p.pairs.iter().map(|q| [q.a, q.b, q.worth as usize]).collect();
+    let answer: Vec<[usize; 2]> = p.solution.iter().map(|&i| [p.pairs[i].a, p.pairs[i].b]).collect();
+    json!({"w": night_flight::W, "h": night_flight::H, "long": night_flight::LONG, "pts": p.pts, "need": p.need, "pairs": pairs, "cross": night_flight::cross_hex(&p), "solution": answer, "grade": p.grade, "effort": p.effort, "par_s": par_s})
+}
+
+/// A Night Flight level back from the request (the cities and their numbers), and the flights open.
+fn night_arg(args: &Value) -> Result<(Vec<[i64; 2]>, Vec<u8>, Vec<[usize; 2]>), String> {
+    let (pts, need): (Vec<[i64; 2]>, Vec<u8>) = (arg(args, "pts")?, arg(args, "need")?);
+    let flights: Vec<[usize; 2]> = arg(args, "flights")?;
+    let n = pts.len();
+    if !(2..=20).contains(&n) || need.len() != n || need.iter().any(|&v| v > 40) || pts.iter().any(|p| !(0..=night_flight::W).contains(&p[0]) || !(0..=night_flight::H).contains(&p[1])) {
+        return Err("2 to 20 cities on the map, and a number 0 to 40 for each".into());
+    }
+    if flights.len() > n * (n - 1) / 2 || flights.iter().any(|&[a, b]| a >= n || b >= n || a == b) || (0..flights.len()).any(|i| (0..i).any(|j| flights[i] == flights[j] || flights[i] == [flights[j][1], flights[j][0]])) {
+        return Err("`flights` are pairs of two different cities, each pair once".into());
+    }
+    Ok((pts, need, flights))
+}
+
+fn cats_json(p: cats::Puzzle, par_s: u32) -> Value {
+    json!({"cols": p.cols, "rows": p.rows, "walls": p.walls, "cats": p.cats, "need": p.need, "flowers": p.flowers, "solution": p.solution, "par_s": par_s})
+}
+
+/// A Cats level back from the request (what a screen holds of one) and the gardens the player has (`own`); `solution` is read only for a hint.
+fn cats_arg(args: &Value, with_solution: bool) -> Result<(cats::Puzzle, Vec<i8>), String> {
+    let p = cats::Puzzle {
+        cols: arg(args, "cols")?,
+        rows: arg(args, "rows")?,
+        walls: arg(args, "walls")?,
+        cats: arg(args, "cats")?,
+        need: arg(args, "need")?,
+        flowers: arg(args, "flowers")?,
+        solution: if with_solution { arg(args, "solution")? } else { vec![] },
+    };
+    let own: Vec<i8> = arg(args, "own")?;
+    let cells = p.cols * p.rows;
+    if !(1..=20).contains(&p.cols) || !(1..=20).contains(&p.rows) || !(1..=cats::MAX_CATS).contains(&p.cats.len()) || p.need.len() != p.cats.len() {
+        return Err("a lawn up to 20 × 20 with 1 to 16 cats, and a number for each cat".into());
+    }
+    let mut taken = vec![false; cells];
+    for &c in p.walls.iter().chain(&p.cats).chain(&p.flowers) {
+        if c >= cells || std::mem::replace(&mut taken[c], true) {
+            return Err("hedges, cats and flowers are different cells of the lawn".into());
+        }
+    }
+    let gardens = -1..p.cats.len() as i8;
+    if own.len() != cells || own.iter().any(|g| !gardens.contains(g)) || (with_solution && (p.solution.len() != cells || p.solution.iter().any(|g| !gardens.contains(g)))) {
+        return Err("`own` (and `solution`) say for each cell its cat's number, or -1".into());
+    }
+    Ok((p, own))
+}
+
+fn snakes_json(p: snakes::Puzzle, par_s: u32) -> Value {
+    json!({"cols": p.cols, "rows": p.rows, "holes": p.holes, "snakes": p.snakes, "free": p.free, "depth": p.depth, "par_s": par_s})
+}
+
+/// A Snakes level back from the request (what a screen holds of one), and which snakes have left.
+fn snakes_arg(args: &Value) -> Result<(snakes::Puzzle, Vec<bool>), String> {
+    let p = snakes::Puzzle { cols: arg(args, "cols")?, rows: arg(args, "rows")?, holes: vec![], snakes: arg(args, "snakes")?, free: 0, depth: 0 };
+    let gone: Vec<bool> = arg(args, "gone")?;
+    let side = |c: usize, d: usize| (c / p.cols).abs_diff(d / p.cols) + (c % p.cols).abs_diff(d % p.cols) == 1;
+    if !(1..=20).contains(&p.cols) || !(1..=20).contains(&p.rows) || p.snakes.len() > 80 || gone.len() != p.snakes.len() {
+        return Err("a board up to 20 × 20, up to 80 snakes, and `gone` says for each whether it has left".into());
+    }
+    if p.snakes.iter().any(|s| s.len() < 2 || s.iter().any(|&c| c >= p.cols * p.rows) || s.windows(2).any(|w| !side(w[0], w[1]))) {
+        return Err("each snake is two or more cells of the board, one touching the next".into());
+    }
+    Ok((p, gone))
+}
+
 fn light_json(p: colour_light::Puzzle, par_s: u32) -> Value {
     let lamps: Vec<[i32; 4]> = p.lamps.iter().map(|l| [l.x, l.y, l.dx, l.dy]).collect();
     json!({"w": p.w, "h": p.h, "walls": p.walls, "lamps": lamps, "beams": colour_light::beams(&p), "flowers": p.flowers, "off": p.off, "solution": p.solution, "par_s": par_s})
@@ -1030,6 +1103,31 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
             let c = four_colours::check(&edges, &paint);
             json!({"clash": c.clash, "full": c.full, "solved": c.solved})
         }
+        "night_flight.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = night_flight::level(level);
+            night_json(p, par_s)
+        }
+        "night_flight.daily" => {
+            let (p, par_s) = night_flight::daily(arg(args, "day")?, like_arg(args)?);
+            night_json(p, par_s)
+        }
+        "night_flight.check" => {
+            let (pts, need, flights) = night_arg(args)?;
+            let c = night_flight::check(&pts, &need, &flights);
+            json!({"sum": c.sum, "linked": c.linked, "clash": c.clash, "solved": c.solved})
+        }
+        "night_flight.hint" => {
+            let (pts, need, flights) = night_arg(args)?;
+            let solution: Vec<[usize; 2]> = arg(args, "solution")?;
+            if solution.iter().any(|&[a, b]| a >= pts.len() || b >= pts.len()) {
+                return Err("the stored answer's flights are between cities that exist".into());
+            }
+            json!(night_flight::hint(&pts, &need, &solution, &flights).map(|h| json!({"a": h.a, "b": h.b, "open": h.open})))
+        }
         "untangle.level" => {
             let (p, par_s) = untangle::level(level_arg(args)?);
             json!({"knots": p.knots, "strings": p.strings, "solution": p.solution, "par_s": par_s})
@@ -1226,6 +1324,49 @@ pub(crate) fn run(name: &str, args: &Value) -> Result<Value, String> {
         "lighthouses.hint" => {
             let (p, dirs) = lighthouses_arg(args)?;
             json!(lighthouses::hint(&p, &dirs).map(|f| json!({"tower": f.tower, "dir": f.dir, "cells": f.cells})))
+        }
+        "snakes.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = snakes::level(level);
+            snakes_json(p, par_s)
+        }
+        "snakes.daily" => {
+            let (p, par_s) = snakes::daily(arg(args, "day")?, like_arg(args)?);
+            snakes_json(p, par_s)
+        }
+        "snakes.check" => {
+            let (p, gone) = snakes_arg(args)?;
+            let c = snakes::check(&p, &gone);
+            json!({"by": c.by, "reach": c.reach, "free": c.free, "solved": c.solved})
+        }
+        "snakes.hint" => {
+            let (p, gone) = snakes_arg(args)?;
+            json!(snakes::hint(&p, &gone))
+        }
+        "snakes.stars" => json!(snakes::stars(arg(args, "misses")?)),
+        "cats.level" => {
+            let level: u32 = arg(args, "level")?;
+            if !(1..=100).contains(&level) {
+                return Err("level is 1 to 100".into());
+            }
+            let (p, par_s) = cats::level(level);
+            cats_json(p, par_s)
+        }
+        "cats.daily" => {
+            let (p, par_s) = cats::daily(arg(args, "day")?, like_arg(args)?);
+            cats_json(p, par_s)
+        }
+        "cats.check" => {
+            let (p, own) = cats_arg(args, false)?;
+            let c = cats::check(&p, &own);
+            json!({"counts": c.counts, "grass": c.grass, "solved": c.solved})
+        }
+        "cats.hint" => {
+            let (p, own) = cats_arg(args, true)?;
+            json!(cats::hint(&p, &own).map(|s| json!({"cell": s.cell, "garden": s.garden})))
         }
         "reversi.start" => json!(reversi::start()),
         "reversi.view" => json!(reversi::view(&arg(args, "state")?)?),
