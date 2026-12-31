@@ -10,6 +10,7 @@
 # if that release has none or scripts/build-android.sh changed; FULL=1 builds everything anyway).
 # Needs gh with a token that can write to sealaco/game-engine:
 # GH_TOKEN, or the file in SEALA_TOKEN_FILE (default: /home/dev/workspaces/charbel_d/seala_token).
+# TESTED=<commit> (optional) skips the tests when src/ and tests/ are as they were at that commit, where they passed.
 # RELEASE_TRAILER (optional) is added to the release commit's message (a Co-Authored-By line).
 set -e
 cd "$(dirname "$0")/.."
@@ -48,7 +49,12 @@ rust_changed() {
 
 rm -f target/wheels/game_engine-*.whl
 if rust_changed; then
-  cargo test --profile fast-test
+  # TESTED=<commit>: its tests all passed, and nothing they cover changed since
+  if [ -n "$TESTED" ] && git diff --quiet "$TESTED" HEAD -- src tests; then
+    echo "tested at $TESTED"
+  else
+    cargo test --profile fast-test
+  fi
   ./build-js.sh
   scripts/build-android.sh
   CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" nice -n 19 maturin build --profile python
