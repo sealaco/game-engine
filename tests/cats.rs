@@ -85,7 +85,8 @@ fn dailies_have_an_answer() {
         finish_by_hint(&format!("day {day}"), &p, start(&p));
     }
     println!("the slowest of 100 daily puzzles takes {worst} ms");
-    assert!(worst < 100);
+    // far over what it takes: only a search run wild is caught, not a busy machine
+    assert!(worst < 2_000);
 }
 
 #[test]

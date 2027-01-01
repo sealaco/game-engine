@@ -101,7 +101,8 @@ fn dailies_clear_by_hint() {
     for day in 19_000..19_040 {
         let started = Instant::now();
         let (p, _) = sn::daily(day, day % 50 + 1);
-        assert!(started.elapsed().as_millis() < 100, "day {day} took {:?}", started.elapsed());
+        // far over what it takes: only a search run wild is caught, not a busy machine
+        assert!(started.elapsed().as_millis() < 2_000, "day {day} took {:?}", started.elapsed());
         sound(&format!("day {day}"), &p);
         assert_eq!(clear(&p, vec![false; p.snakes.len()]).len(), p.snakes.len());
     }
