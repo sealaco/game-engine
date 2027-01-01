@@ -1,7 +1,7 @@
 //! Bubble Shooter: coloured bubbles hang from the ceiling. Aim and let go: the bubble flies, bounces off the walls and
 //! sticks where it touches. Three or more of a colour together burst, and what hangs from nothing falls. After a few
 //! shots that burst nothing, a new row pushes all of them down; a bubble past the line ends the game.
-//! Beside that endless game, 30 levels (`levels.rs`): a fixed picture to clear with the shots given, and five kinds of
+//! Beside that endless game, 50 levels (`levels.rs`): a fixed picture to clear with the shots given, and five kinds of
 //! bubble that the endless game never has. The field is `W` × `H` units; places are kept in thousandths of a unit.
 
 pub mod levels;

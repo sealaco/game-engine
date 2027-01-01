@@ -579,7 +579,7 @@ fn the_levels_are_well_formed() {
     }
     // a level out of range is the endless course
     assert_eq!(G::make(1, &serde_json::from_value(json!({"level": 0})).unwrap()).level, 0);
-    assert_eq!(G::make(1, &serde_json::from_value(json!({"level": 31})).unwrap()).level, LEVELS as i64);
+    assert_eq!(G::make(1, &serde_json::from_value(json!({"level": 51})).unwrap()).level, LEVELS as i64);
 }
 
 /// A level played by `line` (the ticks it waited and where the finger went), from the clock's 5: the state after, the log the screen
@@ -626,6 +626,9 @@ fn every_level_is_won_by_the_bots_line_within_its_stars() {
     for from in [0, 5, 10, 15, 20] {
         assert!(mean(from) <= mean(from + 5), "levels {} to {} are harder than the next five", from + 1, from + 5);
     }
+    // the last twenty have a breath now and then (a level of one or two strokes), so they rise by tens
+    let tens = |from: usize| table[from..from + 10].iter().map(|t| t.1).sum::<i64>();
+    assert!(tens(30) < tens(40), "levels 31 to 40 are harder than the last ten");
 }
 
 #[test]
@@ -635,7 +638,7 @@ fn a_level_ends_sunk_when_the_cup_takes_the_ball_and_out_when_the_strokes_are_go
         assert!(a.get("ok").is_some(), "{name}: {a}");
         a["ok"].clone()
     };
-    for n in [1, 9, 12, 29] {
+    for n in [1, 9, 12, 29, 34, 37] {
         let made = call("garden_golf.make", json!({"seed": 77, "settings": {"level": n}}));
         assert_eq!(made["level"], n);
         assert_eq!((&made["strokes"], &made["stars"]), (&json!(level(n).strokes), &json!(level(n).stars)), "the seed is not read");

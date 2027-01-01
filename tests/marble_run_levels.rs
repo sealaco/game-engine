@@ -1,4 +1,4 @@
-//! Marble Run's 30 levels (src/marble_run.rs, src/marble_run/levels.rs): the tracks are well drawn and fair to the shooter, the
+//! Marble Run's 50 levels (src/marble_run.rs, src/marble_run/levels.rs): the tracks are well drawn and fair to the shooter, the
 //! computer clears every level (and its log replays to the same end), every new kind of marble does what it says, and a level is
 //! the same everywhere. `maps` (ignored) prints each track as a picture.
 #![cfg(feature = "arcade")]
@@ -115,7 +115,7 @@ fn maps() {
 
 #[test]
 fn the_tracks_are_well_drawn() {
-    assert_eq!(LEVELS.len(), 30);
+    assert_eq!(LEVELS.len(), 50);
     println!("level  track  chain  speed  tunnels  seen  head  three  two");
     let mut unfair = vec![];
     for n in 1..=LEVELS.len() {
@@ -161,7 +161,7 @@ fn the_tracks_are_well_drawn() {
     assert_eq!(make(1, json!({"level": 12})), make(99, json!({"level": 12})));
     assert_eq!(ok("marble_run.start", json!({"puzzle": level(12)})), ok("marble_run.start", json!({"puzzle": make(99, json!({"level": 12}))})));
     // a level that is not there is the last one, and an endless game may last many days
-    assert_eq!(make(1, json!({"level": 31}))["level"], 30);
+    assert_eq!(make(1, json!({"level": 51}))["level"], 50);
     assert_eq!(make(1, json!({"play_s": 90_000}))["play_s"], 90_000);
     assert_eq!(make(1, json!({"play_s": 900_000}))["play_s"], 100_000);
 }
@@ -289,7 +289,7 @@ fn the_whole_chain_gone_ends_clear() {
 }
 
 /// Levels tried before they are in `levels.rs`: `SPEC=/tmp/mrgen/spec.json cargo test … try -- --ignored --nocapture`, the file a list of
-/// `{corners, at, chain, speed, tunnels, stars}`; prints how the computer plays each and what a person sees of the track.
+/// `{corners, at, chain, speed, tunnels, stars}` (and `n`, the level's number, which is the seed it is played with); prints how the computer plays each and what a person sees of the track.
 #[test]
 #[ignore]
 fn try_levels() {
@@ -301,7 +301,7 @@ fn try_levels() {
         let corners: Vec<[i64; 2]> = l["corners"].as_array().unwrap().iter().map(|c| [c[0].as_i64().unwrap(), c[1].as_i64().unwrap()]).collect();
         puzzle["path"] = json!(track(&corners));
         puzzle["at"] = l["at"].clone();
-        puzzle["seed"] = json!(k + 1);
+        puzzle["seed"] = l.get("n").cloned().unwrap_or(json!(k + 1));
         let len = (puzzle["path"].as_array().unwrap().len() as i64 - 1) * 10_000;
         puzzle["chain"] = json!(codes(l["chain"].as_str().unwrap()));
         puzzle["speed"] = l["speed"].clone();

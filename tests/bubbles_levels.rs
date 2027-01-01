@@ -1,4 +1,4 @@
-//! Bubble Shooter's 30 levels (src/bubbles.rs, src/bubbles/levels.rs): the pictures are well drawn, the computer clears each
+//! Bubble Shooter's 50 levels (src/bubbles.rs, src/bubbles/levels.rs): the pictures are well drawn, the computer clears each
 //! one in the shots given (and its log replays to the same end), every new kind of bubble does what it says, and a level is
 //! the same everywhere. `the_numbers` (ignored) is the longer search that found each level's fewest shots.
 #![cfg(feature = "arcade")]
@@ -107,7 +107,7 @@ fn kinds(rows: &Value) -> String {
 
 #[test]
 fn the_pictures_are_well_drawn() {
-    assert_eq!(LEVELS.len(), 30);
+    assert_eq!(LEVELS.len(), 50);
     for n in 1..=LEVELS.len() {
         let puzzle = level(n);
         // `view` refuses a state that does not fit the puzzle: every row has its places
@@ -146,7 +146,7 @@ fn the_pictures_are_well_drawn() {
     assert_eq!(make(1, json!({"level": 12})), make(99, json!({"level": 12})));
     assert_eq!(ok("bubbles.start", json!({"puzzle": make(1, json!({"level": 12}))})), ok("bubbles.start", json!({"puzzle": make(99, json!({"level": 12}))})));
     // a level that is not there is the last one, and an endless game may last many days
-    assert_eq!(make(1, json!({"level": 31}))["level"], 30);
+    assert_eq!(make(1, json!({"level": 51}))["level"], 50);
     assert_eq!(make(1, json!({"play_s": 90_000}))["play_s"], 90_000);
     assert_eq!(make(1, json!({"play_s": 900_000}))["play_s"], 100_000);
 }

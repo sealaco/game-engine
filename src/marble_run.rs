@@ -3,7 +3,7 @@
 //! What a pop leaves behind a gap waits there, and rolls back when both sides of the gap are one colour: a new pop
 //! where they meet counts more (`chain`). A tap on the shooter swaps its marble with the next one. The marbles never
 //! end: they come faster, and in more colours, the more have popped. The first to reach the hole ends the game.
-//! Beside that endless game, 30 levels (`levels.rs`): a chain of a fixed length on a track of its own, to clear with as few
+//! Beside that endless game, 50 levels (`levels.rs`): a chain of a fixed length on a track of its own, to clear with as few
 //! shots as you can (the whole chain gone ends "clear"). A level's chain may hold marbles the endless game never has: a
 //! stone matches nothing and goes when both its neighbours have burst, ice takes no part until a burst beside it thaws it,
 //! a bomb blows up all around it when a shot lands beside it, and a tunnel hides a stretch of the track from the shots.

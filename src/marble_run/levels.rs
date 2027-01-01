@@ -29,6 +29,8 @@ pub const TRACKS: &[Track] = &[
     Track { corners: &[[150, -80], [150, 1250], [500, 1250], [500, 250], [850, 250], [850, 1250]], at: [675, 750] },
     // 4 Loop: round the shooter and back to a hole by where the chain came in
     Track { corners: &[[150, -80], [150, 1330], [850, 1330], [850, 200], [330, 200]], at: [500, 790] },
+    // 5 Switchback: four lanes down the field, the shooter between the third and the last, which ends in the hole
+    Track { corners: &[[100, -80], [100, 200], [560, 200], [560, 480], [100, 480], [100, 760], [900, 760], [900, 1240], [480, 1240]], at: [500, 1000] },
 ];
 
 pub const LEVELS: &[Level] = &[
@@ -92,4 +94,44 @@ pub const LEVELS: &[Level] = &[
     Level { track: 2, chain: "vvyyggRwwgGbbvWvvyYggYvggRyyg#vg#yww#rrv#brr*wv*rvv*byy*gbbvvr", speed: 66, tunnels: &[[500, 570]], stars: [145, 200] },
     // 30
     Level { track: 4, chain: "vvbrrvVbBvGwwGgWwRw#yy#g#r#vv*y*v*r*gvvwwb", speed: 48, tunnels: &[[300, 380]], stars: [64, 89] },
+    // 31
+    Level { track: 5, chain: "grbryygryryyrybgrbrrygyrgyygbggybr", speed: 34, tunnels: &[], stars: [69, 96] },
+    // 32
+    Level { track: 5, chain: "rrbgb#vgvrvgy#vbvyvbrrbyby#vgvggrg", speed: 38, tunnels: &[], stars: [110, 152] },
+    // 33
+    Level { track: 0, chain: "ryyrbybyyryrbbyrrybyybbyrryr", speed: 28, tunnels: &[], stars: [28, 38] },
+    // 34
+    Level { track: 3, chain: "gbryyGrryvbrgvVbbgrbgrBbggbbRvbyvggybRvbrbvbvg", speed: 42, tunnels: &[], stars: [182, 252] },
+    // 35
+    Level { track: 4, chain: "vbbvrygrgrb*gyvrvgrg*bgygrgv*yggrrggbbgv", speed: 46, tunnels: &[[300, 380]], stars: [43, 60] },
+    // 36
+    Level { track: 1, chain: "vgwgbyw#vgwvv#wvyybww#byb#yrwvwwyb", speed: 38, tunnels: &[], stars: [134, 186] },
+    // 37
+    Level { track: 2, chain: "bgyrrvRbvrvgrryyRgrvyrvRgvrvvYrgrvgbygvrvBvgRvvgbrvrvrVgyvybyvybBggrvb", speed: 64, tunnels: &[[450, 520]], stars: [171, 236] },
+    // 38
+    Level { track: 5, chain: "gbyggrrggyryygyrygrbyyrbrr", speed: 30, tunnels: &[], stars: [30, 42] },
+    // 39
+    Level { track: 1, chain: "rrb*grvrv*rrggvvr#gvyg#vbrgyb*ggbr", speed: 36, tunnels: &[], stars: [86, 119] },
+    // 40
+    Level { track: 0, chain: "ryryGrgRvggRrggvyVygvRrYbggbyBvggYvvrr", speed: 40, tunnels: &[[400, 480]], stars: [84, 116] },
+    // 41
+    Level { track: 3, chain: "yvyyVvgg#yvgrybGrvrv*yvg*rvrr*gvrYbyv#vgbyrr", speed: 42, tunnels: &[[200, 280], [520, 600]], stars: [63, 87] },
+    // 42
+    Level { track: 4, chain: "vggByvvgvVbvyYbrbYbvyrv#bbvg#rbBgrbrbGvbbr", speed: 46, tunnels: &[], stars: [132, 182] },
+    // 43
+    Level { track: 1, chain: "ggbbrbrbrrbbrrbrbgrgrbbrgrrggb", speed: 32, tunnels: &[], stars: [28, 38] },
+    // 44
+    Level { track: 2, chain: "gywyWbygy*gvvGrrbvyrGgw#ywy#yrbv*wrwbrg*rrygvWbyYggwr*grgg#wvwrrVyv#gbgvyb", speed: 66, tunnels: &[[350, 420]], stars: [171, 236] },
+    // 45
+    Level { track: 5, chain: "grvrggrrg*grbybb*bbggbbg*vygvyyryv", speed: 48, tunnels: &[[300, 380], [640, 720]], stars: [91, 126] },
+    // 46
+    Level { track: 3, chain: "vbbvry*rgrby*yvrvgr#ybgyg#gv*yggrrg#bbgvgg", speed: 42, tunnels: &[], stars: [97, 134] },
+    // 47
+    Level { track: 1, chain: "rgg#w#yRw*r*v#rVwYbVr*gVrYw*b#yrbr", speed: 52, tunnels: &[[470, 560]], stars: [84, 116] },
+    // 48
+    Level { track: 0, chain: "ggbyybbybyrrbrygbbygrygyrrgyryygbryg", speed: 32, tunnels: &[], stars: [50, 69] },
+    // 49
+    Level { track: 2, chain: "ryrygw*grvgWggwRwrg*vwyv#gvrrybGgbyb#ggwg#vwvRrgbgGyrrwvyw*gyw*gbwgYrbb#yywwbg", speed: 66, tunnels: &[[300, 370], [620, 690]], stars: [124, 171] },
+    // 50
+    Level { track: 4, chain: "rggBwGy#w*rBvb#vWy*v*vGvRywGb#yRb#r*r#gyry", speed: 50, tunnels: &[[250, 320], [600, 670]], stars: [71, 98] },
 ];

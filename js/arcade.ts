@@ -817,7 +817,7 @@ export interface MarblePuzzle {
   reload_ms: number
   /** The track, a point every `MARBLES.STEP` (thousandths of a unit): from above the field to the hole. */
   path: [number, number][]
-  /** A level (1 to 30; the seed is not read), the most shots used for three and for two stars, the chain's marbles in the order they roll in (a colour 0 to 5, `MARBLES.STONE`, `MARBLES.BOMB`, or `MARBLES.ICE` + a colour), the stretches of the track under a tunnel (places along it, thousandths of a unit) and the shooter's place (units; `MARBLES.AT` when left out). Left out of the endless game's puzzle. */
+  /** A level (1 to 50; the seed is not read), the most shots used for three and for two stars, the chain's marbles in the order they roll in (a colour 0 to 5, `MARBLES.STONE`, `MARBLES.BOMB`, or `MARBLES.ICE` + a colour), the stretches of the track under a tunnel (places along it, thousandths of a unit) and the shooter's place (units; `MARBLES.AT` when left out). Left out of the endless game's puzzle. */
   level?: number
   stars?: [number, number]
   chain?: number[]
@@ -939,7 +939,7 @@ export interface CraneState {
 export const CRANE = {
   FLOOR: 200_000,
   FALL: 90,
-  LEVELS: 30,
+  LEVELS: 50,
   KINDS: { PLAIN: 0, WIDE: 1, THIN: 2, HEAVY: 3, GOLD: 4 },
   WIDTH: [200_000, 300_000, 130_000, 200_000, 200_000] as const,
   LANE: [35, 65] as const,
@@ -1050,7 +1050,7 @@ export interface BubblesPuzzle {
   misses: number
   min_misses: number
   /**
-   * A level (1 to 30, `settings.level`; left out of the endless game's puzzle): a fixed picture to clear, the same everywhere (the seed is
+   * A level (1 to 50, `settings.level`; left out of the endless game's puzzle): a fixed picture to clear, the same everywhere (the seed is
    * not read), with no new rows. A level ends `clear` (won) when nothing that must go is left (the chicks not freed in a level that has
    * chicks, else every bubble but the stones), `out` (lost) when its last shot has landed and some must still go, or `line` (lost).
    */
@@ -1100,7 +1100,7 @@ export interface BubblesState {
  * Bubbles in a full row, their width, the rows' distance and the shooter's place (units); the last row that is no loss; the kinds of bubble
  * besides the colours (`FROZEN` + a colour is a frozen one); the levels there are.
  */
-export const BUBBLES = { COLS: 10, D: 100, ROW: 87, AT: [500, 1_340] as const, LAST: 13, STONE: 6, BOMB: 7, RAINBOW: 8, CHICK: 9, FROZEN: 10, LEVELS: 30 }
+export const BUBBLES = { COLS: 10, D: 100, ROW: 87, AT: [500, 1_340] as const, LAST: 13, STONE: 6, BOMB: 7, RAINBOW: 8, CHICK: 9, FROZEN: 10, LEVELS: 50 }
 /** A level's facts have `used` (the shots fired), from which the app scores the stars against `BubblesPuzzle.stars`. */
 export const bubbles = arcade<BubblesPuzzle, BubblesState, { points: number; burst: number; best: number; used?: number }>('bubbles')
 
@@ -1235,7 +1235,7 @@ export interface GardenGolfPuzzle {
   /** The strokes to start with; for a level, the strokes it allows. */
   strokes: number
   /**
-   * The level (1 to 30, `settings.level`), one hole that is the same everywhere (the seed is not read): sinking it ends the run `sunk`
+   * The level (1 to 50, `settings.level`), one hole that is the same everywhere (the seed is not read): sinking it ends the run `sunk`
    * (won), no strokes left with the ball at rest ends it `out`. Left out for the endless course (level 0).
    */
   level?: number
@@ -1299,5 +1299,5 @@ export interface GardenGolfState {
   warp: number
 }
 /** A cell's side and the grid's size (units, cells), the ball's, the cup's and a bumper's radius, the levels there are, the fixed point, a full pull (units), the sub-steps of a tick. */
-export const GARDEN_GOLF = { CELL: 40, COLS: 15, ROWS: 26, GAP: 120, BALL: 18, CUP: 22, BUMP: 17, LEVELS: 30, FP: 4096, FULL: 240, SUB: 4 }
+export const GARDEN_GOLF = { CELL: 40, COLS: 15, ROWS: 26, GAP: 120, BALL: 18, CUP: 22, BUMP: 17, LEVELS: 50, FP: 4096, FULL: 240, SUB: 4 }
 export const gardenGolf = arcade<GardenGolfPuzzle, GardenGolfState, { holes: number; putts: number; strokes: number; used?: number }>('garden_golf')

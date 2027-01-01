@@ -1,4 +1,4 @@
-//! Sky Crane's 30 levels (src/sky_crane.rs, src/sky_crane/levels.rs): each is well made, the computer builds every one with
+//! Sky Crane's 50 levels (src/sky_crane.rs, src/sky_crane/levels.rs): each is well made, the computer builds every one with
 //! the fewest blocks and its log replays to the same end, a miss costs only its block, and every new thing does what it says.
 //! `the_numbers` (ignored) prints how hard each level is for a player who lets go a little early or late.
 #![cfg(feature = "arcade")]
@@ -80,8 +80,8 @@ fn letters(p: &Puzzle) -> String {
 
 #[test]
 fn the_levels_are_well_made() {
-    assert_eq!(ALL.len(), 30);
-    assert_eq!(LEVELS, 30);
+    assert_eq!(ALL.len(), 50);
+    assert_eq!(LEVELS, 50);
     for n in 1..=LEVELS as i64 {
         let p = level(n);
         let m = fewest(&p);
@@ -109,7 +109,7 @@ fn the_levels_are_well_made() {
     let mut keys: Vec<&String> = endless.as_object().unwrap().keys().collect();
     keys.sort();
     assert_eq!(keys, ["lives", "min_swing_ms", "perfect", "play_s", "quicker_ms", "seed", "streak", "swing_ms"]);
-    assert_eq!(level(31).level, 30);
+    assert_eq!(level(51).level, 50);
     assert_eq!(G::make(1, &serde_json::from_value(json!({"play_s": 90_000})).unwrap()).play_s, 90_000);
     assert_eq!(G::make(1, &serde_json::from_value(json!({"play_s": 900_000})).unwrap()).play_s, 100_000);
 }

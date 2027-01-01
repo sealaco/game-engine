@@ -65,7 +65,7 @@ const PLAIN: Level = Level {
     bird: None,
 };
 
-pub const ALL: [Level; 30] = [
+pub const ALL: [Level; 50] = [
     // 1 to 3: plain, slow
     Level { goal: 5, drops: 11, stars: [7, 9], swing: [3_400, 0, 3_400], ..PLAIN },
     Level { goal: 7, drops: 13, stars: [9, 11], swing: [3_200, 0, 3_200], ..PLAIN },
@@ -105,4 +105,34 @@ pub const ALL: [Level; 30] = [
     Level { goal: 22, drops: 29, stars: [24, 26], blocks: "nhtngn", gold: 28, swing: [1_800, 20, 1_150], wind: 500, bird: Some(Bird { speed: 3_200, gap_ms: 900, phase_ms: 300 }), ..PLAIN },
     Level { goal: 24, drops: 28, stars: [23, 25], blocks: "thgwn", gold: 28, base: [-70, 130], start: &[-20, -50, -90], swing: [1_800, 20, 1_150], uneven: 30, wind: -500, bird: Some(Bird { speed: -3_400, gap_ms: 800, phase_ms: 0 }), ..PLAIN },
     Level { goal: 30, drops: 34, stars: [28, 30], blocks: "gthntwhn", gold: 24, base: [60, 120], start: &[30, 70, 100], swing: [1_600, 20, 1_050], uneven: 35, wind: 600, bird: Some(Bird { speed: 3_600, gap_ms: 600, phase_ms: 200 }), ..PLAIN },
+    // 31 to 50: the same things in new mixes, from the first hard ones on with a breath now and then (a wide block, a slow rope, no weather)
+    // 31 to 33: narrow bases, thin blocks and a golden floor on a leaning start
+    Level { goal: 16, drops: 22, stars: [18, 20], blocks: "wwnw", swing: [2_200, 20, 1_500], wind: 300, ..PLAIN },
+    Level { goal: 14, drops: 20, stars: [16, 18], blocks: "ntnt", base: [0, 110], swing: [2_000, 22, 1_300], ..PLAIN },
+    Level { goal: 16, drops: 19, stars: [15, 17], blocks: "ngnn", gold: 30, start: &[20, 40, 60], swing: [2_000, 20, 1_300], ..PLAIN },
+    // 34 to 36: a gale, heavy and wide blocks together, a bird in a thin gap
+    Level { goal: 18, drops: 24, stars: [20, 22], blocks: "nwn", wind: 900, swing: [2_000, 20, 1_300], ..PLAIN },
+    Level { goal: 16, drops: 22, stars: [18, 20], blocks: "hwhn", wind: -400, swing: [1_900, 20, 1_200], ..PLAIN },
+    Level { goal: 16, drops: 22, stars: [18, 20], blocks: "nnt", swing: [1_900, 20, 1_250], bird: Some(Bird { speed: 2_400, gap_ms: 700, phase_ms: 0 }), ..PLAIN },
+    // 37: a breath, tall and slow
+    Level { goal: 20, drops: 26, stars: [22, 24], blocks: "nwwn", swing: [2_300, 15, 1_600], ..PLAIN },
+    // 38 to 40: an uneven rope on an off-centre start, gold in a gale, heavy blocks under a bird
+    Level { goal: 18, drops: 22, stars: [18, 20], blocks: "ntw", base: [-100, 140], start: &[-20, -50], swing: [1_800, 20, 1_150], uneven: 60, ..PLAIN },
+    Level { goal: 18, drops: 24, stars: [20, 22], blocks: "nngnnw", gold: 26, wind: -800, swing: [1_800, 20, 1_150], ..PLAIN },
+    Level { goal: 18, drops: 25, stars: [20, 22], blocks: "hhnh", wind: 300, swing: [1_800, 20, 1_150], bird: Some(Bird { speed: -2_800, gap_ms: 700, phase_ms: 500 }), ..PLAIN },
+    // 41: a breath, the tallest tower on a slow rope
+    Level { goal: 24, drops: 30, stars: [26, 28], blocks: "wnwn", swing: [2_400, 12, 1_900], ..PLAIN },
+    // 42 to 44: a needle of a base, a golden spire in the wind, a crowded sky
+    Level { goal: 16, drops: 22, stars: [18, 20], blocks: "tnt", base: [0, 100], uneven: 30, swing: [1_900, 20, 1_250], ..PLAIN },
+    Level { goal: 22, drops: 29, stars: [24, 26], blocks: "gnwnnt", gold: 30, wind: 300, swing: [1_700, 20, 1_100], ..PLAIN },
+    Level { goal: 22, drops: 29, stars: [24, 26], blocks: "ntwh", uneven: 40, wind: 400, swing: [1_700, 20, 1_100], bird: Some(Bird { speed: 3_200, gap_ms: 600, phase_ms: 100 }), ..PLAIN },
+    // 45: a breath, a wide base with floors already up
+    Level { goal: 18, drops: 22, stars: [18, 20], blocks: "nnwn", base: [60, 160], start: &[10, 30], swing: [2_100, 18, 1_500], ..PLAIN },
+    // 46 to 48: gold and heavy under a lopsided rope, a storm with a bird, a leaning start with all the kinds
+    Level { goal: 24, drops: 31, stars: [26, 28], blocks: "hgnhnn", gold: 32, uneven: 30, wind: -400, swing: [1_650, 20, 1_050], ..PLAIN },
+    Level { goal: 24, drops: 31, stars: [26, 28], blocks: "nhtn", uneven: 30, wind: 800, swing: [1_650, 20, 1_050], bird: Some(Bird { speed: -3_600, gap_ms: 500, phase_ms: 300 }), ..PLAIN },
+    Level { goal: 26, drops: 29, stars: [24, 26], blocks: "tgnhwn", gold: 26, base: [-110, 120], start: &[-30, -60, -100, -130], uneven: 30, wind: 500, swing: [1_600, 18, 1_000], ..PLAIN },
+    // 49 and 50: everything, as high as it goes
+    Level { goal: 30, drops: 34, stars: [29, 31], blocks: "gnhnwtnh", gold: 30, base: [70, 120], start: &[30, 70, 110], uneven: 35, wind: -400, swing: [1_600, 20, 1_050], bird: Some(Bird { speed: 3_600, gap_ms: 600, phase_ms: 0 }), ..PLAIN },
+    Level { goal: 36, drops: 41, stars: [36, 38], blocks: "hgtnwhtn", gold: 24, base: [-60, 130], start: &[-30, -50], uneven: 40, wind: 700, swing: [1_500, 20, 1_000], bird: Some(Bird { speed: -3_800, gap_ms: 500, phase_ms: 200 }), ..PLAIN },
 ];
