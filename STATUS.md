@@ -30,6 +30,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | fillomino | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | flip_arrows | puzzle/word | ✓ | – | ✓ | ✓ | ✓ |
 | futoshiki | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
+| gem_mine | arcade | – | ✓ | ✓ | ✓ | n/a |
 | globle | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | go | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | go_no_go | speed/memory | ✓ | – | ✓ | ✓ | ✓ |
@@ -87,6 +88,7 @@ are new in the engine, played in La Promo's Games Lab (`lab`): `tests/arcade.rs`
 | slitherlink | puzzle/word | – | ✓ | ✓ | ✗ | n/a |
 | slot_sprint | arcade | lab | – | ✓ | ✓ | n/a |
 | snake | arcade | lab | – | ✓ | ✓ | n/a |
+| soft_landing | arcade | – | ✓ | ✓ | ✓ | n/a |
 | sound_guess | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | spot_difference | quiz/content | ✓ | – | ✓ | ✓ | ✓ |
 | sprint_2048 | puzzle/word | ✓ | ✓ | ✓ | ✓ | ✓ |

@@ -1,6 +1,6 @@
 /**
  * The arcade games (src/arcade.rs), typed for the apps: Tower Stack, Knife Throw, Time's Up, Snake,
- * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run, Sky Crane, Fruit Jar, Night Train, Bubble Shooter, Timber, Pinball and Garden Golf. A screen plays one live: `open` it, then `step` every frame (`null`, the
+ * Brick Breaker, Zig Zag, Lane Rush, Rope Jump, Ramp Roll, Magnet Mess, Piano, Ninja Chop, Keep Up, Tilt Lab, Rhythm, Sword Balance, Trampbox, Slot Sprint, Jumpy, Marble Run, Sky Crane, Fruit Jar, Night Train, Bubble Shooter, Timber, Pinball, Garden Golf, Gem Mine and Soft Landing. A screen plays one live: `open` it, then `step` every frame (`null`, the
  * clock moving on) and at each input (its number), keeping each input with its time in a log that
  * the server replays with `check`; the game's puzzle and state stay in the engine, so a frame sends
  * only the clock and the input. `start` and `move` do the same with the state sent each time. Every call is synchronous: JSON in, JSON out, through
@@ -1155,6 +1155,132 @@ export const TIMBER = {
 }
 export const timber = arcade<TimberPuzzle, TimberState, { points: number; rows: number; laid: number }>('timber')
 
+/** Gem Mine: how hard a mine is (ticks, and thousandths of a square a tick). */
+export interface MineHard {
+  /** The monsters that come in all, the most at once and the ticks between two. */
+  monsters: number
+  most: number
+  gap: number
+  /** A monster's speed along a tunnel, and how often (%) it takes the best way. */
+  speed: number
+  smart: number
+  /** The ticks between two turns into a digger (0: never), how long it stays one and its speed through earth. */
+  dig_every: number
+  dig_for: number
+  dig_speed: number
+  /** The ticks before the cube can shoot again, and those the monsters flee (0: no fruit). */
+  charge: number
+  feast: number
+  /** Only the cube's lamp lights the mine: for the screen. */
+  dark: boolean
+}
+export interface MinePuzzle {
+  seed: number
+  play_s: number
+  lives: number
+  /**
+   * A level (1 to `MINE.LEVELS`, `settings.level`; the fields below are left out of the endless game's puzzle): one drawn mine, the same
+   * everywhere (the seed is not read). `goal` are its gems; it ends `clear` (won) with the last gem or the last monster, or `lives`. `stars`: the
+   * most lives lost (`MineState.used`) for three stars and for two.
+   */
+  level?: number
+  goal?: number
+  stars?: [number, number]
+  /** The mine as it starts, row by row: `MineState.cells`' letters, and `$` a sack, `C` the cube's start, `B` the burrow, `F` the fruit's place. */
+  mine?: { cells: string; hard: MineHard }
+}
+/** Who walks: on the square (`c`, `r`), `far` of the way (`MINE.CELL`) to the next one `way` (0 up, 1 right, 2 down, 3 left), `v` its speed this tick. */
+export interface MineWalk {
+  c: number
+  r: number
+  way: number
+  far: number
+  v: number
+}
+export interface MineSack {
+  id: number
+  c: number
+  r: number
+  /** How far off its square's middle a push has it yet, and how far down to the next square it fell (thousandths of a square). */
+  x: number
+  y: number
+  /** The ticks it wobbled (of `MINE.WOBBLE`), its fall's speed (0: it stands) and the squares it fell. */
+  wobble: number
+  v: number
+  fell: number
+}
+export interface MineMonster {
+  id: number
+  at: MineWalk
+  /** Ticks (of `MINE.RISE`) before it is out of the burrow. */
+  rise: number
+  /** Ticks before it next turns into a digger, those it stands before it does (of `MINE.WARN`), and those it is one yet. */
+  calm: number
+  warn: number
+  dig: number
+}
+export interface MineState {
+  /** The mine's number in the endless game, from 0. */
+  map: number
+  hard: MineHard
+  /**
+   * The mine now, `MINE.COLS` × `MINE.ROWS` letters row by row: `.` earth, `_` open, `*` a gem in the earth and `o` one on an open square, `#` stone,
+   * `K` and `k` a key in the earth and on an open square, `D` a door, `O` a portal (two or none), `~` a pool of lava.
+   */
+  cells: string
+  /** Where the cube starts, the burrow, and where the fruit comes. */
+  home: [number, number]
+  burrow: [number, number]
+  spot: [number, number]
+  cube: MineWalk
+  /** Whether it was ever turned in this life: until then it stands. */
+  awake: boolean
+  pushing: boolean
+  /** The turn asked (-1: none) and the ticks it is kept. */
+  wish: number
+  wish_left: number
+  sacks: MineSack[]
+  /** The gold of burst sacks, and the ticks it lies yet (of `MINE.GOLD`). */
+  gold: { c: number; r: number; left: number }[]
+  monsters: MineMonster[]
+  /** Monsters that came out, the ticks before the next, and those gone for good. */
+  out: number
+  due: number
+  killed: number
+  shot: { x: number; y: number; way: number } | null
+  /** Ticks before the next shot (0: ready; of `hard.charge`), the shots made and the taps that had nowhere to shoot. */
+  charge: number
+  shots: number
+  dry: number
+  /** The pools of lava: how many squares each fills yet, and the ticks it has bubbled (it runs from `MINE.SEEP`). */
+  pools: { c: number; r: number; left: number; warm: number }[]
+  /** The tunnels' squares under lava, and for how long (of `MINE.WET` ticks). */
+  wet: { c: number; r: number; age: number }[]
+  /** The fruit: 0 not yet, 1 there, 2 eaten; the ticks the monsters flee yet, and those eaten in this one. */
+  fruit: number
+  feast: number
+  eaten: number
+  /** The gems in a row (of `MINE.ROW`), the ticks before the row breaks, and the rows made. */
+  row: number
+  row_left: number
+  rows: number
+  /** The gems collected, in all. */
+  gems: number
+  /** The endless game's points; in a level its gems. */
+  points: number
+  lives: number
+  /** The lives lost, and given. */
+  used: number
+  saved: number
+  /** A pause (after which a life, a mine or the play is over): its ticks left, and why: `monster`, `sack`, `lava` or `clear`; else ''. */
+  pause: number
+  why: string
+  dice: number
+}
+/** The mine's size in squares and a square's side, and the ticks of its clocks (`MineState` names each). */
+export const MINE = { COLS: 11, ROWS: 16, CELL: 1_000, LEVELS: 50, ROW: 8, WOBBLE: 200, RISE: 120, WARN: 130, GOLD: 2_400, SEEP: 140, WET: 1_500, DYING: 280, WON: 260 }
+export const gemMine = arcade<MinePuzzle, MineState, { points: number; gems: number; mines: number; used?: number }>('gem_mine')
+
 export interface PinballPuzzle {
   seed: number
   play_s: number
@@ -1301,3 +1427,134 @@ export interface GardenGolfState {
 /** A cell's side and the grid's size (units, cells), the ball's, the cup's and a bumper's radius, the levels there are, the fixed point, a full pull (units), the sub-steps of a tick. */
 export const GARDEN_GOLF = { CELL: 40, COLS: 15, ROWS: 26, GAP: 120, BALL: 18, CUP: 22, BUMP: 17, LEVELS: 50, FP: 4096, FULL: 240, SUB: 4 }
 export const gardenGolf = arcade<GardenGolfPuzzle, GardenGolfState, { holes: number; putts: number; strokes: number; used?: number }>('garden_golf')
+
+/** A pad of Soft Landing (`LANDING.PADS` are its kinds): the middle of its top, half its width; a moving one swings `dx`, `dy` to either side once in `every` ms. */
+export interface LandingPad {
+  x: number
+  y: number
+  half: number
+  kind: number
+  ice?: number
+  dx?: number
+  dy?: number
+  every?: number
+}
+/** A piece of the world, `wide` units from `x0`, all places the world's, `y` up. */
+export interface LandingPart {
+  n: number
+  x0: number
+  wide: number
+  tall: number
+  /** An index of `LANDING.WORLDS`. */
+  world: number
+  /** The ground's line, left edge to right; a cave's roof the same way (at `tall` where the sky is open); islands, closed outlines. */
+  ground: [number, number][]
+  roof?: [number, number][]
+  rocks?: [number, number][][]
+  pads: LandingPad[]
+  /** Fuel cans. */
+  cans?: [number, number][]
+  /** Falling rocks: each shakes at `top` for `LANDING.SHAKE_MS`, then falls to `bottom`, once in `every` ms. */
+  drops?: { x: number; top: number; bottom: number; every: number; phase: number }[]
+  /** Draughts: a box (its middle across, its foot) and how hard it pushes. */
+  fans?: { x: number; y: number; w: number; h: number; ax: number; ay: number }[]
+  /** Gates: a post over its foot that slides up once the button is landed on (no `every`), or is open for the second half of every `every` ms. */
+  gates?: { x: number; y: number; w: number; h: number; every?: number; phase?: number }[]
+  /** The wind's push to the right (below 0 to the left); with `gust` (ms) it swings to the other side and back in that time. */
+  wind?: number
+  gust?: number
+}
+export interface LandingPuzzle {
+  seed: number
+  play_s: number
+  lives: number
+  /** A full tank (ticks of engine). */
+  tank: number
+  /**
+   * A level (1 to `LANDING.LEVELS`, `settings.level`; these are left out of the endless game's puzzle): one hand-drawn part, the same everywhere
+   * (the seed is not read). Resting on the pad with the flag, every friend aboard, ends it `clear`; the last ship lost ends it `crash`, or `out`
+   * with an empty tank on a pad. `stars`: the most fuel spent (`LandingState.used`) for three stars and for two.
+   */
+  level?: number
+  stars?: [number, number]
+  part?: LandingPart
+  /** Where the ship begins in the air; left out when it begins on its first pad. */
+  air?: [number, number]
+}
+/**
+ * Soft Landing's play. The input is the keys held, added up (`LANDING.KEYS`; 0: none). Places are in millionths of a unit (`LANDING.FINE`), `y` up;
+ * speeds in thousandths of a unit a second; the tilt and its speed in thousandths of a degree, clockwise.
+ */
+export interface LandingState {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  turn: number
+  spin: number
+  keys: number
+  /** The engine burns now. */
+  burns: boolean
+  /** The fuel left and all that was burnt (ticks of engine). */
+  fuel: number
+  burnt: number
+  /** A level's fuel spent, in tenths of a second of engine; a rough landing adds 10 and a crash 50 (the stars count this). */
+  used: number
+  lives: number
+  /** The pad stood on, and the one the next ship starts from (a part's `n` * 100 + its place in `pads`), or -1. */
+  on: number
+  home: number
+  /** In the air, waiting for the first key. */
+  asleep: boolean
+  /** The engine was held while landing: it does nothing until it is let go. */
+  cut: boolean
+  /** Ticks at rest on the pad (`LANDING.REST` make a landing), and with no fuel. */
+  rest: number
+  stuck: number
+  /** Ticks left of a crash, or of the joy at the flag (`won`). */
+  wait: number
+  won: boolean
+  /** The pads landed on, the cans taken and the friends aboard (ids as `on`). */
+  done: number[]
+  cans: number[]
+  aboard: number[]
+  /** The play's ms of the gates' opening, the last touchdown, bump and crash (-1: none yet); whether the last touchdown was soft; the last bump's place (units). */
+  open_ms: number
+  down_ms: number
+  bump_ms: number
+  crash_ms: number
+  soft: boolean
+  bump: [number, number]
+  /** The landings that counted, the soft ones in a row, the ships given back, the points and the last pad's (the endless game). */
+  landed: number
+  streak: number
+  saved: number
+  points: number
+  gain: number
+  /** The endless game's parts around the ship, left to right. */
+  parts?: LandingPart[]
+}
+/**
+ * The ship's body and how far its feet are under its middle (units); what a pad takes, coming down, along it (thousandths of a unit a second) and
+ * tilted (thousandths of a degree), as a soft landing and at all; each world's gravity, air and engine; the falling rocks.
+ */
+export const LANDING = {
+  FINE: 1_000_000,
+  BODY: 24,
+  FOOT: 32,
+  LEVELS: 50,
+  KEYS: { LEFT: 1, RIGHT: 2, ENGINE: 4 },
+  PADS: { PLAIN: 0, GOAL: 1, FUEL: 2, FRIEND: 3, BUTTON: 4 },
+  SOFT: [52_000, 28_000, 10_000] as const,
+  SAFE: [100_000, 60_000, 24_000] as const,
+  /** Moon, desert, ice, green, heavy, lava: gravity, the air's drag (thousandths a second) and the engine's push (units a second, each second). */
+  WORLDS: [[50, 0, 135], [68, 60, 165], [60, 0, 150], [84, 260, 200], [128, 140, 285], [92, 60, 215]] as const,
+  REST: 90,
+  ROCK: 20,
+  ROCK_PULL: 260,
+  SHAKE_MS: 1_100,
+  GATE_MS: 700,
+  WRECK: 300,
+  CHEER: 260,
+}
+export const softLanding = arcade<LandingPuzzle, LandingState, { points: number; landed: number; used?: number }>('soft_landing')

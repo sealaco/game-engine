@@ -533,7 +533,7 @@ export interface PoolMove {
   place: [number, number] | null
 }
 
-/** The film of a shot, in 0.1 mm and ms: balls that moved (`[ball, x, y]`), knocks (`b` 255 is the cue stick) and rail bounces at a strength 1 to 100, pots (`pocket` 0 to 5). */
+/** The film of a shot, in 0.1 mm and ms: balls that moved, or touch something then (`[ball, x, y]`), knocks (`b` 255 is the cue stick) and rail bounces at a strength 1 to 100, pots (`pocket` 0 to 5). */
 export type PoolEvent =
   | { k: 'f'; t: number; b: [number, number, number][] }
   | { k: 'knock'; t: number; a: number; b: number; s: number }
@@ -563,6 +563,11 @@ export interface PoolTable {
   /** Pockets (x, y, radius) and the jaw tips (x, y). */
   pockets: [number, number, number][]
   tips: [number, number][]
+  /** For the aim's lines and a ball that leaves at once: the slowest and the fastest shot and what sliding takes each ms (`fp` to the mm per ms), a full spin and what a knock keeps (per cent). */
+  speed: [number, number]
+  slide: number
+  spin: number
+  bounce: number
 }
 
 export const pool = {

@@ -19,6 +19,7 @@ import {
   engineReady,
   fruitJar,
   gardenGolf,
+  gemMine,
   jumpy,
   keepUp,
   knifeThrow,
@@ -35,6 +36,7 @@ import {
   skyCrane,
   slotSprint,
   snake,
+  softLanding,
   swordBalance,
   tiltLab,
   timber,
@@ -47,6 +49,7 @@ import {
  * What a touch does, one line each:
  * - `tap`: a tap is the game's one input (0).
  * - `swipe`: a swipe turns (0 up, 1 right, 2 down, 3 left).
+ * - `turn`: a swipe turns as `swipe` (a finger that stays down turns again only for a longer, clearer stroke), and a short tap is 4.
  * - `drag`: the paddle moves by as much as the finger, on a field as wide as the canvas (Brick Breaker, 0 to 250).
  * - `side`: a tap on the canvas's left half is 0, on its right half 1.
  * - `slide`: the piece's `x` moves by as much as the finger, in field units (the puzzle's `w`, `h`); the value is `x`.
@@ -62,6 +65,9 @@ import {
  *   switches. Keys: ArrowLeft (1) and ArrowRight (2).
  * - `flip`: each finger holds the half of the canvas it is on, as many fingers as there are: the value is the halves held
  *   (1 left, 2 right, 3 both, 0 none). Keys: ArrowLeft (1), ArrowRight (2), Space (both).
+ * - `pilot`: each finger holds the part of the canvas it is on, as many fingers as there are: the value is what they hold added up (1 the left side,
+ *   2 the right side, 4 the middle; the middle reaches a little into the sides, and a finger there holds both). Keys: ArrowLeft (1),
+ *   ArrowRight (2), Space or ArrowUp (4).
  * - `tilt`: the tilt `tx`, `ty` (-100 to 100 each, x to the right, y down the screen) as `(tx + 100) + (ty + 100) * 1000`
  *   (100100 is level), at most every 50 ms and when it changed by 2 or more, and level when a drag ends. From the
  *   phone's motion sensor, else a drag (a quarter of the canvas's width is full tilt): `onTilt` says which. Keys: the
@@ -72,6 +78,7 @@ import {
 export type Touch =
   | 'tap'
   | 'swipe'
+  | 'turn'
   | 'drag'
   | 'side'
   | 'slide'
@@ -84,6 +91,7 @@ export type Touch =
   | 'hold'
   | 'steer-hold'
   | 'flip'
+  | 'pilot'
   | 'tilt'
 
 /** A field of `w` × `h` units fitted whole into a canvas, centred: its scale (pixels a unit) and its top left corner. */
@@ -120,6 +128,8 @@ const GAMES = {
   bubbles: { rules: bubbles, touch: 'aim' },
   timber: { rules: timber, touch: 'nudge' },
   garden_golf: { rules: gardenGolf, touch: 'aim' },
+  gem_mine: { rules: gemMine, touch: 'turn' },
+  soft_landing: { rules: softLanding, touch: 'pilot' },
   pinball: { rules: pinball, touch: 'flip' },
 } as const satisfies Record<string, { rules: unknown; touch: Touch }>
 
@@ -130,7 +140,7 @@ export type StateOf<K extends ArcadeKey> = (typeof GAMES)[K]['rules'] extends Ar
 /**
  * The keys a game takes (`press`, and `release` as one comes up): Space and Enter tap; the arrows turn the snake, take a
  * side, or move a paddle or piece. The games that hold take them held: Space or ArrowUp (`hold`), the left and right
- * arrows (`steer-hold`), the four arrows (`tilt`).
+ * arrows (`steer-hold`), the four arrows (`tilt`), the left and right arrows and Space or ArrowUp (`pilot`).
  */
 export const KEYS: Record<ArcadeKey, readonly string[]> = {
   tower_stack: [' ', 'Enter'],
@@ -159,11 +169,17 @@ export const KEYS: Record<ArcadeKey, readonly string[]> = {
   bubbles: [],
   timber: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'],
   garden_golf: [],
+  gem_mine: ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft', ' '],
+  soft_landing: ['ArrowLeft', 'ArrowRight', 'ArrowUp', ' '],
   pinball: ['ArrowLeft', 'ArrowRight', ' '],
 }
 
 /** A swipe this long (CSS pixels) turns the snake. */
 const SWIPE = 10
+/** `turn`: the same finger turns again after this far (CSS pixels), this much more one way than the other; a tap is shorter than this (ms). */
+const AGAIN = 26
+const CLEAR = 1.5
+const TAP_MS = 350
 /** A piece moves a step for each so many CSS pixels of a drag; a flick down is this long, this quick (ms). */
 const NUDGE = 30
 const FLICK = 60
@@ -187,6 +203,8 @@ const TILT_STEP = 2
 /** The phone tilted this many degrees from where it was first held, or a drag a quarter of the canvas's width, is full tilt. */
 const TILT_DEG = 45
 const TILT_DRAG = 4
+/** `pilot`: the sides reach this far in from the canvas's edges, and the middle begins this far in (shares of its width): between the two a finger holds both. */
+const PILOT = { side: 0.36, middle: 0.27 }
 /** The tilt as the input: `(tx + 100) + (ty + 100) * 1000`; level is `LEVEL`. */
 const tiltValue = (tx: number, ty: number) => tx + 100 + (ty + 100) * 1000
 const LEVEL = tiltValue(0, 0)
@@ -361,7 +379,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   // The touches that hold (`hold`, `steer-hold`, `tilt`) keep what the finger (or key, or phone) wants and what the engine
   // was last given: it is given the change at once, but not in "get ready" (the engine takes no input then): it goes in
   // with the first frame after.
-  const holding = touch === 'hold' || touch === 'steer-hold' || touch === 'flip' || touch === 'tilt'
+  const holding = touch === 'hold' || touch === 'steer-hold' || touch === 'flip' || touch === 'pilot' || touch === 'tilt'
   const REST = touch === 'tilt' ? LEVEL : 0
   let given = REST
   let wanted = REST
@@ -410,6 +428,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   let held = false
   /** The way this finger last swiped: going on the same way is no new swipe. */
   let swiped = -1
+  /** When it went down, by the event's own clock: a slow frame makes no tap longer. */
+  let downAt = 0
   let sent = { value: -1, at: 0 }
   /** The paddle's or a piece's value to the engine: only if it changed, and at most every `SEND_MS` unless forced. */
   const send = (value: number, force: boolean) => {
@@ -524,10 +544,20 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       })
   }
   const keysDown: string[] = []
-  // `flip`: the side each finger on the canvas holds, and what the keys hold: the halves held, as one number
+  // `flip` and `pilot`: what each finger on the canvas holds, and what the keys hold, as one number
+  const many = touch === 'flip' || touch === 'pilot'
   const fingers = new Map<number, number>()
-  const flipValue = () => {
-    let value = keysDown.includes(' ') ? 3 : 0
+  /** What a finger there holds: a half of the canvas (`flip`), or its sides and middle (`pilot`). */
+  const heldAt = (clientX: number) => {
+    if (touch === 'flip') return sideOf(clientX)
+    const rect = canvas.getBoundingClientRect()
+    const at = (clientX - rect.left) / Math.max(1, rect.width)
+    const edge = Math.min(at, 1 - at)
+    return (edge < PILOT.side ? (at < 0.5 ? 1 : 2) : 0) | (edge >= PILOT.middle ? 4 : 0)
+  }
+  const manyValue = () => {
+    let value = keysDown.includes(' ') ? (touch === 'flip' ? 3 : 4) : 0
+    if (keysDown.includes('ArrowUp')) value |= 4
     if (keysDown.includes('ArrowLeft')) value |= 1
     if (keysDown.includes('ArrowRight')) value |= 2
     for (const side of fingers.values()) value |= side
@@ -535,7 +565,7 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   }
   /** The held keys' wish: Space or ArrowUp (1), the last arrow of left and right (1, 2), the arrows' tilt. */
   const keysHold = () => {
-    if (touch === 'flip') return hold(flipValue())
+    if (many) return hold(manyValue())
     if (held) return
     if (touch === 'hold') return hold(keysDown.length > 0 ? 1 : 0)
     if (touch === 'steer-hold') {
@@ -566,14 +596,15 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
   }
   const down = (e: PointerEvent) => {
     e.preventDefault()
-    if (touch === 'flip') {
+    if (many) {
       canvas.setPointerCapture?.(e.pointerId)
-      fingers.set(e.pointerId, sideOf(e.clientX))
-      return hold(flipValue())
+      fingers.set(e.pointerId, heldAt(e.clientX))
+      return hold(manyValue())
     }
     if (holding && held) return
     held = true
     swiped = -1
+    downAt = e.timeStamp
     pointer = e.pointerId
     canvas.setPointerCapture?.(e.pointerId)
     from = { x: e.clientX, y: e.clientY }
@@ -605,12 +636,12 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
     }
   }
   const move = (e: PointerEvent) => {
-    if (touch === 'flip') {
+    if (many) {
       if (!fingers.has(e.pointerId)) return
-      fingers.set(e.pointerId, sideOf(e.clientX))
-      return hold(flipValue())
+      fingers.set(e.pointerId, heldAt(e.clientX))
+      return hold(manyValue())
     }
-    if (!held || (holding && e.pointerId !== pointer)) return
+    if (!held || ((holding || touch === 'turn') && e.pointerId !== pointer)) return
     finger = { x: e.clientX, y: e.clientY }
     if (touch === 'steer-hold') return hold(sideOf(e.clientX))
     if (touch === 'tilt') {
@@ -637,24 +668,28 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
       if (far && performance.now() - stroke.at >= SLASH_MS) strokeTo(placeOf(e.clientX, e.clientY))
       return
     }
-    if (touch !== 'swipe') return
+    if (touch !== 'swipe' && touch !== 'turn') return
     const dx = e.clientX - from.x
     const dy = e.clientY - from.y
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return
+    const [far, near] = Math.abs(dx) > Math.abs(dy) ? [Math.abs(dx), Math.abs(dy)] : [Math.abs(dy), Math.abs(dx)]
+    const again = touch === 'turn' && swiped >= 0
+    if (far < (again ? AGAIN : SWIPE)) return
     from = { x: e.clientX, y: e.clientY }
+    if (again && far < near * CLEAR) return
     const way = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0
     if (way === swiped) return
     swiped = way
     input(way, true)
   }
   const up = (e: PointerEvent) => {
-    if (touch === 'flip') {
+    if (many) {
       fingers.delete(e.pointerId)
-      return hold(flipValue())
+      return hold(manyValue())
     }
-    if (!held || (holding && e.pointerId !== pointer)) return
+    if (!held || ((holding || touch === 'turn') && e.pointerId !== pointer)) return
     held = false
     aimed = null
+    if (touch === 'turn' && swiped < 0 && e.type === 'pointerup' && e.timeStamp - downAt < TAP_MS) input(4, true)
     if (touch === 'hold' || touch === 'steer-hold') hold(0)
     if (touch === 'tilt') {
       askMotion()
@@ -742,7 +777,8 @@ export function play<K extends ArcadeKey>(canvas: HTMLCanvasElement, options: Pl
         return keysHold()
       }
       if (touch === 'tap') return input(0, true)
-      if (touch === 'swipe') return input(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(key), true)
+      if (touch === 'turn' && key === ' ') return input(4, true)
+      if (touch === 'swipe' || touch === 'turn') return input(['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(key), true)
       if (touch === 'nudge') return input([0, 2, 3, 1][['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(key)]!, true)
       if (touch === 'side') return input(key === 'ArrowLeft' ? 0 : 1, true)
       if (touch === 'slide' || touch === 'steer') {

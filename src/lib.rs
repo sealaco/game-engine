@@ -62,6 +62,8 @@ pub mod four_colours;
 pub mod galaxies;
 #[cfg(feature = "arcade")]
 pub mod garden_golf;
+#[cfg(feature = "arcade")]
+pub mod gem_mine;
 #[cfg(feature = "mossgrid")]
 pub mod futoshiki;
 pub mod game;
@@ -186,6 +188,8 @@ pub mod signal;
 pub mod snake;
 #[cfg(feature = "mossgrid")]
 pub mod snakes;
+#[cfg(feature = "arcade")]
+pub mod soft_landing;
 #[cfg(feature = "arcade")]
 pub mod sky_crane;
 #[cfg(feature = "mossgrid")]
@@ -424,6 +428,10 @@ fn contract_call(game: &str, call: &str, args: &Value) -> Option<Result<Value, S
         "timber" => arcade::serve::<timber::Timber>(call, args),
         #[cfg(feature = "arcade")]
         "garden_golf" => arcade::serve::<garden_golf::GardenGolf>(call, args),
+        #[cfg(feature = "arcade")]
+        "soft_landing" => arcade::serve::<soft_landing::SoftLanding>(call, args),
+        #[cfg(feature = "arcade")]
+        "gem_mine" => arcade::serve::<gem_mine::GemMine>(call, args),
         "pinball" => arcade::serve::<pinball::Pinball>(call, args),
         #[cfg(feature = "promo")]
         "math_sprint" => game::serve::<math_sprint::MathSprint>(call, args),

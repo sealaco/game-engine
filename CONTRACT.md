@@ -113,6 +113,9 @@ only: the same log ends the same way on a phone and on the server.
 Garden Golf also has levels: `make {seed, settings: {level: n}}`, n from 1 to 50 (0, the default, is the endless course), is one
 hand-drawn hole, the same everywhere (the seed is not read): `strokes` are all it allows and `stars` the most strokes used (`used` in the
 result, water counted) for three and for two stars. Sinking the hole ends the run `sunk`; no strokes left with the ball at rest ends it `out`.
+Gem Mine has 50 levels the same way: one drawn mine each, ended `clear` or `lives`, and `stars` are the most lives lost (`used` in the result) for three
+stars and for two. Its inputs are a swipe's four ways (0 to 3) and a tap (4): the touch `turn` of `js/play`.
+Soft Landing has 50 levels the same way: one drawn world each, ended `clear`, `crash` or `out` (no fuel), and `stars` are the most fuel spent (`used`, tenths of a second of engine; a rough landing and a crash cost more). Its endless world is made from the seed as the ship flies on.
 
 ## Never in the engine
 A clock, randomness without the seed, network, files, screens, points formulas, saving.

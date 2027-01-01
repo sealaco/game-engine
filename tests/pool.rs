@@ -165,6 +165,66 @@ fn a_ball_rolls_to_a_stop() {
     assert!(sim.t < 40_000 && sim.at_rest(), "still rolling at {} ms", sim.t);
 }
 
+/// The cue ball alone on the table, struck down the middle: its speed (mm a ms) each ms until it rests or comes near the far cushion.
+fn speeds(strength: i32, follow: i32) -> Vec<f64> {
+    let mut sim = Sim::new(&table(&[(0, 635.0, 200.0)]));
+    sim.strike(&Move { angle: 18_000, strength, spin: [0, follow], place: None });
+    let mut out = vec![];
+    let mut y = sim.place(0).1;
+    while !sim.at_rest() && y < L - 2 * R {
+        sim.step();
+        let now = sim.place(0).1;
+        out.push((now - y) as f64 / FP as f64);
+        y = now;
+    }
+    out
+}
+
+#[test]
+fn a_struck_ball_slides_then_rolls_steadily() {
+    let v = speeds(400, 0);
+    let losses: Vec<f64> = v.windows(2).map(|w| w[0] - w[1]).collect();
+    // sliding takes nine times what rolling does; between them the ball has 5/7 of its first speed
+    let rolls = losses.iter().position(|&l| l < 0.001).expect("it rolls before the cushion");
+    assert!((v[rolls] / v[0] - 5.0 / 7.0).abs() < 0.01, "rolls at {} of its first speed", v[rolls] / v[0]);
+    // the same loss fast and slow: no creeping at the end
+    let soft = speeds(250, 0);
+    let end = soft.iter().rev().take_while(|&&v| v < 0.05).count();
+    assert!(end < 300, "{end} ms below 5 cm/s");
+    assert!(losses[rolls + 2..].iter().all(|l| (l - losses[rolls + 2]).abs() < 0.0001));
+}
+
+#[test]
+fn spin_follows_draws_and_turns() {
+    // a ball potted straight into a corner: how far the cue ball ends from where it touched, on along its way or back
+    let after = |follow: i32| {
+        let s = table(&[(0, 600.0, 600.0), (1, 300.0, 300.0)]);
+        let p = pool::play(&s, 0, &Move { angle: 31_500, strength: 500, spin: [0, follow], place: None }).unwrap();
+        assert_eq!(p.potted.first(), Some(&1));
+        // (the cue ball may go in after it)
+        if p.potted.len() > 1 { 1000 } else { (300 + 65 - p.state.x[0] / FP) * 1414 / 1000 }
+    };
+    let (draw, stun, follow) = (after(-100), after(0), after(60));
+    assert!(draw < -300 && (0..300).contains(&stun) && follow > stun + 100, "draw {draw}, none {stun}, follow {follow} mm");
+    // straight at the cushion with right side (to the left of the page's x, going down it): it comes off that way
+    let kick = |side: i32| {
+        let p = pool::play(&table(&[(0, 635.0, 2000.0)]), 0, &Move { angle: 18_000, strength: 300, spin: [side, 0], place: None }).unwrap();
+        (p.state.x[0] - W / 2) / FP
+    };
+    assert!(kick(100) < -40 && kick(0) == 0 && kick(-100) == -kick(100), "side kicks {} and {} mm", kick(100), kick(-100));
+}
+
+/// The film shows two balls that knock touching at that moment, so that neither is seen to turn before or after it.
+#[test]
+fn the_film_has_the_moment_of_a_knock() {
+    let s = table(&[(0, 500.0, 1000.0), (1, 560.0, 1500.0)]);
+    let p = pool::play(&s, 0, &Move { angle: 18_000, strength: 800, ..SHOT }).unwrap();
+    let t = p.events.iter().find_map(|e| matches!(e, Event::Knock { a: 0, b: 1, .. }).then(|| if let Event::Knock { t, .. } = e { *t } else { 0 })).unwrap();
+    let b = p.events.iter().find_map(|e| if let Event::Frame { t: at, b } = e { (*at == t && b.len() == 2).then(|| b.clone()) } else { None }).expect("a frame then");
+    let apart = ((b[0][1] - b[1][1]) as f64).hypot((b[0][2] - b[1][2]) as f64) / 10.0;
+    assert!((apart - 2.0 * (R / FP) as f64).abs() < 0.3, "{apart} mm apart");
+}
+
 #[test]
 fn the_break_is_quick() {
     let s = pool::start(9, 0);

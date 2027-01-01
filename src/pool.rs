@@ -1,8 +1,12 @@
 //! 8 Ball Pool for two, on one table seen from above (x across, y down the long way). All in whole numbers: the
-//! balls and the table are in 1/65536 mm, speeds in that per millisecond, and a shot is simulated in steps of one
-//! millisecond with no float in it that could differ between phones. A move is the aim, the strength, a little
-//! spin (side and follow or draw) and, when the cue ball is in hand, where it is put; the answer is the film of the
-//! shot: the places of the balls that moved every 16 ms, each knock, bounce off a cushion and pot.
+//! balls and the table are in 1/65536 mm, and a shot is simulated in steps of one millisecond with no float in it that
+//! could differ between phones. A move is the aim, the strength, a little spin (side and follow or draw) and, when the
+//! cue ball is in hand, where it is put; the answer is the film of the shot: the places of the balls that moved every
+//! 16 ms and of those that touch something at that moment, each knock, bounce off a cushion and pot.
+//!
+//! A ball moves as a real one: struck, it slides until the cloth has it rolling (at 5/7 of its speed, if it did not
+//! spin), and rolls to a stop at a steady rate. Its spin stays with it through a knock, which is what follow and draw
+//! are; side spin shows at the cushions.
 //!
 //! The house rules: solids (1-7) and stripes (9-15) are decided by the first legal pot after the break; a foul
 //! (no ball hit, the wrong ball first, the cue ball potted) gives the other player the cue ball in hand; potting
@@ -15,8 +19,8 @@ pub const FP: i64 = 1 << 16;
 /// The cloth, 1270 × 2540 mm; ball centres stay `R` from the cushions.
 pub const W: i64 = 1270 * FP;
 pub const L: i64 = 2540 * FP;
-/// A ball's radius: 76 mm across, a quarter more than a real ball so it reads on a phone.
-pub const R: i64 = 38 * FP;
+/// A ball's radius: 92 mm across, half as big again as a real ball so that it reads on a phone (the pockets are as wide for it as in a pub).
+pub const R: i64 = 46 * FP;
 const D: i64 = 2 * R;
 /// The head string: on the break the cue ball goes behind it.
 pub const HEAD: i64 = L / 4;
@@ -25,18 +29,18 @@ const FOOT: i64 = L / 4 * 3;
 const BALLS: usize = 16;
 
 /// Corner pockets' mouths: the cushion ends this far from the corner (mm); the side pockets' half-mouth.
-const CORNER_MOUTH: i64 = 105 * FP;
-const SIDE_MOUTH: i64 = 78 * FP;
+const CORNER_MOUTH: i64 = 134 * FP;
+const SIDE_MOUTH: i64 = 96 * FP;
 /// The jaws' tips are round, this wide.
 const JAW_R: i64 = 10 * FP;
 /// A pocket takes a ball whose centre comes within (x, y, radius), all outside the cushions' line.
 const POCKETS: [(i64, i64, i64); 6] = [
-    (-12 * FP, -12 * FP, 76 * FP),
-    (W + 12 * FP, -12 * FP, 76 * FP),
-    (-34 * FP, L / 2, 58 * FP),
-    (W + 34 * FP, L / 2, 58 * FP),
-    (-12 * FP, L + 12 * FP, 76 * FP),
-    (W + 12 * FP, L + 12 * FP, 76 * FP),
+    (-5 * FP, -5 * FP, 86 * FP),
+    (W + 5 * FP, -5 * FP, 86 * FP),
+    (-30 * FP, L / 2, 66 * FP),
+    (W + 30 * FP, L / 2, 66 * FP),
+    (-5 * FP, L + 5 * FP, 86 * FP),
+    (W + 5 * FP, L + 5 * FP, 86 * FP),
 ];
 /// The twelve jaw tips.
 const TIPS: [(i64, i64); 12] = [
@@ -54,18 +58,26 @@ const TIPS: [(i64, i64); 12] = [
     (W, L / 2 + SIDE_MOUTH),
 ];
 
-/// The fastest shot (8 m/s) and the slowest, per ms.
-const SPEED_MAX: i64 = 8 * FP;
-const SPEED_MIN: i64 = FP / 4;
-/// What the cloth takes of a rolling ball each ms: a fixed part and a part of its speed (1/2048).
-const ROLL: i64 = 24;
-const DRAG_SHIFT: u32 = 11;
-/// What a ball keeps (per cent) of its speed into a ball, and across a cushion.
-const BALL_BOUNCE: i64 = 94;
-const CUSHION_BOUNCE: i64 = 72;
-/// Follow, draw and side: the share (per thousand) of the speed at the knock or the cushion that spin adds at full.
-const FOLLOW_GAIN: i64 = 4;
-const SIDE_GAIN: i64 = 3;
+/// Speeds are finer than places, in 1/256 of 1/65536 mm per ms (m/s is `MS`): a slow ball then keeps its way.
+const FINE: i64 = 256;
+const MS: i64 = FP * FINE;
+/// The fastest shot and the slowest.
+const SPEED_MAX: i64 = 8 * MS;
+const SPEED_MIN: i64 = MS / 4;
+/// What the cloth takes of a sliding ball's speed each ms (0.2 g), and of a rolling one's (0.022 g: a slow cloth, for a quick game).
+const SLIDE: i64 = 128 * FINE;
+const ROLL: i64 = 14 * FINE;
+/// What it takes of the side spin each ms.
+const SIDE_LOSS: i64 = 20 * FINE;
+/// What a ball keeps (per cent) of its speed into a ball.
+const BALL_BOUNCE: i64 = 95;
+/// The same off a cushion: a soft touch, and how much less for each m/s.
+const CUSHION_BOUNCE: i64 = 84;
+const CUSHION_HARD: i64 = 2;
+/// The cushion's grip along itself: at most this share (per cent) of its push.
+const CUSHION_GRIP: i64 = 15;
+/// The spin of a full one (per cent of the shot's speed, at the ball's surface): the cue half a radius off the middle.
+const SPIN: i64 = 125;
 const SPIN_MAX: i32 = 100;
 /// Each ms is one step; the film has a place every `SAMPLE` ms; a shot that still rolls after `MAX_MS` is stopped.
 const SAMPLE: u32 = 16;
@@ -73,7 +85,7 @@ const MAX_MS: u32 = 40_000;
 /// Rounds of sorting out balls against each other and the cushions in a step: a pile of them doesn't stay overlapped.
 const PASSES: usize = 3;
 /// A knock's strength 1 to 100 is the speed it was made at, out of this.
-const KNOCK_MAX: i64 = 6 * FP;
+const KNOCK_MAX: i64 = 6 * MS;
 const CUE: u8 = 0;
 const EIGHT: u8 = 8;
 /// The `b` of a cue's strike on the cue ball in a film's knock.
@@ -110,7 +122,7 @@ pub struct Move {
 #[derive(Serialize, Clone, PartialEq, Eq, Debug)]
 #[serde(tag = "k")]
 pub enum Event {
-    /// The balls that moved since the last frame: `[ball, x, y]`.
+    /// The balls that moved since the last frame, or that touch something now: `[ball, x, y]`.
     #[serde(rename = "f")]
     Frame { t: u32, b: Vec<[i32; 3]> },
     /// Two balls, or the cue (`b` = `STICK`), knocked at a strength 1 to 100.
@@ -146,7 +158,9 @@ pub struct View {
     pub groups: [Option<&'static str>; 2],
 }
 
-/// The table, for drawing it: sizes, the pockets (x, y, radius) and the jaw tips.
+/// The table, for drawing it: sizes, the pockets (x, y, radius) and the jaw tips; and what a shot's first moments need, for the aim's
+/// lines and the ball to leave at once: the slowest and the fastest shot and what sliding takes each ms (1/65536 mm per ms), a full spin
+/// and what a knock keeps (per cent).
 #[derive(Serialize)]
 pub struct Table {
     pub fp: i64,
@@ -157,6 +171,10 @@ pub struct Table {
     pub jaw_r: i64,
     pub pockets: Vec<[i64; 3]>,
     pub tips: Vec<[i64; 2]>,
+    pub speed: [i64; 2],
+    pub slide: i64,
+    pub spin: i64,
+    pub bounce: i64,
 }
 
 pub fn table() -> Table {
@@ -169,6 +187,10 @@ pub fn table() -> Table {
         jaw_r: JAW_R,
         pockets: POCKETS.iter().map(|&(x, y, r)| [x, y, r]).collect(),
         tips: TIPS.iter().map(|&(x, y)| [x, y]).collect(),
+        speed: [SPEED_MIN / FINE, SPEED_MAX / FINE],
+        slide: SLIDE / FINE,
+        spin: SPIN,
+        bounce: BALL_BOUNCE,
     }
 }
 
@@ -215,13 +237,13 @@ fn heading(angle: i32) -> (i64, i64) {
     (sin, -cos)
 }
 
-fn energy(vx: i64, vy: i64) -> i64 {
-    vx * vx + vy * vy
+fn len(x: i64, y: i64) -> i64 {
+    isqrt(x * x + y * y)
 }
 
 /// Which way a ball goes, 1/65536 of a unit vector, from a to b: `None` when they are on the same spot.
 fn unit(dx: i64, dy: i64) -> Option<(i64, i64, i64)> {
-    let dist = isqrt(dx * dx + dy * dy);
+    let dist = len(dx, dy);
     (dist > 0).then(|| (dx * FP / dist, dy * FP / dist, dist))
 }
 
@@ -234,27 +256,61 @@ struct Ball {
     y: i64,
     vx: i64,
     vy: i64,
+    /// Its spin, as the speed it would roll at, and the side spin (clockwise seen from above) as its rim's speed.
+    rx: i64,
+    ry: i64,
+    side: i64,
+}
+
+impl Ball {
+    /// Goes on for `time` (1/65536 ms; back if negative).
+    fn go(&mut self, time: i64) {
+        self.x += self.vx * time / MS;
+        self.y += self.vy * time / MS;
+    }
+
+    fn still(&self) -> bool {
+        [self.vx, self.vy, self.rx, self.ry] == [0; 4]
+    }
+
+    /// The cloth, for a ms: it pulls a sliding ball's way and spin together, and takes a little of a rolling one.
+    fn cloth(&mut self) {
+        let (ux, uy) = (self.vx - self.rx, self.vy - self.ry);
+        let slip = len(ux, uy);
+        if slip > SLIDE * 7 / 2 {
+            self.vx -= SLIDE * ux / slip;
+            self.vy -= SLIDE * uy / slip;
+            self.rx += SLIDE * 5 / 2 * ux / slip;
+            self.ry += SLIDE * 5 / 2 * uy / slip;
+        } else {
+            let (vx, vy) = (self.vx - 2 * ux / 7, self.vy - 2 * uy / 7);
+            let speed = len(vx, vy);
+            let left = (speed - ROLL).max(0);
+            (self.vx, self.vy) = if left == 0 { (0, 0) } else { (vx * left / speed, vy * left / speed) };
+            (self.rx, self.ry) = (self.vx, self.vy);
+        }
+        self.side -= self.side.clamp(-SIDE_LOSS, SIDE_LOSS);
+    }
 }
 
 /// A shot being simulated, one millisecond at a time.
 pub struct Sim {
     balls: [Ball; BALLS],
     up: u16,
-    /// Follow and side spin of the cue ball: used up at its first knock and its cushions.
-    follow: i64,
-    side: i64,
     pub t: u32,
     pub events: Vec<Event>,
     /// The first ball the cue ball touched.
     pub first: Option<u8>,
     pub potted: Vec<u8>,
     sampled: [(i64, i64); BALLS],
+    /// The balls that touched something in this step, where they did.
+    touched: Vec<[i32; 3]>,
 }
 
 impl Sim {
     pub fn new(s: &State) -> Sim {
-        let balls = std::array::from_fn(|i| Ball { x: s.x[i], y: s.y[i], vx: 0, vy: 0 });
-        Sim { balls, up: !s.down, follow: 0, side: 0, t: 0, events: vec![], first: None, potted: vec![], sampled: std::array::from_fn(|i| (s.x[i], s.y[i])) }
+        let balls = std::array::from_fn(|i| Ball { x: s.x[i], y: s.y[i], vx: 0, vy: 0, rx: 0, ry: 0, side: 0 });
+        Sim { balls, up: !s.down, t: 0, events: vec![], first: None, potted: vec![], sampled: std::array::from_fn(|i| (s.x[i], s.y[i])), touched: vec![] }
     }
 
     /// The cue ball struck: aim, strength and spin of a move that has been checked.
@@ -264,7 +320,10 @@ impl Sim {
         let speed = SPEED_MIN + (SPEED_MAX - SPEED_MIN) * s * s / 1_000_000;
         let cue = &mut self.balls[CUE as usize];
         (cue.vx, cue.vy) = (speed * hx >> 30, speed * hy >> 30);
-        [self.side, self.follow] = [m.spin[0] as i64, m.spin[1] as i64];
+        let [side, follow] = m.spin.map(|s| s as i64 * SPIN);
+        (cue.rx, cue.ry) = (cue.vx * follow / 10_000, cue.vy * follow / 10_000);
+        // struck on its right a ball turns to the left
+        cue.side = -speed * side / 10_000;
         self.events.push(Event::Knock { t: 0, a: CUE, b: STICK, s: (100 * s / 1000).max(1) as u8 });
     }
 
@@ -273,7 +332,7 @@ impl Sim {
     }
 
     fn moving(&self, i: usize) -> bool {
-        self.is_up(i) && (self.balls[i].vx != 0 || self.balls[i].vy != 0)
+        self.is_up(i) && !self.balls[i].still()
     }
 
     pub fn at_rest(&self) -> bool {
@@ -285,9 +344,10 @@ impl Sim {
         (self.balls[i].x, self.balls[i].y)
     }
 
-    /// The speeds squared, added: what the balls hold of motion.
+    /// What the balls hold of motion, their spin too: twice the energy, in (m/s)² / 2^40.
     pub fn energy(&self) -> i64 {
-        (0..BALLS).filter(|&i| self.is_up(i)).map(|i| energy(self.balls[i].vx, self.balls[i].vy)).sum()
+        let of = |b: &Ball| b.vx * b.vx + b.vy * b.vy + (b.rx * b.rx + b.ry * b.ry + b.side * b.side) / 5 * 2;
+        (0..BALLS).filter(|&i| self.is_up(i)).map(|i| of(&self.balls[i]) >> 8).sum()
     }
 
     /// The smallest gap between two balls' centres, as a share of their diameter's room (negative when they overlap).
@@ -297,7 +357,7 @@ impl Sim {
         for (k, &i) in up.iter().enumerate() {
             for &j in &up[k + 1..] {
                 let (dx, dy) = (self.balls[j].x - self.balls[i].x, self.balls[j].y - self.balls[i].y);
-                least = least.min(isqrt(dx * dx + dy * dy) - D);
+                least = least.min(len(dx, dy) - D);
             }
         }
         least
@@ -307,8 +367,7 @@ impl Sim {
         self.t += 1;
         for i in 0..BALLS {
             if self.moving(i) {
-                self.balls[i].x += self.balls[i].vx;
-                self.balls[i].y += self.balls[i].vy;
+                self.balls[i].go(FP);
             }
         }
         for _ in 0..PASSES {
@@ -317,20 +376,22 @@ impl Sim {
         }
         for i in 0..BALLS {
             if self.moving(i) {
-                self.roll(i);
+                self.balls[i].cloth();
             }
         }
         self.pots();
+        if !self.touched.is_empty() {
+            let b = std::mem::take(&mut self.touched);
+            self.events.push(Event::Frame { t: self.t, b });
+        }
     }
 
-    fn roll(&mut self, i: usize) {
-        let b = &mut self.balls[i];
-        let speed = isqrt(energy(b.vx, b.vy));
-        let left = speed - ROLL - (speed >> DRAG_SHIFT);
-        if left <= 0 {
-            (b.vx, b.vy) = (0, 0);
-        } else {
-            (b.vx, b.vy) = (b.vx * left / speed, b.vy * left / speed);
+    /// Ball `i` touches something: the film has its place at that moment, the first of this step.
+    fn touch(&mut self, i: usize) {
+        if self.touched.iter().all(|b| b[0] != i as i32) {
+            let at = (self.balls[i].x, self.balls[i].y);
+            self.sampled[i] = at;
+            self.touched.push([i as i32, tenth(at.0), tenth(at.1)]);
         }
     }
 
@@ -352,61 +413,53 @@ impl Sim {
         (b.x - a.x).abs() < D && (b.y - a.y).abs() < D
     }
 
-    /// Two balls: pushed apart when they overlap, and bounced when they were coming together.
+    /// Two balls that overlap. Coming together, they are taken back to the moment they touched, bounced, and go on from there;
+    /// else they are only pushed apart.
     fn knock(&mut self, i: usize, j: usize) {
         if !self.near(i, j) {
             return;
         }
         let (a, b) = (self.balls[i], self.balls[j]);
         let (dx, dy) = (b.x - a.x, b.y - a.y);
-        if dx * dx + dy * dy >= D * D {
+        let apart2 = dx * dx + dy * dy;
+        if apart2 >= D * D {
             return;
         }
-        let (nx, ny, dist) = unit(dx, dy).unwrap_or((FP, 0, 0));
-        let gap = (D - dist + 1) / 2;
-        let (px, py) = (nx * gap / FP, ny * gap / FP);
-        self.balls[i].x -= px;
-        self.balls[i].y -= py;
-        self.balls[j].x += px;
-        self.balls[j].y += py;
-        let toward = ((a.vx - b.vx) * nx + (a.vy - b.vy) * ny) / FP;
-        if toward <= 0 {
+        // how fast a comes at b, and how far along that way b still is
+        let (wx, wy) = (a.vx - b.vx, a.vy - b.vy);
+        let speed = len(wx, wy);
+        let along = if speed == 0 { 0 } else { (dx * wx + dy * wy) / speed };
+        if along <= 0 {
+            let (nx, ny, dist) = unit(dx, dy).unwrap_or((FP, 0, 0));
+            let gap = (D - dist + 1) / 2;
+            let (px, py) = (nx * gap / FP, ny * gap / FP);
+            self.balls[i].x -= px;
+            self.balls[i].y -= py;
+            self.balls[j].x += px;
+            self.balls[j].y += py;
             return;
         }
+        let since = ((isqrt(D * D - apart2 + along * along) - along) * MS / speed).clamp(0, FP);
+        for k in [i, j] {
+            self.balls[k].go(-since);
+            self.touch(k);
+        }
+        let [a, b] = [i, j].map(|k| (self.balls[k].x, self.balls[k].y));
+        let (nx, ny, _) = unit(b.0 - a.0, b.1 - a.1).unwrap_or((FP, 0, 0));
+        let toward = ((wx * nx + wy * ny) / FP).max(0);
         let share = toward * (100 + BALL_BOUNCE) / 200;
         let (ix, iy) = (share * nx / FP, share * ny / FP);
         self.balls[i].vx -= ix;
         self.balls[i].vy -= iy;
         self.balls[j].vx += ix;
         self.balls[j].vy += iy;
+        for k in [i, j] {
+            self.balls[k].go(since);
+        }
         let s = (100 * toward / KNOCK_MAX).clamp(1, 100) as u8;
         self.events.push(Event::Knock { t: self.t, a: i as u8, b: j as u8, s });
         if i == CUE as usize {
             self.first.get_or_insert(j as u8);
-            self.follow_on([a, b], j, toward);
-        }
-    }
-
-    /// Follow or draw: the cue ball is pushed on (or back) along the way it came, as far as the energy allows, and its
-    /// spin is used up. `before` are the two balls as they met.
-    fn follow_on(&mut self, before: [Ball; 2], other: usize, toward: i64) {
-        let spin = std::mem::take(&mut self.follow);
-        let [a, b] = before;
-        let speed = isqrt(energy(a.vx, a.vy));
-        if spin == 0 || speed == 0 {
-            return;
-        }
-        let cap = energy(a.vx, a.vy) + energy(b.vx, b.vy);
-        let o = self.balls[other];
-        let cue = &mut self.balls[CUE as usize];
-        let mut push = toward * spin * FOLLOW_GAIN / 1000;
-        while push != 0 {
-            let (vx, vy) = (cue.vx + push * a.vx / speed, cue.vy + push * a.vy / speed);
-            if energy(vx, vy) + energy(o.vx, o.vy) <= cap {
-                (cue.vx, cue.vy) = (vx, vy);
-                return;
-            }
-            push /= 2;
         }
     }
 
@@ -430,16 +483,8 @@ impl Sim {
                 continue;
             }
             let (nx, ny, _) = unit(dx, dy).unwrap_or((FP, 0, 0));
-            let (x, y) = (tx + nx * reach / FP, ty + ny * reach / FP);
-            let toward = (b.vx * nx + b.vy * ny) / FP;
-            let ball = &mut self.balls[i];
-            (ball.x, ball.y) = (x, y);
-            if toward < 0 {
-                let back = toward * (100 + CUSHION_BOUNCE) / 100;
-                ball.vx -= back * nx / FP;
-                ball.vy -= back * ny / FP;
-                self.rail_event(i, -toward);
-            }
+            (self.balls[i].x, self.balls[i].y) = (tx + nx * reach / FP, ty + ny * reach / FP);
+            self.bounce(i, nx, ny, 0);
         }
     }
 
@@ -448,49 +493,37 @@ impl Sim {
         let b = self.balls[i];
         let across = |p: i64| (CORNER_MOUTH..=L / 2 - SIDE_MOUTH).contains(&p) || (L / 2 + SIDE_MOUTH..=L - CORNER_MOUTH).contains(&p);
         let along = |p: i64| (CORNER_MOUTH..=W - CORNER_MOUTH).contains(&p);
-        if b.x < R && across(b.y) {
-            self.bounce(i, true, R, 1);
-        } else if b.x > W - R && across(b.y) {
-            self.bounce(i, true, W - R, -1);
-        }
-        if b.y < R && along(b.x) {
-            self.bounce(i, false, R, 1);
-        } else if b.y > L - R && along(b.x) {
-            self.bounce(i, false, L - R, -1);
+        for (out, nx, ny) in [(R - b.x, FP, 0), (b.x - (W - R), -FP, 0), (R - b.y, 0, FP), (b.y - (L - R), 0, -FP)] {
+            if out > 0 && if ny == 0 { across(b.y) } else { along(b.x) } {
+                let ball = &mut self.balls[i];
+                (ball.x, ball.y) = (ball.x + nx / FP * out, ball.y + ny / FP * out);
+                self.bounce(i, nx, ny, out);
+            }
         }
     }
 
-    /// A ball at a cushion (`across_x` for the left and right ones) is put back on the cloth, and sent back if it was going out;
-    /// `into` is which way is into the table. The cue ball's side spin pushes it along the cushion.
-    fn bounce(&mut self, i: usize, across_x: bool, edge: i64, into: i64) {
-        let b = &mut self.balls[i];
-        let (v, along) = if across_x { (b.vx, b.vy) } else { (b.vy, b.vx) };
-        if across_x { b.x = edge } else { b.y = edge }
-        let toward = -v * into;
+    /// A ball put back at a cushion or a jaw it had gone `out` past is sent back if it was going on; (nx, ny) is the way into the table.
+    /// The cushion holds the ball's side a little: a ball at a slant comes off turning, and one that turns kicks to a side.
+    fn bounce(&mut self, i: usize, nx: i64, ny: i64, out: i64) {
+        let b = self.balls[i];
+        let toward = -(b.vx * nx + b.vy * ny) / FP;
         if toward <= 0 {
             return;
         }
-        let back = -v * CUSHION_BOUNCE / 100;
-        let mut along_after = along;
-        if i == CUE as usize {
-            self.follow = 0;
-            // right-hand spin kicks to the left of the way the ball came in
-            let mut kick = std::mem::take(&mut self.side) * toward * SIDE_GAIN / 1000 * if across_x { -v.signum() } else { v.signum() };
-            while kick != 0 && energy(back, along + kick) > energy(v, along) {
-                kick /= 2;
-            }
-            along_after += kick;
-        }
-        let b = &mut self.balls[i];
-        if across_x {
-            (b.vx, b.vy) = (back, along_after);
-        } else {
-            (b.vy, b.vx) = (back, along_after);
-        }
-        self.rail_event(i, toward);
-    }
-
-    fn rail_event(&mut self, i: usize, toward: i64) {
+        self.touch(i);
+        let back = toward * (CUSHION_BOUNCE - CUSHION_HARD * toward / MS) / 100;
+        // along the cushion: (-ny, nx)
+        let along = (b.vy * nx - b.vx * ny) / FP;
+        let most = (toward + back) * CUSHION_GRIP / 100;
+        let held = ((along - b.side) * 2 / 7).clamp(-most, most);
+        // the nose is above the ball's middle: it turns most of the roll round
+        let roll = (b.ry * nx - b.rx * ny) / FP;
+        let ball = &mut self.balls[i];
+        (ball.vx, ball.vy) = ((back * nx - (along - held) * ny) / FP, (back * ny + (along - held) * nx) / FP);
+        (ball.rx, ball.ry) = ((back / 2 * nx - roll * ny) / FP, (back / 2 * ny + roll * nx) / FP);
+        ball.side += held * 5 / 2;
+        ball.x += nx / FP * (out * back / toward);
+        ball.y += ny / FP * (out * back / toward);
         let s = (100 * toward / KNOCK_MAX).clamp(1, 100) as u8;
         self.events.push(Event::Rail { t: self.t, a: i as u8, s });
     }
@@ -508,7 +541,6 @@ impl Sim {
             });
             if let Some(k) = pocket {
                 self.up &= !(1 << i);
-                (self.balls[i].vx, self.balls[i].vy) = (0, 0);
                 self.potted.push(i as u8);
                 self.events.push(Event::Pot { t: self.t, ball: i as u8, pocket: k as u8 });
             }
@@ -540,9 +572,6 @@ impl Sim {
             if self.at_rest() {
                 break;
             }
-        }
-        for b in self.balls.iter_mut() {
-            (b.vx, b.vy) = (0, 0);
         }
         self.frame();
     }
@@ -757,6 +786,9 @@ pub fn play(s: &State, player: u8, m: &Move) -> Result<Played, String> {
         (start.x[CUE as usize], start.y[CUE as usize]) = (x, y);
     }
     let mut sim = Sim::new(&start);
+    if let Some([x, y]) = m.place {
+        sim.events.push(Event::Frame { t: 0, b: vec![[CUE as i32, tenth(x), tenth(y)]] });
+    }
     sim.strike(m);
     sim.run();
     let (state, foul) = settle(s, start, &sim);
