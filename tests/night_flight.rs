@@ -3,7 +3,6 @@
 //! from any state the player may be in.
 
 use game_engine::night_flight::{self as nf, Net, Puzzle};
-use game_engine::rng::Rng;
 use std::time::Instant;
 
 fn flights(net: &Net, picks: &[usize]) -> Vec<[usize; 2]> {
@@ -137,6 +136,24 @@ fn finish_by_hint(p: &Puzzle, net: &Net, mut held: Vec<[usize; 2]>) -> (usize, u
     panic!("the hint does not finish");
 }
 
+/// Chance for the random states (xorshift), the same at every run.
+struct Chance(u64);
+
+impl Chance {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+
+    fn shuffle<T>(&mut self, list: &mut [T]) {
+        for i in (1..list.len()).rev() {
+            list.swap(i, self.below(i + 1));
+        }
+    }
+}
+
 #[test]
 fn every_level_is_one_answer() {
     let mut worst = 0;
@@ -202,7 +219,7 @@ fn the_search_agrees_with_a_plain_one() {
             continue;
         }
         let net = Net::new(&p.pts);
-        let mut rng = Rng::new(level as u64);
+        let mut rng = Chance(level as u64);
         for _ in 0..16 {
             let mut order: Vec<usize> = (0..net.pairs.len()).collect();
             rng.shuffle(&mut order);
@@ -248,7 +265,7 @@ fn the_hint_finishes_from_the_start() {
 
 #[test]
 fn the_hint_finishes_from_any_state() {
-    let mut rng = Rng::new(7);
+    let mut rng = Chance(7);
     let (mut wrong, mut other) = (0, 0);
     for level in (1..=100).step_by(3) {
         let (p, _) = nf::level(level);
