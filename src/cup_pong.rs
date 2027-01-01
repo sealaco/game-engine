@@ -30,14 +30,26 @@ pub const MAX_POWER: i32 = 1000;
 const SPEED_MIN: i64 = 3900;
 const SPEED_PER_POWER_TENTH: i64 = 14;
 /// What is kept (per mille) of the speed at the table, a rim, a cup's wall and the table's rolling each tick.
-const TABLE_E: i64 = 880;
-const TABLE_GRIP: i64 = 970;
-const RIM_E: i64 = 740;
-const WALL_E: i64 = 650;
+const TABLE_E: i64 = 820;
+const TABLE_GRIP: i64 = 950;
+/// A cup is light and soft: it takes most of a knock, so a ball on the rim hops and often falls in.
+const RIM_E: i64 = 450;
+const WALL_E: i64 = 350;
+/// What is left of the ball's whole speed after a cup has given way to it.
+const CUP_GRIP: i64 = 700;
+/// Inside a cup: it narrows to its base, and the ball knocks about in it until it lies on the bottom.
+const BASE_R: i64 = 3300;
+const INSIDE_E: i64 = 400;
+const BOTTOM_E: i64 = 450;
+const FLOOR: i64 = BALL + 300;
+/// The longest a ball is seen settling in a cup.
+const SETTLE_TICKS: usize = 150;
 const ROLL: i64 = 994;
 /// A bounce this soft is rolling.
 const ROLL_BELOW: i64 = 3 * GRAVITY;
 const REST_TICKS: usize = 50;
+/// A ball that missed is watched this long after its first knock, no more (it may lie on the cups).
+const WATCH_TICKS: usize = 400;
 const MAX_ROUNDS: u32 = 30;
 const OVERTIME_ROUNDS: u32 = 10;
 
@@ -95,7 +107,7 @@ pub struct Move {
 pub enum Event {
     /// The ball's places from the hand, one every `step_ms`.
     Fly { points: Vec<[i32; 3]>, step_ms: u32 },
-    /// A knock at place `at`: on the `table`, a cup's `rim` or `wall`; `power` 0 to 100.
+    /// A knock at place `at`: on the `table`, a cup's `rim` or `wall`, or inside the `cup` it fell into; `power` 0 to 100.
     Knock { at: usize, on: &'static str, power: u32 },
     /// The ball dropped into cup number `cup` of the other side's list.
     Sink { cup: usize },
@@ -211,6 +223,7 @@ fn touch(b: &mut Ball, c: Cup) -> Option<(&'static str, i64)> {
         let n = [dx * 1000 / d, dy * 1000 / d, 0];
         let hit = bounce(b, n, WALL_E);
         if hit > 0 {
+            b.v = b.v.map(|v| v * CUP_GRIP / 1000);
             b.p[0] = cx + dx * (CUP_R + BALL) / d;
             b.p[1] = cy + dy * (CUP_R + BALL) / d;
             return Some(("wall", hit));
@@ -223,6 +236,9 @@ fn touch(b: &mut Ball, c: Cup) -> Option<(&'static str, i64)> {
     }
     let n = to.map(|t| t * 1000 / dist);
     let hit = bounce(b, n, RIM_E);
+    if hit > 0 {
+        b.v = b.v.map(|v| v * CUP_GRIP / 1000);
+    }
     let ring = [cx + dx * CUP_R / d, cy + dy * CUP_R / d, CUP_H];
     for i in 0..3 {
         b.p[i] = ring[i] + n[i] * BALL / 1000;
@@ -240,7 +256,11 @@ pub fn flight(cups: &[Cup], mv: &Move) -> Flight {
     let mut b = launch(mv);
     let mut out = Flight { points: vec![], knocks: vec![], sunk: None };
     let mut still = 0;
+    let mut first = MAX_TICKS;
     for tick in 0..MAX_TICKS {
+        if first == MAX_TICKS && !out.knocks.is_empty() {
+            first = tick;
+        }
         if tick % SAMPLE_EVERY == 0 {
             out.points.push(b.p.map(|v| v as i32));
         }
@@ -272,11 +292,7 @@ pub fn flight(cups: &[Cup], mv: &Move) -> Flight {
             let (dx, dy) = (b.p[0] - c[0] as i64, b.p[1] - c[1] as i64);
             if b.p[2] <= CUP_H - BALL && dx * dx + dy * dy < CUP_R * CUP_R {
                 out.sunk = Some(i);
-                while b.p[2] > BALL {
-                    b.v[2] -= GRAVITY;
-                    b.p[2] = (b.p[2] + b.v[2]).max(BALL);
-                    out.points.push(b.p.map(|v| v as i32));
-                }
+                settle(&mut b, c, tick, &mut out);
                 return out;
             }
             if let Some((on, speed)) = touch(&mut b, c) {
@@ -285,12 +301,51 @@ pub fn flight(cups: &[Cup], mv: &Move) -> Flight {
         }
         let slow = b.v[0].abs() + b.v[1].abs() < 3 && b.v[2] == 0;
         still = if slow { still + 1 } else { 0 };
-        if still > REST_TICKS || b.p[2] < -20_000 {
+        if still > REST_TICKS || b.p[2] < -20_000 || tick > first + WATCH_TICKS {
             break;
         }
     }
     out.points.push(b.p.map(|v| v as i32));
     out
+}
+
+/// The ball inside cup `c`, from where it came under the rim to the bottom: it knocks on the walls and the base, softer each time.
+fn settle(b: &mut Ball, c: Cup, from: usize, out: &mut Flight) {
+    let (cx, cy) = (c[0] as i64, c[1] as i64);
+    for tick in from + 1..from + SETTLE_TICKS {
+        if tick % SAMPLE_EVERY == 0 {
+            out.points.push(b.p.map(|v| v as i32));
+        }
+        let at = out.points.len() - 1;
+        b.v[2] -= GRAVITY;
+        for i in 0..3 {
+            b.p[i] += b.v[i];
+        }
+        if b.p[2] <= FLOOR && b.v[2] < 0 {
+            let fall = -b.v[2];
+            b.p[2] = FLOOR;
+            b.v = [b.v[0] * 7 / 10, b.v[1] * 7 / 10, fall * BOTTOM_E / 1000];
+            if b.v[2] < ROLL_BELOW {
+                break;
+            }
+            out.knocks.push((at, "cup", loudness(fall)));
+        }
+        // the wall, which leans in towards the base: how far out the ball's middle may be at this height
+        let room = BASE_R + (CUP_R - BASE_R) * b.p[2].clamp(0, CUP_H) / CUP_H - BALL;
+        let (dx, dy) = (b.p[0] - cx, b.p[1] - cy);
+        let d = isqrt(dx * dx + dy * dy);
+        if d > room {
+            let hit = bounce(b, [-dx * 1000 / d, -dy * 1000 / d, 0], INSIDE_E);
+            b.p[0] = cx + dx * room / d;
+            b.p[1] = cy + dy * room / d;
+            // never back out over the rim
+            b.v[2] = b.v[2].min(0);
+            if loudness(hit) > 5 {
+                out.knocks.push((at, "cup", loudness(hit)));
+            }
+        }
+    }
+    out.points.push(b.p.map(|v| v as i32));
 }
 
 /// Whether `mv` is a throw the screen can make.

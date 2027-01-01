@@ -132,6 +132,56 @@ fn what_is_not_allowed_is_refused() {
     assert!(cup_pong::play(&over, 0, &SHORT).is_err(), "after the end");
 }
 
+#[test]
+fn a_ball_in_a_cup_settles_on_its_bottom_and_never_leaves_it() {
+    let cups = cup_pong::start(1, 0).cups[1].clone();
+    let mut seen = 0;
+    for aim in (-70..=70).step_by(2) {
+        for power in (250..=600).step_by(5) {
+            let f = cup_pong::flight(&cups, &Move { aim, power });
+            let Some(i) = f.sunk else { continue };
+            seen += 1;
+            let c = cups[i];
+            let inside = f.points.iter().rposition(|p| p[2] > 10_000).unwrap() + 1;
+            for p in &f.points[inside..] {
+                assert!(((p[0] - c[0]).pow(2) + (p[1] - c[1]).pow(2)) < 4_500 * 4_500, "aim {aim} power {power}: out through the wall {p:?}");
+            }
+            let last = f.points.last().unwrap();
+            assert!(last[2] < 3_500, "aim {aim} power {power}: still in the air {last:?}");
+            assert!(f.points.len() - inside < 60, "aim {aim} power {power}: {} places to settle", f.points.len() - inside);
+        }
+    }
+    assert!(seen > 500, "{seen} throws went in");
+}
+
+#[test]
+#[ignore = "numbers to tune by"]
+fn numbers() {
+    let cups = cup_pong::start(1, 0).cups[1].clone();
+    let (mut all, mut clean, mut lucky, mut off, mut long) = (0, 0, 0, 0, vec![]);
+    for aim in (-70..=70).step_by(2) {
+        for power in (300..=560).step_by(4) {
+            let f = cup_pong::flight(&cups, &Move { aim, power });
+            all += 1;
+            let before = f.knocks.iter().filter(|k| k.1 != "cup").count();
+            match f.sunk {
+                Some(_) if before == 0 => clean += 1,
+                Some(_) => lucky += 1,
+                None => off += (f.points.last().unwrap()[2] < 0) as i32,
+            }
+            long.push(f.points.len() * 12);
+        }
+    }
+    long.sort();
+    println!("throws {all}, straight in {clean}, in off a rim {lucky}, off the table {off}, film ms median {} longest {}", long[long.len() / 2], long.last().unwrap());
+    for (aim, power) in [(0, 430), (0, 395), (0, 470), (0, 250)] {
+        let f = cup_pong::flight(&cups, &Move { aim, power });
+        println!("aim {aim} power {power} sunk {:?} places {} knocks {:?}", f.sunk, f.points.len(), f.knocks);
+    }
+    let land = |power| cup_pong::flight(&[], &Move { aim: 0, power }).points.iter().skip(10).find(|p| p[2] < 12_000).unwrap()[1];
+    println!("lands {:?}", (0..=600).step_by(50).map(|p| (p, land(p))).collect::<Vec<_>>());
+}
+
 /// A small generator for the tests' own throws.
 fn next(seed: &mut u64) -> u64 {
     *seed ^= *seed << 13;

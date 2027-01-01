@@ -4674,7 +4674,7 @@ export interface CupPongMove {
 /** What a throw did, in order: the ball's places (x, y, z in 0.01 mm) every `step_ms`, knocks at a place, a cup it dropped into, the three cups closing up, the turn again, the end. */
 export type CupPongEvent =
   | { kind: 'fly'; points: [number, number, number][]; step_ms: number }
-  | { kind: 'knock'; at: number; on: 'table' | 'rim' | 'wall'; power: number }
+  | { kind: 'knock'; at: number; on: 'table' | 'rim' | 'wall' | 'cup'; power: number }
   | { kind: 'sink'; cup: number }
   | { kind: 'close'; side: 0 | 1; cups: CupPongCup[] }
   | { kind: 'back' }
