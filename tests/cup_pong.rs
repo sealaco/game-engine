@@ -7,13 +7,13 @@ use game_engine::cup_pong::{self, Cup, Event, Move, Phase, State};
 fn hit(cups: &[Cup]) -> Move {
     (-60..=60)
         .step_by(3)
-        .flat_map(|aim| (300..=1000).step_by(4).map(move |power| Move { aim, power }))
+        .flat_map(|aim| (300..=1000).step_by(4).map(move |power| Move { aim, power, loft: 42 }))
         .find(|mv| cup_pong::flight(cups, mv).sunk.is_some())
         .expect("a throw that sinks the cup")
 }
 
 /// A throw that goes nowhere near: it lands short of the cups.
-const SHORT: Move = Move { aim: 0, power: 0 };
+const SHORT: Move = Move { aim: 0, power: 0, loft: 42 };
 
 fn sink(s: &State, player: u8) -> cup_pong::Played {
     let cups = &s.cups[1 - player as usize];
@@ -123,10 +123,12 @@ fn overtime_is_one_throw_each_until_one_side_alone_sinks_it() {
 fn what_is_not_allowed_is_refused() {
     let s = cup_pong::start(3, 0);
     assert!(cup_pong::play(&s, 1, &SHORT).is_err(), "not his turn");
-    assert!(cup_pong::play(&s, 0, &Move { aim: 401, power: 10 }).is_err());
-    assert!(cup_pong::play(&s, 0, &Move { aim: -401, power: 10 }).is_err());
-    assert!(cup_pong::play(&s, 0, &Move { aim: 0, power: 1001 }).is_err());
-    assert!(cup_pong::play(&s, 0, &Move { aim: 0, power: -1 }).is_err());
+    assert!(cup_pong::play(&s, 0, &Move { aim: 401, ..SHORT }).is_err());
+    assert!(cup_pong::play(&s, 0, &Move { aim: -401, ..SHORT }).is_err());
+    assert!(cup_pong::play(&s, 0, &Move { power: 1001, ..SHORT }).is_err());
+    assert!(cup_pong::play(&s, 0, &Move { power: -1, ..SHORT }).is_err());
+    assert!(cup_pong::play(&s, 0, &Move { loft: 14, ..SHORT }).is_err());
+    assert!(cup_pong::play(&s, 0, &Move { loft: 66, ..SHORT }).is_err());
     let mut over = s.clone();
     over.winner = Some(0);
     assert!(cup_pong::play(&over, 0, &SHORT).is_err(), "after the end");
@@ -136,9 +138,9 @@ fn what_is_not_allowed_is_refused() {
 fn a_ball_in_a_cup_settles_on_its_bottom_and_never_leaves_it() {
     let cups = cup_pong::start(1, 0).cups[1].clone();
     let mut seen = 0;
-    for aim in (-70..=70).step_by(2) {
-        for power in (250..=600).step_by(5) {
-            let f = cup_pong::flight(&cups, &Move { aim, power });
+    for (loft, aim) in (15..=65).step_by(5).flat_map(|loft| (-70..=70).step_by(4).map(move |aim| (loft, aim))) {
+        for power in (100..=1000).step_by(15) {
+            let f = cup_pong::flight(&cups, &Move { aim, power, loft });
             let Some(i) = f.sunk else { continue };
             seen += 1;
             let c = cups[i];
@@ -154,32 +156,37 @@ fn a_ball_in_a_cup_settles_on_its_bottom_and_never_leaves_it() {
     assert!(seen > 500, "{seen} throws went in");
 }
 
+/// Where a throw with no cups in the way comes down through the height of the rims, after `bounces` on the table.
+fn comes_down(power: i32, loft: i32, bounces: usize) -> Option<i32> {
+    let f = cup_pong::flight(&[], &Move { aim: 0, power, loft });
+    let from = if bounces == 0 { 0 } else { f.knocks.get(bounces - 1)?.0 + 1 };
+    (from + 1..f.points.len()).find(|&i| f.points[i - 1][2] >= 12_000 && f.points[i][2] < 12_000).map(|i| f.points[i][1])
+}
+
 #[test]
 #[ignore = "numbers to tune by"]
 fn numbers() {
     let cups = cup_pong::start(1, 0).cups[1].clone();
-    let (mut all, mut clean, mut lucky, mut off, mut long) = (0, 0, 0, 0, vec![]);
-    for aim in (-70..=70).step_by(2) {
-        for power in (300..=560).step_by(4) {
-            let f = cup_pong::flight(&cups, &Move { aim, power });
-            all += 1;
-            let before = f.knocks.iter().filter(|k| k.1 != "cup").count();
-            match f.sunk {
-                Some(_) if before == 0 => clean += 1,
-                Some(_) => lucky += 1,
-                None => off += (f.points.last().unwrap()[2] < 0) as i32,
+    for loft in (15..=65).step_by(5) {
+        for bounces in [0, 1] {
+            let reach = |y: i32| (0..=1000).find(|&p| comes_down(p, loft, bounces).is_some_and(|at| at >= y));
+            let (Some(weak), Some(strong)) = (reach(198_000), reach(232_000)) else { println!("loft {loft} bounces {bounces}: out of reach"); continue };
+            let (mut all, mut clean, mut lucky) = (0, 0, 0);
+            for aim in (-60..=60).step_by(4) {
+                for k in 0..60 {
+                    let f = cup_pong::flight(&cups, &Move { aim, power: weak + (strong - weak) * k / 59, loft });
+                    all += 1;
+                    let rims = f.knocks.iter().filter(|k| k.1 == "rim" || k.1 == "wall").count();
+                    match f.sunk {
+                        Some(_) if rims == 0 => clean += 1,
+                        Some(_) => lucky += 1,
+                        None => {}
+                    }
+                }
             }
-            long.push(f.points.len() * 12);
+            println!("loft {loft} bounces {bounces}: power {weak} to {strong}, straight in {}%, off a rim in {}%", 100 * clean / all, 100 * lucky / all);
         }
     }
-    long.sort();
-    println!("throws {all}, straight in {clean}, in off a rim {lucky}, off the table {off}, film ms median {} longest {}", long[long.len() / 2], long.last().unwrap());
-    for (aim, power) in [(0, 430), (0, 395), (0, 470), (0, 250)] {
-        let f = cup_pong::flight(&cups, &Move { aim, power });
-        println!("aim {aim} power {power} sunk {:?} places {} knocks {:?}", f.sunk, f.points.len(), f.knocks);
-    }
-    let land = |power| cup_pong::flight(&[], &Move { aim: 0, power }).points.iter().skip(10).find(|p| p[2] < 12_000).unwrap()[1];
-    println!("lands {:?}", (0..=600).step_by(50).map(|p| (p, land(p))).collect::<Vec<_>>());
 }
 
 /// A small generator for the tests' own throws.
@@ -194,11 +201,11 @@ fn next(seed: &mut u64) -> u64 {
 fn random(s: &State, seed: &mut u64) -> Move {
     if next(seed) % 8 == 0 {
         let target = &s.cups[1 - s.turn as usize];
-        if let Some(found) = (0..25).map(|_| Move { aim: (next(seed) % 121) as i32 - 60, power: (next(seed) % 1001) as i32 }).find(|m| cup_pong::flight(target, m).sunk.is_some()) {
+        if let Some(found) = (0..25).map(|_| Move { aim: (next(seed) % 121) as i32 - 60, power: (next(seed) % 1001) as i32, loft: 15 + (next(seed) % 51) as i32 }).find(|m| cup_pong::flight(target, m).sunk.is_some()) {
             return found;
         }
     }
-    Move { aim: (next(seed) % 801) as i32 - 400, power: (next(seed) % 1001) as i32 }
+    Move { aim: (next(seed) % 801) as i32 - 400, power: (next(seed) % 1001) as i32, loft: 15 + (next(seed) % 51) as i32 }
 }
 
 fn whole(seed: u64) -> (State, Vec<Move>) {
@@ -239,8 +246,8 @@ fn the_call_answers_by_name() {
     let answer = game_engine::call(r#"{"fn":"cup_pong.start","args":{"seed":5,"first":1}}"#);
     let state: serde_json::Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(state["ok"]["turn"], 1);
-    let played = game_engine::call(&format!(r#"{{"fn":"cup_pong.play","args":{{"state":{},"player":1,"move":{{"aim":0,"power":300}}}}}}"#, state["ok"]));
+    let played = game_engine::call(&format!(r#"{{"fn":"cup_pong.play","args":{{"state":{},"player":1,"move":{{"aim":0,"power":300,"loft":42}}}}}}"#, state["ok"]));
     assert!(played.contains(r#""kind":"fly""#), "{played}");
-    let refused = game_engine::call(&format!(r#"{{"fn":"cup_pong.play","args":{{"state":{},"player":0,"move":{{"aim":0,"power":300}}}}}}"#, state["ok"]));
+    let refused = game_engine::call(&format!(r#"{{"fn":"cup_pong.play","args":{{"state":{},"player":0,"move":{{"aim":0,"power":300,"loft":42}}}}}}"#, state["ok"]));
     assert!(refused.contains("error"), "{refused}");
 }

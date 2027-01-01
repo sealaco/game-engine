@@ -4670,6 +4670,8 @@ export interface CupPongState {
 export interface CupPongMove {
   aim: number
   power: number
+  /** How steeply the ball leaves the hand: 15 (flat, to bounce off the table) to 65 degrees (a high lob). */
+  loft: number
 }
 /** What a throw did, in order: the ball's places (x, y, z in 0.01 mm) every `step_ms`, knocks at a place, a cup it dropped into, the three cups closing up, the turn again, the end. */
 export type CupPongEvent =

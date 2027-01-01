@@ -1,11 +1,13 @@
 //! Cup Pong for two, phone to phone (NEARBY.md): a long table, each side's cups in a triangle at its far end. A throw is
-//! a direction and a strength; the ball flies in an arc, bounces off the table and the cups' rims, and a ball that drops
+//! a direction, a strength and a height (flat to steep); the ball flies in an arc, bounces off the table and the cups' rims, and a ball that drops
 //! in takes that cup away. Two throws a turn, both in gives the turn again. Three cups left close up once. The first to
 //! clear the other's cups wins, but when the one who throws first clears them the other has his last turn; if he clears
 //! his too, or after `MAX_ROUNDS`, a tie of cups goes to one throw each until one side alone sinks it.
 //!
-//! The physics is in whole numbers (units of 0.01 mm, ticks of 4 ms) with no clock or random: the same throw gives the
-//! same film on both phones. Table: x across (0 in the middle), y along from the thrower's end, z up from the table.
+//! The physics is a real ball's (a table tennis ball: 40 mm, 2.7 g): gravity, the air that slows it by the square of its
+//! speed, a bounce that keeps 85% and grips the table, so that it loses speed along it and starts to spin. It is in whole
+//! numbers (ticks of 4 ms, places of 0.01 mm kept `FINE` times finer inside) with no clock or random: the same throw gives
+//! the same film on both phones. Table: x across (0 in the middle), y along from the thrower's end, z up from the table.
 
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
@@ -14,34 +16,55 @@ use serde::{Deserialize, Serialize};
 const TICK_MS: u32 = 4;
 const SAMPLE_EVERY: usize = 3;
 const MAX_TICKS: usize = 1500;
+/// Beyond here and low, a tick is taken in this many parts.
+const CUPS_FROM: i64 = 180_000 * FINE;
+const PARTS: i64 = 6;
 /// Gravity per tick², from 9.81 m/s².
-const GRAVITY: i64 = 16;
-const BALL: i64 = 2000;
-const HALF_WIDTH: i64 = 30_000;
-const LENGTH: i64 = 240_000;
-const CUP_R: i64 = 4500;
-const CUP_H: i64 = 12_000;
+const FINE: i64 = 100;
+const GRAVITY: i64 = 1570;
+/// The air: a tick takes this part of (speed × speed), from a drag of 3.8e-4 kg/m on 2.7 g.
+const AIR: i64 = 71_000_000;
+const BALL: i64 = 2000 * FINE;
+const HALF_WIDTH: i64 = 30_000 * FINE;
+const LENGTH: i64 = 240_000 * FINE;
+const CUP_R: i64 = 4500 * FINE;
+const CUP_H: i64 = 12_000 * FINE;
 /// The hand at the throw: a little behind the table's end, above it.
-const HAND: [i64; 3] = [0, -2000, 25_000];
+const HAND: [i64; 3] = [0, -2000 * FINE, 25_000 * FINE];
 /// What a throw may be asked for: the sideways slope (per mille of the way forward) and the strength.
 pub const MAX_AIM: i32 = 400;
 pub const MAX_POWER: i32 = 1000;
-/// The ball leaves 40° up (an arc that drops steeply over the cups in front, and stays in the camera's view); its speed runs from `SPEED_MIN` with the strength (mm/s).
-const SPEED_MIN: i64 = 3900;
-const SPEED_PER_POWER_TENTH: i64 = 14;
-/// What is kept (per mille) of the speed at the table, a rim, a cup's wall and the table's rolling each tick.
-const TABLE_E: i64 = 820;
-const TABLE_GRIP: i64 = 950;
+/// How steeply the ball may leave the hand (degrees up): flat enough to bounce off the table into a cup, or a high lob.
+pub const MIN_LOFT: i32 = 15;
+pub const MAX_LOFT: i32 = 65;
+/// The cosine and the sine of each of those degrees (per mille).
+const COS: [i64; 51] = [
+    966, 961, 956, 951, 946, 940, 934, 927, 921, 914, 906, 899, 891, 883, 875, 866, 857,
+    848, 839, 829, 819, 809, 799, 788, 777, 766, 755, 743, 731, 719, 707, 695, 682, 669,
+    656, 643, 629, 616, 602, 588, 574, 559, 545, 530, 515, 500, 485, 469, 454, 438, 423,
+];
+const SIN: [i64; 51] = [
+    259, 276, 292, 309, 326, 342, 358, 375, 391, 407, 423, 438, 454, 469, 485, 500, 515,
+    530, 545, 559, 574, 588, 602, 616, 629, 643, 656, 669, 682, 695, 707, 719, 731, 743,
+    755, 766, 777, 788, 799, 809, 819, 829, 839, 848, 857, 866, 875, 883, 891, 899, 906,
+];
+/// Its speed runs from `SPEED_MIN` with the strength (mm/s).
+const SPEED_MIN: i64 = 2500;
+const SPEED_PER_POWER_TENTH: i64 = 45;
+/// What is kept (per mille) of the speed into the table, a rim, a cup's wall, and of the rolling each tick.
+const TABLE_E: i64 = 850;
+/// The table's friction (per mille of the knock).
+const FRICTION: i64 = 300;
 /// A cup is light and soft: it takes most of a knock, so a ball on the rim hops and often falls in.
 const RIM_E: i64 = 450;
 const WALL_E: i64 = 350;
 /// What is left of the ball's whole speed after a cup has given way to it.
 const CUP_GRIP: i64 = 700;
 /// Inside a cup: it narrows to its base, and the ball knocks about in it until it lies on the bottom.
-const BASE_R: i64 = 3300;
+const BASE_R: i64 = 3300 * FINE;
 const INSIDE_E: i64 = 400;
 const BOTTOM_E: i64 = 450;
-const FLOOR: i64 = BALL + 300;
+const FLOOR: i64 = BALL + 300 * FINE;
 /// The longest a ball is seen settling in a cup.
 const SETTLE_TICKS: usize = 150;
 const ROLL: i64 = 994;
@@ -94,11 +117,12 @@ pub struct State {
     pub winner: Option<u8>,
 }
 
-/// A throw: the sideways slope of its direction (-400 left to 400 right, per mille of forward) and its strength (0 to 1000).
+/// A throw: the sideways slope of its direction (-400 left to 400 right, per mille of forward), its strength (0 to 1000) and how steeply it goes up (degrees).
 #[derive(Deserialize, Serialize, Clone, Copy, Debug)]
 pub struct Move {
     pub aim: i32,
     pub power: i32,
+    pub loft: i32,
 }
 
 /// What the screen plays back, in order.
@@ -172,6 +196,38 @@ fn isqrt(n: i64) -> i64 {
 struct Ball {
     p: [i64; 3],
     v: [i64; 3],
+    /// Its spin, as the speed (across, along) at which it would roll.
+    roll: [i64; 2],
+}
+
+impl Ball {
+    /// Its place in the film's units.
+    fn place(&self) -> [i32; 3] {
+        self.p.map(|v| (v / FINE) as i32)
+    }
+
+    /// A tick of gravity and air.
+    fn fall(&mut self) {
+        let speed = isqrt(self.v.iter().map(|v| v * v).sum());
+        self.v = self.v.map(|v| v - v * speed / AIR);
+        self.v[2] -= GRAVITY;
+    }
+
+    /// The table: it throws the ball back up and grips it, until the ball rolls as fast as it goes or the friction can no more. A hollow ball
+    /// gains one and a half times in spin what it loses in speed. How fast it came down.
+    fn bounce_up(&mut self) -> i64 {
+        let fall = -self.v[2];
+        self.v[2] = fall * TABLE_E / 1000;
+        let most = FRICTION * (fall + self.v[2]) / 1000;
+        let slip = [self.v[0] - self.roll[0], self.v[1] - self.roll[1]];
+        let all = isqrt(slip[0] * slip[0] + slip[1] * slip[1]) * 2 / 5;
+        for i in 0..2 {
+            let grip = if all > most { slip[i] * 2 / 5 * most / all } else { slip[i] * 2 / 5 };
+            self.v[i] -= grip;
+            self.roll[i] += grip * 3 / 2;
+        }
+        fall
+    }
 }
 
 /// What a throw did.
@@ -184,11 +240,12 @@ pub struct Flight {
 }
 
 fn launch(mv: &Move) -> Ball {
-    let speed = (SPEED_MIN + mv.power as i64 * SPEED_PER_POWER_TENTH / 10) * 4 / 10; // mm/s to units a tick
+    let speed = (SPEED_MIN + mv.power as i64 * SPEED_PER_POWER_TENTH / 10) * 4 * FINE / 10; // mm/s to units a tick
     let aim = mv.aim as i64;
     let norm = isqrt(aim * aim + 1_000_000);
-    let flat = speed * 77 / 100;
-    Ball { p: HAND, v: [flat * aim / norm, flat * 1000 / norm, speed * 64 / 100] }
+    let way = (mv.loft - MIN_LOFT) as usize;
+    let flat = speed * COS[way] / 1000;
+    Ball { p: HAND, v: [flat * aim / norm, flat * 1000 / norm, speed * SIN[way] / 1000], roll: [0, 0] }
 }
 
 fn on_table(b: &Ball) -> bool {
@@ -209,7 +266,7 @@ fn bounce(b: &mut Ball, n: [i64; 3], e: i64) -> i64 {
 
 /// The ball against a cup: the wall below the rim, and the rim as a ring. Gives what it hit and how fast.
 fn touch(b: &mut Ball, c: Cup) -> Option<(&'static str, i64)> {
-    let (cx, cy) = (c[0] as i64, c[1] as i64);
+    let (cx, cy) = (c[0] as i64 * FINE, c[1] as i64 * FINE);
     let (dx, dy) = (b.p[0] - cx, b.p[1] - cy);
     // far from this cup: no need for the roots
     if dx.abs() > CUP_R + BALL || dy.abs() > CUP_R + BALL {
@@ -248,7 +305,7 @@ fn touch(b: &mut Ball, c: Cup) -> Option<(&'static str, i64)> {
 
 /// How loud a knock at this speed (units a tick) sounds, 0 to 100.
 fn loudness(speed: i64) -> u32 {
-    (speed * 100 / 1500).clamp(0, 100) as u32
+    (speed / (15 * FINE)).clamp(0, 100) as u32
 }
 
 /// The ball's flight over a table with `cups` on it, from the hand to where it drops in, falls off or lies still.
@@ -262,62 +319,62 @@ pub fn flight(cups: &[Cup], mv: &Move) -> Flight {
             first = tick;
         }
         if tick % SAMPLE_EVERY == 0 {
-            out.points.push(b.p.map(|v| v as i32));
+            out.points.push(b.place());
         }
         let at = out.points.len().saturating_sub(1);
-        b.v[2] -= GRAVITY;
-        for i in 0..3 {
-            b.p[i] += b.v[i];
-        }
+        b.fall();
         let mut rolling = false;
-        if on_table(&b) && b.p[2] < BALL && b.v[2] < 0 {
-            let fall = -b.v[2];
-            b.p[2] = BALL;
-            b.v[2] = fall * TABLE_E / 1000;
-            if b.v[2] < ROLL_BELOW {
-                b.v[2] = 0;
-                rolling = true;
+        // low over the cups' end a tick goes in parts: a fast ball would pass a cup's wall in one
+        let parts = if b.p[1] > CUPS_FROM && b.p[2] < CUP_H + 2 * BALL { PARTS } else { 1 };
+        for part in 1..=parts {
+            for i in 0..3 {
+                b.p[i] += b.v[i] * part / parts - b.v[i] * (part - 1) / parts;
             }
-            if !rolling {
-                b.v[0] = b.v[0] * TABLE_GRIP / 1000;
-                b.v[1] = b.v[1] * TABLE_GRIP / 1000;
-                out.knocks.push((at, "table", loudness(fall)));
+            if on_table(&b) && b.p[2] < BALL && b.v[2] < 0 {
+                b.p[2] = BALL;
+                let fall = b.bounce_up();
+                if b.v[2] < ROLL_BELOW {
+                    b.v[2] = 0;
+                    rolling = true;
+                } else {
+                    out.knocks.push((at, "table", loudness(fall)));
+                }
+            }
+            for (i, &c) in cups.iter().enumerate() {
+                let (dx, dy) = (b.p[0] - c[0] as i64 * FINE, b.p[1] - c[1] as i64 * FINE);
+                if b.p[2] <= CUP_H - BALL && dx * dx + dy * dy < CUP_R * CUP_R {
+                    out.sunk = Some(i);
+                    settle(&mut b, c, tick, &mut out);
+                    return out;
+                }
+                if let Some((on, speed)) = touch(&mut b, c) {
+                    out.knocks.push((at, on, loudness(speed)));
+                }
             }
         }
         if rolling || (on_table(&b) && b.p[2] == BALL && b.v[2] == 0) {
             b.v[0] = b.v[0] * ROLL / 1000;
             b.v[1] = b.v[1] * ROLL / 1000;
         }
-        for (i, &c) in cups.iter().enumerate() {
-            let (dx, dy) = (b.p[0] - c[0] as i64, b.p[1] - c[1] as i64);
-            if b.p[2] <= CUP_H - BALL && dx * dx + dy * dy < CUP_R * CUP_R {
-                out.sunk = Some(i);
-                settle(&mut b, c, tick, &mut out);
-                return out;
-            }
-            if let Some((on, speed)) = touch(&mut b, c) {
-                out.knocks.push((at, on, loudness(speed)));
-            }
-        }
-        let slow = b.v[0].abs() + b.v[1].abs() < 3 && b.v[2] == 0;
+        let slow = b.v[0].abs() + b.v[1].abs() < 3 * FINE && b.v[2] == 0;
         still = if slow { still + 1 } else { 0 };
-        if still > REST_TICKS || b.p[2] < -20_000 || tick > first + WATCH_TICKS {
+        if still > REST_TICKS || b.p[2] < -20_000 * FINE || tick > first + WATCH_TICKS {
             break;
         }
     }
-    out.points.push(b.p.map(|v| v as i32));
+    out.points.push(b.place());
     out
 }
 
 /// The ball inside cup `c`, from where it came under the rim to the bottom: it knocks on the walls and the base, softer each time.
 fn settle(b: &mut Ball, c: Cup, from: usize, out: &mut Flight) {
-    let (cx, cy) = (c[0] as i64, c[1] as i64);
+    let (cx, cy) = (c[0] as i64 * FINE, c[1] as i64 * FINE);
     for tick in from + 1..from + SETTLE_TICKS {
         if tick % SAMPLE_EVERY == 0 {
-            out.points.push(b.p.map(|v| v as i32));
+            out.points.push(b.place());
         }
         let at = out.points.len() - 1;
-        b.v[2] -= GRAVITY;
+        b.fall();
         for i in 0..3 {
             b.p[i] += b.v[i];
         }
@@ -345,12 +402,12 @@ fn settle(b: &mut Ball, c: Cup, from: usize, out: &mut Flight) {
             }
         }
     }
-    out.points.push(b.p.map(|v| v as i32));
+    out.points.push(b.place());
 }
 
 /// Whether `mv` is a throw the screen can make.
 fn allowed(mv: &Move) -> bool {
-    mv.aim.abs() <= MAX_AIM && (0..=MAX_POWER).contains(&mv.power)
+    mv.aim.abs() <= MAX_AIM && (0..=MAX_POWER).contains(&mv.power) && (MIN_LOFT..=MAX_LOFT).contains(&mv.loft)
 }
 
 /// The side whose turn is over has cleared fewer cups than the other: who is ahead on cups, or none when level.
@@ -426,7 +483,7 @@ pub fn play(s: &State, player: u8, mv: &Move) -> Result<Played, String> {
         return Err(format!("it is player {}'s turn", s.turn));
     }
     if !allowed(mv) {
-        return Err(format!("a throw has an aim of {} at most either way and a strength of 0 to {}", MAX_AIM, MAX_POWER));
+        return Err(format!("a throw has an aim of {} at most either way, a strength of 0 to {} and a loft of {} to {}", MAX_AIM, MAX_POWER, MIN_LOFT, MAX_LOFT));
     }
     let mut s = s.clone();
     let target = 1 - player as usize;
